@@ -21,6 +21,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Http\UrlGuard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\DisabledFunctions;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\HttpFixtureServer;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\RawHttpFixtureServer;
+use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\StalledListener;
 
 /**
  * Real HTTP against the local fixture server (tests/Fixtures/http-router.php), no network.
@@ -43,6 +44,12 @@ class ProberTest extends TestCase
     {
         HttpFixtureServer::stop();
         RawHttpFixtureServer::stop();
+    }
+
+    protected function tearDown(): void
+    {
+        StalledListener::closeAll();
+        parent::tearDown();
     }
 
     protected static function target(int $id, string $kind, string $path): Target
@@ -174,12 +181,22 @@ class ProberTest extends TestCase
         $this->assertCount(2, $guard->seen, 'every hop goes through the guard');
     }
 
+    /**
+     * The guard approves "localhost" only as 127.0.0.2, where nothing listens (the fixture server listens on 127.0.0.1
+     * only): the kernel refuses at once, on every host and CI runner, without the network outside. Curl or the streams
+     * resolving localhost themselves would reach the fixture server and read its 200.
+     *
+     * Deterministic since it failed once at the assertSame (the value was not kept): it used 10.255.255.1, whose answer
+     * depends on the network (refused at once on one host, dropped on another), with a check time of 1.5 s. The one
+     * route in the code to that failure on all three ways: a stall of this process of 750 ms between the guard's two
+     * clock reads around the lookup (a busy or swapping host) makes the lookup take half the check time, which counts
+     * as a DNS failure (a 760 ms sleep in the resolver gives exactly that). The check's real budgets leave 5 s for it.
+     */
     public function test_connectionIsPinnedToTheApprovedAddress(): void
     {
-        // the guard approves "localhost" only as 10.255.255.1 (unroutable): curl must not resolve localhost itself
-        $guard = new AddressGuard(true, static fn(string $host): array => $host === 'localhost' ? ['10.255.255.1'] : []);
+        $guard = new AddressGuard(true, static fn(string $host): array => $host === 'localhost' ? ['127.0.0.2'] : []);
         $target = new Target(1, 0, 'web1', Kind::WEB, 'http://localhost:' . HttpFixtureServer::port() . '/ok', 'default');
-        $r = static::prober($guard, 500, 1500)->probeAll([$target], microtime(true) + 30)[1];
+        $r = static::prober($guard, 5000, 10000)->probeAll([$target], microtime(true) + 30)[1];
         $this->assertNull($r->status, 'no answer from the fixture server on 127.0.0.1');
         $this->assertSame(Outcome::CONNECT, $r->error);
     }
@@ -295,6 +312,92 @@ class ProberTest extends TestCase
         $r = static::prober(null, 1000, 1500)->probeAll([self::target(1, Kind::WEB, '/r-slow')], microtime(true) + 30)[1];
         $this->assertSame(Outcome::TIMEOUT, $r->error);
         $this->assertLessThan(2500, $r->timings['total']);
+    }
+
+    /** @return array<int, \Piwik\Plugins\FeinwerkUptimeMonitor\Check\ProbeResponse> the raw server's answers, by path */
+    private static function fromRawServer(array $paths, string $kind = Kind::WEB): array
+    {
+        $base = RawHttpFixtureServer::start();
+        $targets = [];
+        foreach ($paths as $id => $path) {
+            $targets[] = new Target($id, 0, $kind . $id, $kind, $base . $path, 'default');
+        }
+        $responses = static::prober()->probeAll($targets, microtime(true) + 30);
+        ksort($responses);
+
+        return array_combine($paths, $responses);
+    }
+
+    /**
+     * A redirect URL of more than 8192 bytes is followed on no way: the redirect's own answer is the result, as without a
+     * URL. The absolute URL counts, whatever the Location was written like.
+     */
+    public function test_redirectUrl_upTo8192BytesIsFollowed_aLongerOneNot(): void
+    {
+        $responses = self::fromRawServer(['/url-8192', '/url-8193', '/relative-8192', '/relative-8193', '/url-8192-padded']);
+        $shown = array_map(static fn($r): array => [$r->status, $r->error, $r->redirects, $r->redirects ? strlen($r->finalUrl) : null], $responses);
+        $this->assertSame([
+            '/url-8192' => [200, null, 1, 8192],
+            '/url-8193' => [302, null, 0, null],
+            '/relative-8192' => [200, null, 1, 8192],
+            '/relative-8193' => [302, null, 0, null],
+            '/url-8192-padded' => [200, null, 1, 8192],
+        ], $shown);
+        $target = new Target(1, 0, 'web1', Kind::WEB, 'http://a.test/', 'default');
+        $down = (new \Piwik\Plugins\FeinwerkUptimeMonitor\Check\ResponseClassifier())->classify($target, $responses['/url-8193'], '2026-03-14 10:00:00');
+        $this->assertSame([Outcome::DOWN, Outcome::HTTP_STATUS], [$down->outcome, $down->error]);
+    }
+
+    /**
+     * Security review of the limit: it measures what is followed, so no head that two parsers could read differently gets
+     * around it: a line in it that starts with HTTP/, a NUL in the value, a trailer named Location. Newer curl versions
+     * refuse some of these heads (protocol); none is ever followed to a longer URL, and a short one stays followed.
+     */
+    public function test_redirectUrl_theLimitCannotBeBypassed(): void
+    {
+        $long = ['/url-8193-http-line', '/url-8193-nul', '/url-8193-trailer', '/only-in-the-trailer'];
+        $short = ['/url-short-http-line', '/url-short-nul', '/url-short-trailer'];
+        foreach (self::fromRawServer(array_merge($long, $short)) as $path => $r) {
+            $this->assertTrue($r->redirects === 0 || strlen($r->finalUrl) <= Prober::MAX_REDIRECT_URL, "$path: " . strlen($r->finalUrl));
+            $shown = [$r->status, $r->redirects];
+            if (in_array($path, $long, true)) {
+                // a curl that ends the value at the NUL has a URL of 8500 bytes: over the limit too
+                $this->assertContains($shown, [[302, 0], [null, 0]], $path);
+            } elseif ($path !== '/url-short-nul') {
+                $this->assertContains($shown, [[200, 1], [null, 0]], $path);
+            }
+        }
+    }
+
+    /** The known difference: curl resolves a longer Location before anyone can measure its URL, our resolver never does. */
+    public function test_redirectUrl_aLongLocationOfDotSegments_onlyCurlResolves(): void
+    {
+        $start = microtime(true);
+        $responses = self::fromRawServer(['/dots-9000', '/dots-100k']);
+        $expected = static::prober()->transport() === Capabilities::STREAM ? [302, 0] : [200, 1];
+        foreach ($responses as $path => $r) {
+            $this->assertSame($expected, [$r->status, $r->redirects], $path);
+        }
+        $this->assertLessThan(5.0, microtime(true) - $start);
+    }
+
+    /** The one hop to the own address with https, which every kind follows, has the limit too. */
+    public function test_redirectUrl_theLimitHoldsForEveryKind(): void
+    {
+        $prober = static::prober();
+        $advance = new \ReflectionMethod($prober, 'advance');
+        $target = new Target(1, 0, 'tracker', Kind::TRACKER, 'http://a.test/matomo.php', 'default');
+        $decision = new GuardDecision(true, null, '127.0.0.1', 'a.test', 80, 'http');
+        $state = ['target' => $target, 'url' => $target->url, 'hops' => 0, 'spent' => 0, 'used' => 0, 'dns' => 0, 'bundle' => false, 'decision' => $decision];
+        $response = new \Piwik\Plugins\FeinwerkUptimeMonitor\Check\ProbeResponse(301, '', null, $target->url, ['total' => 1], null, 0);
+        foreach ([8192 => true, 8193 => false] as $length => $followed) {
+            $finished = 0;
+            $finish = static function () use (&$finished): void {
+                $finished++;
+            };
+            $hop = $advance->invoke($prober, $state, $response, false, str_pad('https://a.test/matomo.php#', $length, 'x'), $finish);
+            $this->assertSame([$followed, $followed ? 0 : 1], [$hop !== null, $finished], (string) $length);
+        }
     }
 
     public function test_environmentProxy_isIgnored(): void
@@ -433,6 +536,22 @@ class ProberTest extends TestCase
         $this->assertSame([1, "xn--strae-oqa.test:$port /host"], [$r->redirects, $r->body], 'the hop to an internationalised name');
         $this->assertSame(['xn--strae-oqa.test'], $checked);
         $this->assertOnlyAscii([$r]);
+    }
+
+    /** An interface address stored in Unicode that redirects, absolute or relative: the classifier knows its host again. */
+    public function test_unicodeInterface_afterARedirect_isStillItsHost(): void
+    {
+        $checked = [];
+        $targets = [];
+        foreach (['/relative-to-login', '/host-to-login', '/login'] as $id => $path) {
+            $targets[] = new Target($id, 0, 'ui', Kind::UI, 'http://straße.test:' . HttpFixtureServer::port() . $path, 'default', ['matomoHost' => 'straße.test']);
+        }
+        $responses = static::prober($this->idnGuard($checked))->probeAll($targets, microtime(true) + 30);
+        $classifier = new \Piwik\Plugins\FeinwerkUptimeMonitor\Check\ResponseClassifier();
+        foreach ($targets as $id => $target) {
+            $result = $classifier->classify($target, $responses[$id], '2026-03-14 10:00:00');
+            $this->assertSame([Outcome::UP, null, $id < 2 ? 1 : 0], [$result->outcome, $result->error, $responses[$id]->redirects], $target->url);
+        }
     }
 
     public function test_withHost_rebuildsTheUrlAroundTheCheckedHost(): void
@@ -665,11 +784,20 @@ class ProberTest extends TestCase
         $this->assertNull($r->status);
     }
 
+    /**
+     * A connect that never completes (a firewall that drops the packets) ends at the connect time as CONNECT, long
+     * before the check time. The port's queue is full (StalledListener), so the kernel drops the SYN on every host and
+     * runner, without the network outside: 10.255.255.1 was refused at once on some hosts and dropped on others.
+     */
     public function test_connectTimeout_isReportedAsConnect(): void
     {
-        $target = new Target(1, 0, 'web1', Kind::WEB, 'http://10.255.255.1/', 'default');
-        $r = static::prober(null, 500, 2000)->probeAll([$target], microtime(true) + 30)[1];
-        $this->assertSame(Outcome::CONNECT, $r->error);
+        $target = new Target(1, 0, 'web1', Kind::WEB, 'http://127.0.0.1:' . StalledListener::open() . '/', 'default');
+        $start = microtime(true);
+        $r = static::prober(null, 500, 10000)->probeAll([$target], microtime(true) + 30)[1];
+        $elapsed = microtime(true) - $start;
+        $this->assertSame([null, Outcome::CONNECT], [$r->status, $r->error]);
+        $this->assertGreaterThanOrEqual(0.45, $elapsed, 'the connect waited: no refusal');
+        $this->assertLessThan(5.0, $elapsed, 'it ended at the connect time (0.5 s), not at the check time (10 s)');
     }
 
     public function test_deadlinePassed_probesNothing(): void
@@ -679,19 +807,21 @@ class ProberTest extends TestCase
 
     public function test_parallel_eightAtOnce(): void
     {
-        // eight connections that never answer (unroutable address): one after the other they would take 8 s; this
-        // does not depend on how many requests the fixture server serves at once
+        // eight connections that never complete (eight ports of StalledListener), 1 s each: one after the other they
+        // would take 8 s; this depends neither on how many requests the fixture server serves at once nor on the network
         $targets = [];
         for ($i = 1; $i <= 8; $i++) {
-            $targets[] = new Target($i, 0, 'web' . $i, Kind::WEB, 'http://10.255.255.1:' . (8000 + $i) . '/', 'default');
+            $targets[] = new Target($i, 0, 'web' . $i, Kind::WEB, 'http://127.0.0.1:' . StalledListener::open() . '/', 'default');
         }
         $start = microtime(true);
         $responses = static::prober(null, 1000, 1500, 8)->probeAll($targets, microtime(true) + 30);
+        $elapsed = microtime(true) - $start;
         $this->assertCount(8, $responses);
-        $this->assertLessThan(4.0, microtime(true) - $start, 'eight checks run side by side');
         foreach ($responses as $r) {
             $this->assertSame(Outcome::CONNECT, $r->error);
         }
+        $this->assertGreaterThanOrEqual(0.9, $elapsed, 'the connects waited their connect time');
+        $this->assertLessThan(4.0, $elapsed, 'eight checks run side by side');
     }
 
     public function test_resultsAreKeyedByTargetId(): void

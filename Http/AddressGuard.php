@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
 
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
 
 /**
  * Keeps the checks out of internal networks (spec 7): only http and https, no credentials in the URL, a strict host
@@ -237,7 +238,7 @@ final class AddressGuard implements UrlGuard
      */
     private static function normalize(string $host, Capabilities $capabilities): array
     {
-        $host = strtolower(trim($host));
+        $host = strtolower(trim($host, Whitespace::TRIM));
         if ($host !== '' && $host[0] === '[' && substr($host, -1) === ']') {
             $inner = substr($host, 1, -1);
             return filter_var($inner, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? [$inner, null] : [null, Outcome::BLOCKED];

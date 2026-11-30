@@ -101,8 +101,36 @@ export function keepBrackets(text: string): string {
   return text.replace(/\([^)]*\)/g, (part) => part.replace(/ /g, '\u00a0'));
 }
 
+/**
+ * The parts of a list of values stay whole ("95 % up to 90 ms"): its spaces no-break, but those
+ * after a comma or a colon (UI review of 5.6.0, L4)
+ */
+export function keepParts(text: string): string {
+  return text.replace(/([,:]?) /g, (found, mark) => (mark ? found : '\u00a0'));
+}
+
 export function milliseconds(value: number | null, language: string): string {
   return value === null ? '' : `${new Intl.NumberFormat(locale(language)).format(value)}\u00a0ms`;
+}
+
+/**
+ * One formatter for each language and set of options: building one takes a hundred times as long as
+ * using it, and the texts of a day's bars alone (hourSpan) ask for hundreds (L8 review of 5.6.0,
+ * part 2, NIT 3).
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(
+  language: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${language}|${JSON.stringify(options)}`;
+  let found = formatters.get(key);
+  if (!found) {
+    found = new Intl.DateTimeFormat(locale(language), options);
+    formatters.set(key, found);
+  }
+  return found;
 }
 
 /**
@@ -119,7 +147,7 @@ export function zoneOf(timezone = ''): { name?: string; offsetMinutes?: number; 
     return {};
   }
   try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone }).format(0);
+    dateFormat('en', { timeZone: timezone });
     return { name: timezone };
   } catch (e) {
     return {};
@@ -137,12 +165,11 @@ function formatIn(
   const zone = zoneOf(timezone);
   if (zone.offsetMinutes !== undefined) {
     const shifted = new Date(new Date(iso).getTime() + zone.offsetMinutes * 60000);
-    const text = new Intl.DateTimeFormat(locale(language), { ...options, timeZone: 'UTC' })
-      .format(shifted);
+    const text = dateFormat(language, { ...options, timeZone: 'UTC' }).format(shifted);
     return withLabel ? `${text} ${zone.label}` : text;
   }
   const zoned = zone.name ? { ...options, timeZone: zone.name } : options;
-  return new Intl.DateTimeFormat(locale(language), zoned).format(new Date(iso));
+  return dateFormat(language, zoned).format(new Date(iso));
 }
 
 /** Date and time in the website's timezone (Peter's 6a, like Matomo's reports). */
@@ -168,11 +195,27 @@ export function zoneNameOf(iso: string, language: string, timezone = ''): string
   if (zone.offsetMinutes !== undefined) {
     return zone.label || '';
   }
-  const parts = new Intl.DateTimeFormat(locale(language), {
+  const parts = dateFormat(language, {
     hour: 'numeric', timeZoneName: 'short', ...(zone.name ? { timeZone: zone.name } : {}),
   }).formatToParts(new Date(iso));
   const name = parts.find((part) => part.type === 'timeZoneName');
   return name ? name.value : '';
+}
+
+/**
+ * The hour from a moment on ("2:00 PM to 3:00 PM") in the website's timezone. A time of day that
+ * comes twice around a clock change (of an hour, the half hour of Lord Howe Island or the two hours
+ * of Antarctica/Troll) names its zone: "2:00 AM GMT+2 to 2:00 AM GMT+1".
+ */
+export function hourSpan(start: number, language: string, timezone = ''): string {
+  const iso = (time: number) => new Date(time).toISOString();
+  const label = (time: number) => {
+    const text = hourOf(iso(time), language, timezone);
+    const twice = [-7200000, -3600000, -1800000, 1800000, 3600000, 7200000]
+      .some((shift) => hourOf(iso(time + shift), language, timezone) === text);
+    return twice ? `${text} ${zoneNameOf(iso(time), language, timezone)}`.trim() : text;
+  };
+  return translate('FeinwerkUptimeMonitor_UiTimeSpan', label(start), label(start + 3600000));
 }
 
 /** The day of a time ("Mar 14") in the website's timezone, for the strip of longer periods. */
@@ -214,7 +257,7 @@ export function calendarDay(day: string, language: string, thisYear: string): st
   if (String(y) !== thisYear) {
     options.year = 'numeric';
   }
-  return new Intl.DateTimeFormat(locale(language), options).format(new Date(Date.UTC(y, m - 1, d)));
+  return dateFormat(language, options).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 /** "3 minutes ago" in the page language; now: the screen's clock, so that it re-renders. */

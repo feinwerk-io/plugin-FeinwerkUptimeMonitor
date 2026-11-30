@@ -56,6 +56,11 @@
   --fwum-cell-down: #d32f2f;
   --fwum-cell-none: #cfcfcf;
   --fwum-cell-future: #b3b3b3;
+  // the tracker row: Matomo's text colours, dark mode included (Matomo before 5.12 has none)
+  --fwum-bar: ~"var(--theme-color-text-lighter, #646464)";
+  --fwum-bar-mark: @fwum-text;
+  --fwum-bar-opacity: 0.75;
+  --fwum-bar-hover: @fwum-bg-tiny;
   --fwum-tip-bg: #212121;
   --fwum-tip-text: #ffffff;
   .fwum-dark({
@@ -64,6 +69,9 @@
     --fwum-cell-down: #ff7b72;
     --fwum-cell-none: #5c5c5c;
     --fwum-cell-future: #6e6e6e;
+    --fwum-bar-opacity: 0.95;
+    // the theme's lightest background is hardly to be told from the card there (UI review of 5.6.0, L8)
+    --fwum-bar-hover: rgba(255, 255, 255, 0.16);
     --fwum-tip-bg: #f5f5f5;
     --fwum-tip-text: #212121;
   });
@@ -216,6 +224,8 @@
     li.is-up::before { background: var(--fwum-cell-up); }
     li.is-partial::before { background: var(--fwum-cell-partial); }
     li.is-down::before { background: var(--fwum-cell-down); }
+    li.is-median::before { background: var(--fwum-bar); opacity: var(--fwum-bar-opacity); }
+    li.is-p95::before { height: 1px; border-radius: 0; background: var(--fwum-bar-mark); }
   }
   .fwum-narrow({
     .fwum-strips__row { flex-direction: column; align-items: stretch; }
@@ -303,6 +313,50 @@
   .fwum-strip--lane .fwum-strip__cells { height: 8px; }
   .fwum-strip--lane .fwum-strip__cell { border-radius: 1px; }
   .fwum-strip--lane .fwum-strip__cell.is-next::before { top: -2px; bottom: -2px; }
+
+  // the tracker's processing time under the strips (Peter, 2026-11-28, "a"): the strips' cells with a bar in each. Text
+  // colours, no status colour: the row says how fast, not whether something failed. Above the cells the highest median
+  .fwum-strip--bars {
+    .fwum-strip__cells { height: 44px; box-shadow: inset 0 -1px 0 @fwum-border; }
+    .fwum-strip__cell, .fwum-strip__cell.is-future {
+      position: relative; background: none; box-shadow: none; border-radius: 2px 2px 0 0;
+      &:hover { opacity: 1; background: var(--fwum-bar-hover); }
+    }
+    .fwum-strip__cell.is-future:hover { background: none; }
+    // under the axis, where it covers the legend at most: above the row it lay over the strips the hour is compared
+    // with (UI review of 5.6.0, B1)
+    .fwum-strip__tip { top: ~"calc(100% + 4px)"; bottom: auto; }
+  }
+  .fwum-bars__above { position: relative; height: 15px; }
+  .fwum-bars__max {
+    position: absolute; bottom: 0; font-size: 0.8em; line-height: 15px; white-space: nowrap; color: var(--fwum-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .fwum-bars__plot { position: absolute; top: 2px; right: 0; bottom: 0; left: 0; pointer-events: none; }
+  // a bar of 0 ms keeps 2 px: a value, not an empty cell
+  .fwum-bars__bar {
+    position: absolute; right: 0; bottom: 0; left: 0; min-height: 2px; border-radius: 2px 2px 0 0;
+    background: var(--fwum-bar); opacity: var(--fwum-bar-opacity);
+  }
+  .fwum-bars__p95 { position: absolute; right: 0; left: 0; height: 1px; background: var(--fwum-bar-mark); }
+  // dense rows: all bars in one layer over the cells, with the opacity once (UI review of 5.6.0, L7): cells of less than
+  // a pixel share one, and the bars' own opacities added up to stripes there
+  .fwum-bars__layer {
+    position: absolute; z-index: 1; top: 100%; right: 0; left: 0; height: 42px; margin-top: 2px; pointer-events: none;
+    opacity: var(--fwum-bar-opacity);
+    .fwum-bars__bar { border-radius: 0; opacity: 1; }
+  }
+  // the row's end: the median, what it is in two short lines under it (on phones in one)
+  .fwum-strips__row--tracker .fwum-strips__uptime .fwum-strips__measured { max-width: 9em; margin-left: auto; white-space: normal; }
+  .fwum-narrow({
+    // a long name ("tiempo de respuesta de las comprobaciones") wraps, the figure keeps its room
+    .fwum-strips--page .fwum-strips__row--tracker {
+      grid-template-columns: minmax(min-content, 1fr) auto;
+      .fwum-strips__name { white-space: normal; overflow-wrap: break-word; }
+      .fwum-strips__figure { display: block; }
+      .fwum-strips__uptime .fwum-strips__measured { display: block; max-width: none; margin-left: 0; }
+    }
+  });
 
   // one table in Matomo's report-table look, the groups Matomo and This website as row groups
   .fwum-table-wrap { overflow-x: auto; max-width: 100%; }

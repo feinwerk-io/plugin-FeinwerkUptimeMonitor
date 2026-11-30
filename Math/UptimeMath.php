@@ -81,6 +81,26 @@ final class UptimeMath
     }
 
     /**
+     * percentile() of values that come with how often each was seen, without writing every one of them out.
+     *
+     * @param array<int, int> $counts how often by value, ascending by value
+     * @param float $p 0 to 100
+     */
+    public static function percentileOfCounts(array $counts, float $p): ?int
+    {
+        $rank = max(1, (int) ceil($p / 100 * array_sum($counts)));
+        $seen = 0;
+        foreach ($counts as $value => $count) {
+            $seen += $count;
+            if ($seen >= $rank) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The part of an outage inside a period: it starts at the later of the outage's start and $from and ends at the
      * earliest of its end, $to and $now (an open outage runs until $now). An outage that only touches the period has
      * 0 seconds in it.

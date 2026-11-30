@@ -20,10 +20,14 @@ final class RedirectUrl
     /** RFC 3986, appendix B */
     private const PARTS = '~^(?:([^:/?#]+):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$~s';
 
+    /** @return string the absolute URL; '' when PCRE cannot read the Location or the base (its limits are the host's) */
     public static function resolve(string $base, string $location): string
     {
         $reference = self::split(trim($location, " \t"));
         $base = self::split($base);
+        if ($reference === null || $base === null) {
+            return '';
+        }
         if ($reference['scheme'] !== null) {
             $target = ['scheme' => $reference['scheme'], 'authority' => $reference['authority'],
                 'path' => self::removeDots($reference['path']), 'query' => $reference['query']];
@@ -46,11 +50,14 @@ final class RedirectUrl
             . ($reference['fragment'] !== null ? '#' . $reference['fragment'] : '');
     }
 
-    /** @return array{scheme: ?string, authority: ?string, path: string, query: ?string, fragment: ?string} */
-    private static function split(string $url): array
+    /** @return array{scheme: ?string, authority: ?string, path: string, query: ?string, fragment: ?string}|null */
+    private static function split(string $url): ?array
     {
-        // a part that is not there is null, an empty one ("?", "#", "//") is ''
-        preg_match(self::PARTS, $url, $m, PREG_UNMATCHED_AS_NULL);
+        // a part that is not there is null, an empty one ("?", "#", "//") is ''; the pattern fits every text, so no match is
+        // PCRE giving up, never a Location without parts (which would be the base itself)
+        if (preg_match(self::PARTS, $url, $m, PREG_UNMATCHED_AS_NULL) !== 1) {
+            return null;
+        }
 
         return ['scheme' => $m[1] ?? null, 'authority' => $m[2] ?? null, 'path' => (string) ($m[3] ?? ''), 'query' => $m[4] ?? null,
             'fragment' => $m[5] ?? null];
@@ -67,33 +74,37 @@ final class RedirectUrl
         return ($slash === false ? '' : substr($base['path'], 0, $slash + 1)) . $path;
     }
 
-    /** RFC 3986, 5.2.4 */
+    /**
+     * RFC 3986, 5.2.4, segment by segment in one pass: the time grows with the length alone, whatever a server sends.
+     */
     private static function removeDots(string $path): string
     {
-        $out = '';
-        while ($path !== '') {
-            if (strncmp($path, '../', 3) === 0) {
-                $path = substr($path, 3);
-            } elseif (strncmp($path, './', 2) === 0) {
-                $path = substr($path, 2);
-            } elseif (strncmp($path, '/./', 3) === 0) {
-                $path = substr($path, 2);
-            } elseif ($path === '/.') {
-                $path = '/';
-            } elseif (strncmp($path, '/../', 4) === 0 || $path === '/..') {
-                $path = '/' . substr($path, $path === '/..' ? 3 : 4);
-                $slash = strrpos($out, '/');
-                $out = $slash === false ? '' : substr($out, 0, $slash);
-            } elseif ($path === '.' || $path === '..') {
-                $path = '';
+        $out = [];
+        $size = strlen($path);
+        for ($at = 0; $at < $size; ) {
+            $rooted = $path[$at] === '/';
+            $end = strpos($path, '/', $at + (int) $rooted);
+            $segment = $end === false ? substr($path, $at) : substr($path, $at, $end - $at);
+            $at = $end === false ? $size : $end;
+            if (!$rooted) {
+                // only before the first slash: a leading . or .. goes with it, also several
+                if ($segment === '.' || $segment === '..') {
+                    $at++;
+                } else {
+                    $out[] = $segment;
+                }
+            } elseif ($segment === '/.' || $segment === '/..') {
+                if ($segment === '/..') {
+                    array_pop($out);
+                }
+                if ($end === false) {
+                    $out[] = '/'; // at the end of the path its slash stays
+                }
             } else {
-                $next = strpos($path, '/', 1);
-                $segment = $next === false ? $path : substr($path, 0, $next);
-                $out .= $segment;
-                $path = $next === false ? '' : substr($path, $next);
+                $out[] = $segment;
             }
         }
 
-        return $out;
+        return implode('', $out);
     }
 }

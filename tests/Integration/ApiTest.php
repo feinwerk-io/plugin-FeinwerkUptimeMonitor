@@ -220,6 +220,61 @@ class ApiTest extends IntegrationTestCase
         $this->assertTrue((new TargetStore())->get(0, 'tracker')->enabled, 'nothing was changed');
     }
 
+    /** the cron line with this Matomo's real console path, as the admin page and the System Check show it */
+    private static function cronLine(): string
+    {
+        return '* * * * * php ' . rtrim(PIWIK_INCLUDE_PATH, '/') . '/console feinwerkuptimemonitor:check';
+    }
+
+    /**
+     * API parity with the cron hints (Visitors > Uptime, admin page, System Check): super users read through getStatus
+     * whether a system cron runs the checks, when the console command last ran, its spacing and the line to add.
+     */
+    public function test_getStatus_cron_noCron_forSuperUsers(): void
+    {
+        $this->assertSame(['active' => false, 'lastRunAt' => null, 'intervalSeconds' => null, 'line' => self::cronLine()],
+            self::api('getStatus', ['idSite' => 1])['cron'], 'never ran');
+        $this->assertSame(self::api('getStatus', ['idSite' => 1])['cron'], self::api('getStatus', ['idSite' => 0])['cron'],
+            'the server\'s state, the same for every idSite');
+
+        // two runs by hand are no cron (IntervalTracker::cronActive): not active, but the latest run is named
+        $now = time();
+        (new IntervalTracker())->recordCommandRun($now - 300);
+        (new IntervalTracker())->recordCommandRun($now - 240);
+        $this->assertSame(['active' => false, 'lastRunAt' => gmdate('Y-m-d\TH:i:s\Z', $now - 240), 'intervalSeconds' => null,
+            'line' => self::cronLine()], self::api('getStatus', ['idSite' => 1])['cron']);
+    }
+
+    public function test_getStatus_cron_runningCron_forSuperUsers(): void
+    {
+        $now = time();
+        foreach ([180, 120, 60] as $ago) {
+            (new IntervalTracker())->recordCommandRun($now - $ago);
+        }
+
+        $this->assertSame(['active' => true, 'lastRunAt' => gmdate('Y-m-d\TH:i:s\Z', $now - 60), 'intervalSeconds' => 60,
+            'line' => self::cronLine()], self::api('getStatus', ['idSite' => 1])['cron']);
+    }
+
+    /** The cron is about the server: null for everyone but super users, whether a cron runs or not. */
+    public function test_getStatus_cron_isNullForOtherUsers(): void
+    {
+        foreach ([false, true] as $running) {
+            Option::delete(IntervalTracker::OPTION_RUNS);
+            if ($running) {
+                $now = time(); // read once: a second that passes in the loop would change the spacing
+                foreach ([180, 120, 60] as $ago) {
+                    (new IntervalTracker())->recordCommandRun($now - $ago);
+                }
+            }
+            self::viewer();
+            $this->assertNull(self::api('getStatus', ['idSite' => 1])['cron'], $running ? 'a viewer, cron running' : 'a viewer');
+            FakeAccess::clearAccess(false, [1], [1], 'admin');
+            $this->assertNull(self::api('getStatus', ['idSite' => 1])['cron'], $running ? 'a website admin, cron running' : 'a website admin');
+            FakeAccess::clearAccess(true);
+        }
+    }
+
     public function test_getStatus_unknownSite_is400(): void
     {
         $this->assertBadRequest('getStatus', ['idSite' => 99], "'99'");

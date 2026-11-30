@@ -12,6 +12,9 @@
     // an information, not a warning (UI review of 5.4.0, B4; Matomo's System Check keeps them apart)
     .is-info [class^="icon-"] { color: var(--fwum-muted, #616161); }
   }
+  // the cron hint of Visitors > Uptime leads to this row and focuses it (UI review of 5.6.0, L3)
+  .fwum-checks__cron:focus { outline: none; }
+  .fwum-checks__cron:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 2px; }
   // P2 (UI review of 5.4.0): a chip under its hint, apart from the sentence that may follow it
   .fwum-checks .fwum-chip { margin: 2px 0 6px; }
   // L8: the line under the cron chip while nothing is sent

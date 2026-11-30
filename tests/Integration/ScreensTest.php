@@ -11,9 +11,12 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\tests\Integration;
 
 use Piwik\Category\CategoryList;
 use Piwik\NoAccessException;
+use Piwik\Option;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Controller;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
+use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\BrokenOption;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetSiteStatus;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetUptimePage;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\ScreenProps;
@@ -125,6 +128,59 @@ class ScreensTest extends IntegrationTestCase
         unset($_GET['widget']);
         $_GET['disableLink'] = '1';
         $this->assertTrue(ScreenProps::for(1, 'page')['inWidget'], 'an embed is a widget frame too');
+    }
+
+    /**
+     * Peter, "machen laut empfehlung": the cron hint under the answer of Visitors > Uptime is for super users on the page
+     * itself, so the server sends whether a system cron runs the checks there and nowhere else.
+     */
+    public function test_props_cron_onTheOwnPage_forSuperUsersOnly(): void
+    {
+        Option::delete(IntervalTracker::OPTION_RUNS);
+        $this->assertSame(['active' => false, 'intervalSeconds' => null], ScreenProps::for(1, 'page')['cron']);
+
+        FakeAccess::clearAccess(false, [1], [1], 'admin');
+        $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'a website admin');
+        FakeAccess::clearAccess(false, [], [1], 'viewer');
+        $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'a viewer');
+    }
+
+    public function test_props_cron_runningCron_onThePage(): void
+    {
+        Option::delete(IntervalTracker::OPTION_RUNS);
+        $interval = new IntervalTracker();
+        $now = time(); // read once: a second that passes in the loop would change the spacing
+        foreach ([180, 120, 60] as $ago) {
+            $interval->recordCommandRun($now - $ago);
+        }
+
+        $this->assertSame(['active' => true, 'intervalSeconds' => 60], ScreenProps::for(1, 'page')['cron']);
+        Option::delete(IntervalTracker::OPTION_RUNS);
+    }
+
+    public function test_props_cron_notInWidgetsOrEmbeds(): void
+    {
+        foreach (['matomo', 'site'] as $variant) {
+            $this->assertNull(ScreenProps::for(1, $variant)['cron'], $variant);
+        }
+        $_GET['widget'] = '1';
+        $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'the page on a dashboard');
+        unset($_GET['widget']);
+        $_GET['disableLink'] = '1';
+        $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'the page as an embed');
+        $this->assertIsArray(ScreenProps::for(0, 'admin')['cron'], 'the admin page keeps its cron row');
+    }
+
+    /** A cron state that cannot be read never breaks the page: no hint, and the admin page its cron help. */
+    public function test_props_cron_cannotBeRead_isNone(): void
+    {
+        BrokenOption::on(IntervalTracker::OPTION_RUNS);
+        try {
+            $this->assertNull(ScreenProps::for(1, 'page')['cron']);
+            $this->assertNull(ScreenProps::for(0, 'admin')['cron']);
+        } finally {
+            Option::setSingletonInstance(null);
+        }
     }
 
     public function test_page_withoutViewAccess_isRefused(): void

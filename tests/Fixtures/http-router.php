@@ -48,6 +48,13 @@ switch ($path) {
         // a redirect to an internationalised name on this server's port
         $send(302, '', ['Location: http://straße.test:' . ($_SERVER['SERVER_PORT'] ?? '80') . '/host']);
         break;
+    case '/relative-to-login':
+        $send(302, '', ['Location: /login']);
+        break;
+    case '/host-to-login':
+        // absolute, with the host as it was asked for: the ASCII name
+        $send(302, '', ['Location: ' . $self . '/login']);
+        break;
     case '/upgrade/matomo.php':
         // Matomo stored as http behind a TLS proxy: the web server sends the same address with https
         $send(301, '', ['Location: https://' . ($_SERVER['HTTP_HOST'] ?? '127.0.0.1') . '/upgrade/matomo.php']);

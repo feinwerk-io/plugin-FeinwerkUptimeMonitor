@@ -19,10 +19,12 @@ final class Retention
 {
     /** days the hour rows are kept */
     public const HOUR_DAYS = 90;
+    /** days the samples of the processing time are kept */
+    public const SAMPLE_DAYS = 2;
 
     public const RULES = [
         [Schema::CHECK, 'checked_at', 14, ''],
-        [Schema::SAMPLE, 'sampled_at', 2, ''],
+        [Schema::SAMPLE, 'sampled_at', self::SAMPLE_DAYS, ''],
         [Schema::HOUR, 'hour', self::HOUR_DAYS, ''],
         [Schema::DAY, 'day', 400, ''],
         [Schema::INCIDENT, 'ended_at', 400, ' AND ended_at IS NOT NULL'],

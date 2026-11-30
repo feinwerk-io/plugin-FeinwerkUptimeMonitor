@@ -16,6 +16,7 @@ use Piwik\Piwik;
 use Piwik\Plugin\ControllerAdmin;
 use Piwik\Plugin\Manager as PluginManager;
 use Piwik\Plugins\FeinwerkUptimeMonitor\ConnectorInstaller\ConnectorInstaller;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CronLine;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\ScreenProps;
 use Piwik\Url;
 use Piwik\View;
@@ -31,10 +32,7 @@ class Controller extends ControllerAdmin
         Piwik::checkUserHasSuperUserAccess();
 
         return $this->renderTemplate('admin', [
-            'props' => ScreenProps::for(0, 'admin') + [
-                // the web server's PHP binary is no CLI binary: "php" stands for the admin's command line PHP
-                'cronLine' => '* * * * * php ' . rtrim(PIWIK_INCLUDE_PATH, '/') . '/console feinwerkuptimemonitor:check',
-            ],
+            'props' => ScreenProps::for(0, 'admin') + ['cronLine' => CronLine::line()],
             // admin pages leave piwik.language and <html lang> unset; the app formats dates and numbers with it
             'language' => ScreenProps::language(),
         ]);

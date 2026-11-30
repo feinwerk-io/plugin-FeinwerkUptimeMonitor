@@ -1,5 +1,50 @@
 # Changelog
 
+## 5.6.0
+
+- Visitors > Uptime shows the tracker's processing time hour by hour, and day by day in weeks, months and longer
+  periods: a row of bars under the uptime strips, in the same columns, so a slow hour and an outage line up. A bar is the
+  median of the tracking requests measured in that hour or day, the thin line above it what 95 % of them stayed below, and
+  the highest median is written above its bar. By mouse, keyboard and screen reader each bar names its time span, median,
+  95 % value, maximum and number of requests. One slow hour does not flatten the others.
+- A day's median and 95 % value of the tracker's processing time are now those of all tracking requests measured that
+  day. Before, every hour of the day counted the same, so a day with a few busy hours could read much faster than most of
+  its requests were. The update computes the days of the last 90 days once anew from their hours, each weighted by its
+  requests; these older days are an approximation, because the single tracking requests measured are kept for two days.
+- Without tracking requests in the period the row shows the response times of the tracker endpoint's checks and says so.
+- The key figure "Tracker processing time" of Visitors > Uptime also has a value when no tracking request was measured
+  in the last hour: the median of the hours or days shown, named as that. Its line without axis is gone, the row
+  replaces it; the strips and the row share one time axis.
+- API: `getResponseTimes` has the optional parameter `grain` (`hour`, `day`, or `timeline` for the hours or days
+  `getTimeline` shows for the same period), and with it each point says how many of its checks succeeded
+  (`upSamples`); without it the answer is as before.
+- Visitors > Uptime: while no system cron runs the checks more often than hourly, super users read one quiet line under
+  the answer that the checks run at most hourly, with a link to the cron line under Administration > Diagnostic >
+  Uptime Monitor. When addresses show "no recent check", the line names the missing cron for checks every minute as the likely
+  reason.
+- Matomo's System Check (Administration > Diagnostic > System Check) lists "Uptime Monitor: no cron for checks every
+  minute" with the cron line to add, as information and never as a warning, while no system cron runs the checks more
+  often than hourly.
+- API: `getStatus` tells super users whether a system cron runs the checks more often than hourly, when the check
+  command last ran, the spacing of the checks and the cron line to add (`cron`).
+- The tracker's processing time is complete when the checks run less often than every hour, for example with Matomo's
+  scheduled tasks every few hours or once a day, or after a pause of the cron, such as a weekend: each run now counts
+  every hour since the run before, up to 13 days back. Before, it counted only the last two hours, and the hour of the
+  run before kept the value of its first minutes.
+- With more than 100 websites the admin page lists all of them, with more than 100 outages "Show more" reaches the last
+  one, and a year shows every day: Matomo had cut these lists after 100 rows. API clients ask for all rows with
+  `filter_limit=-1`; the descriptions of the API now say so.
+- Visitors > Uptime: the certificate figure names a host only when every address has that host, for viewers too, and
+  "Measurements start on" names the year when it is not the one of the period shown.
+- The cron line (Administration > Diagnostic > Uptime Monitor) can be copied as it is also when Matomo's path has spaces,
+  percent signs or other special characters.
+- A Matomo whose address is stored with international characters (such as https://müller.example) no longer reads as not
+  reachable when its interface redirects and the redirect names the ASCII form of the same host.
+- A redirect to an address of more than 8192 characters is no longer followed.
+- The setting "Slow tracker from (ms)" and Sentinel's check "Slow tracker" say which time counts: the processing time of
+  tracking requests, or the response time of the tracker endpoint when fewer than 20 were measured in the last hour. Only
+  the texts are new.
+
 ## 5.5.0
 
 - Checks also run on servers without PHP's curl extension, and where php.ini disables both `curl_exec` and

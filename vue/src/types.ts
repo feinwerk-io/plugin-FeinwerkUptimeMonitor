@@ -79,6 +79,8 @@ export interface SeriesPoint {
   p95Ms: number | null;
   maxMs: number | null;
   uptimePercent: number | null;
+  /** with a grain: how many of the samples the values come from (the checks that succeeded) */
+  upSamples?: number;
 }
 
 /** One cell of the hour strip (API getTimeline): an hour, or a day for longer periods. */
@@ -266,7 +268,7 @@ export interface ScreenConfig {
   siteName?: string;
   /** the website's timezone (Matomo's names, also "UTC+2"); times on the screens follow it */
   timezone?: string;
-  /** admin page: whether a system cron runs the checks */
+  /** admin page, and the page for super users (cron hint): whether a system cron runs the checks */
   cron?: { active: boolean; intervalSeconds: number | null } | null;
   /**
    * admin page: the PHP functions the latest check run did not find (disable_functions), the

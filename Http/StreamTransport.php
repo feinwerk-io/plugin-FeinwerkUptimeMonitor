@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
 
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
 
 /**
  * One GET through PHP's own streams, for hosts without curl (the extension missing, or curl_exec and curl_multi_exec
@@ -529,7 +530,7 @@ final class StreamTransport
             $line = substr($block, $at, $end - $at);
             if ($line !== '' && ($line[0] === ' ' || $line[0] === "\t")) {
                 if ($fold !== null) {
-                    $headers[$fold][1] = trim($headers[$fold][1] . ' ' . trim($line));
+                    $headers[$fold][1] = trim($headers[$fold][1] . ' ' . trim($line, Whitespace::TRIM), Whitespace::TRIM);
                     if (strlen($headers[$fold][1]) > self::MAX_HEADER_LINE) {
                         return null;
                     }
@@ -541,9 +542,9 @@ final class StreamTransport
             if ($colon === false || $colon === 0) {
                 continue;
             }
-            $name = strtolower(trim(substr($line, 0, $colon)));
+            $name = strtolower(trim(substr($line, 0, $colon), Whitespace::TRIM));
             if (in_array($name, Prober::KEPT_HEADERS, true) || in_array($name, self::FRAMING_HEADERS, true)) {
-                $headers[] = [$name, trim(substr($line, $colon + 1))];
+                $headers[] = [$name, trim(substr($line, $colon + 1), Whitespace::TRIM)];
                 $fold = array_key_last($headers);
             }
         }
@@ -605,7 +606,7 @@ final class StreamTransport
             return $answer;
         }
 
-        $decoder = $this->decoder(strtolower(trim(implode(',', $codings))));
+        $decoder = $this->decoder(strtolower(trim(implode(',', $codings), Whitespace::TRIM)));
         if ($decoder === false) {
             return ['error' => Outcome::PROTOCOL]; // an encoding it cannot decode (curl's 61)
         }
@@ -751,7 +752,7 @@ final class StreamTransport
             if (is_array($line)) {
                 return self::readError($line[0], $recv);
             }
-            $size = trim(explode(';', $line, 2)[0]);
+            $size = trim(explode(';', $line, 2)[0], Whitespace::TRIM);
             $length = preg_match('/^[0-9a-fA-F]{1,15}$/', $size) ? self::chunkSize($size) : null;
             if ($length === null) {
                 return $recv;

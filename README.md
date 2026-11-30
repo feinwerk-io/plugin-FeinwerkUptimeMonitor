@@ -30,8 +30,8 @@ Matomo server and shows the result where you already look: in Matomo.
 **Works with Feinwerk Sentinel (free):** alerts by e-mail, Slack or Teams when Matomo or a website is down, a
 certificate expires or the tracker is slow.
 
-**Get started:** open **Visitors > Uptime**. The first check runs within the hour; for checks every minute, add the
-cron line shown under **Administration > Diagnostic > Uptime Monitor**.
+**Get started:** open **Visitors > Uptime**. The first check usually runs within the hour; for checks every minute,
+add the cron line shown under **Administration > Diagnostic > Uptime Monitor**.
 
 **More Plugins for Matomo by Feinwerk:** install [Feinwerk Connector](https://plugins.matomo.org/FeinwerkMarketplaceConnector)
 from the Matomo Marketplace to discover, install and update all Feinwerk plugins, free and paid, right in your Matomo.
@@ -60,26 +60,38 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
 ## Usage
 
 - **Visitors > Uptime** (everyone who may view the website; anonymous visitors of a public dashboard see only the
-  website's part): first one answer line, whether Matomo and the website are reachable and when they were last
-  checked, or which part has been unreachable since when and why. Below it the key figures (the tracker's processing
-  time, the soonest certificate expiry) and an hour strip for Matomo and for the website, which shows every hour of
-  the day (every day of longer periods) as reachable, partly reachable, not reachable or not measured, with the uptime
-  at its end (and the measured share when less than 95 % of the time was measured). Then one table with Matomo's
-  addresses together with the website's Tag Manager containers (Matomo serves their files, so they count in Matomo's
-  uptime), the website's addresses and its tracking proxy (on phones and in narrow dashboard columns a list), and the
-  outages of the chosen period (on phones and in narrow dashboard columns a list as well): outages of several
-  addresses of Matomo, or of the website, at the same time are one row naming them, and on a past day or a longer
-  period each row's duration is its part inside it, with the whole length when that is longer ("30 min of 1 h"). On a
-  past day the answer line speaks of that day first (no outage, or how many outages, how long and where; outages of
-  several addresses at the same time count once, and an outage across midnight counts on each day only with its own
-  part) and then names the current state in one muted line. When something is not reachable right now, that line comes
-  first and in full, with since when and why, and the day follows. A line that names an address that is not reachable
-  is red; a line that counts partly reachable addresses ("2 of 4 addresses not reachable") is amber. On a past day the
-  dots of the addresses follow that day's uptime and the Response column is left out. A period without any measurement
-  is one line, and before the first measurement it links the day the measurements start ("Nov 21: not measured.
-  Measurements start on Nov 23"). Times follow the website's timezone.
-  Admins of the website change the check targets with **Edit check targets** and check at once with **Check now**
-  (once a minute).
+  website's part), from top to bottom:
+  - **The answer line:** whether Matomo and the website are reachable and when they were last checked, or which part has
+    been unreachable since when and why. A line that names an address that is not reachable is red; a line that counts
+    partly reachable addresses ("2 of 4 addresses not reachable") is amber. On a past day it speaks of that day first
+    (no outage, or how many outages, how long and where; outages of several addresses at the same time count once, and
+    an outage across midnight counts on each day only with its own part) and then names the current state in one muted
+    line. When something is not reachable right now, that line comes first and in full, with since when and why, and
+    the day follows. Below it are the key figures: the tracker's processing time and the soonest certificate expiry
+    (with its host when that host has all of them).
+  - **The hour strips,** one for Matomo and one for the website: every hour of the day (every day of longer periods) as
+    reachable, partly reachable, not reachable or not measured, with the uptime at its end (and the measured share when
+    less than 95 % of the time was measured). A period without any measurement is one line, and before the first
+    measurement it links the day the measurements start ("Nov 21: not measured. Measurements start on Nov 23").
+  - **The tracker's processing time** under the strips, in the same columns (users who may see Matomo's own part): one
+    bar per hour, or per day of longer periods, as high as the median of the tracking requests measured in it, a thin
+    line that 95 % of them stayed below, the highest median in milliseconds above its bar and at the row's end the
+    median of the hours or days shown. Point at or tap a bar, or move to it with the arrow keys, for its time span,
+    median, 95 % value, maximum and number of requests. A bar far above the others continues above a small gap instead
+    of flattening them. Days are UTC days. The single tracking requests measured are kept for two days; the days before
+    the update to version 5.6.0, except the last ones before it, have an approximation from their hours instead, and so
+    has a day that began more than two days before the first check run ever. Without tracking requests in the period the
+    row shows the response times of the tracker endpoint's checks and says so.
+  - **The addresses** in one table: Matomo's addresses together with the website's Tag Manager containers (Matomo serves
+    their files, so they count in Matomo's uptime), the website's addresses and its tracking proxy (on phones and in
+    narrow dashboard columns a list). On a past day the dots of the addresses follow that day's uptime and the Response
+    column is left out.
+  - **The outages** of the chosen period (on phones and in narrow dashboard columns a list as well): outages of several
+    addresses of Matomo, or of the website, at the same time are one row naming them, and on a past day or a longer
+    period each row's duration is its part inside it, with the whole length when that is longer ("30 min of 1 h").
+
+  Times follow the website's timezone. Admins of the website change the check targets with **Edit check targets** and
+  check at once with **Check now** (once a minute).
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
   first and, when something is down, only what failed, with a link to the uptime page.
 - **Administration > Diagnostic > Uptime Monitor** (super users): all websites in one list (on phones one block per
@@ -90,8 +102,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
 
 ### How often it checks
 
-Without a cron of its own the checks run once an hour with Matomo's scheduled tasks. For checks every minute add
-this line to the cron of the Matomo server, as the user that runs Matomo's other cron jobs:
+Without a cron of its own the checks run with Matomo's scheduled tasks, at most once an hour. For checks every minute
+add this line to the cron of the Matomo server, as the user that runs Matomo's other cron jobs:
 
 ```
 * * * * * php /path/to/matomo/console feinwerkuptimemonitor:check
@@ -100,8 +112,14 @@ this line to the cron of the Matomo server, as the user that runs Matomo's other
 The hourly task then pauses by itself. Every run has a time budget (60 seconds by default, `run_budget_seconds`)
 and checks the addresses it could not reach in time first the next time. With browser-triggered archiving (Matomo's
 default without its own cron), Matomo may run its hourly tasks inside a visitor's tracking request, so the hourly
-check then takes at most 15 seconds. On instances with many websites that covers only part of the addresses per
-hour; the others then show "no recent check". Use the cron line above there.
+run then spends at most 15 seconds on checking addresses (summing up the results and deleting old ones come on top:
+a few seconds on a busy instance after a pause of several days, longer on a very busy one). On instances with many
+websites the 15 seconds cover only part of the addresses per hour; the others then show "no recent check". Use the
+cron line above there.
+
+While no cron runs the checks more often than hourly, **Visitors > Uptime** shows super users a short line under the
+answer with a link to the cron line, and Matomo's **System Check** (Administration > Diagnostic > System Check) lists
+the cron line as information.
 
 ### What is checked, and when it counts as reachable
 
@@ -178,7 +196,9 @@ handles https), the tracker endpoint, the JavaScript tracker and the containers 
 `https_redirect`), and the admin page suggests `assume_secure_protocol = 1` in `[General]`.
 
 The tracker's response time is measured on a sample of real tracking requests: one in 100 by default, with one small
-database write per sampled request. With the plugin QueuedTracking it shows the time until a request is queued.
+database write per sampled request. With a smaller number in `tracker_timing_sample` more requests are measured, and a
+week, month or year that contains today reads all of today's with every view (260,000 of them take about 0.3 seconds):
+on a busy instance keep 100 or more. With the plugin QueuedTracking it shows the time until a request is queued.
 
 ### Alerts through Feinwerk Sentinel
 
@@ -188,10 +208,12 @@ the admin page asks for its update):
 - **U01 Matomo not reachable** (Matomo itself),
 - **U02 Website not reachable** (website, container or tracking proxy, per website),
 - **U03 Certificate expires** (warning from your setting, critical 3 days before),
-- **U04 Slow tracker**.
+- **U04 Slow tracker** (the median of the last hour is above your setting: the processing time of tracking requests when at
+  least 20 were measured in that hour, otherwise the response time of the tracker endpoint).
 
-Sentinel sends them by e-mail, Slack or Teams. Without your own cron the checks run hourly and so does Sentinel, so an
-alert can come up to two hours after an outage began; with the cron line above, up to one hour.
+Sentinel sends them by e-mail, Slack or Teams. Without your own cron the checks run at most hourly, with Matomo's
+scheduled tasks, and so does Sentinel: when those run every hour, an alert can come up to two hours after an outage
+began; with the cron line above, up to one hour.
 
 - Alarms about Matomo itself go to the super users chosen in Sentinel's settings (from Sentinel 5.4.0 on its own page,
   tab "Whole instance", linked on the admin page), its e-mail addresses for the instance
@@ -204,9 +226,12 @@ alert can come up to two hours after an outage began; with the cron line above, 
 Every function of the screens is an API method. idSite 0 stands for Matomo itself; with idSite 0, `getUptime`,
 `getResponseTimes`, `getIncidents` and `getTimeline` take `timezoneOf=<idSite>` to follow that website's day instead of UTC. Times are ISO 8601 in UTC,
 response times in milliseconds. Wrong input is answered with HTTP 400 and a message naming the parameter and the
-allowed values. Each outage of `getIncidents` names its part inside the requested period (`startInPeriod`,
-`durationInPeriodSeconds`): add those up for a period's downtime, not `durationSeconds`. `getTimeline` names the
-first measured hour of its addresses at any time (`firstMeasured`, null when nothing was ever measured), and each row
+allowed values. Over HTTP Matomo cuts every plain list at 100 rows without saying so, unless the request names
+`filter_limit`: send `filter_limit=-1` (all rows) to `getUptime`, `getResponseTimes`, `getIncidents`, `getCertificates`,
+`getSitesOverview` and `getExternalSources`, or the days of a year, more than 100 websites or more than 100 outages come
+in part (`getIncidents` also has its own `limit`, default 100, at most 1000). Each outage of `getIncidents` names its
+part inside the requested period (`startInPeriod`, `durationInPeriodSeconds`): add those up for a period's downtime, not
+`durationSeconds`. `getTimeline` names the first measured hour of its addresses at any time (`firstMeasured`, null when nothing was ever measured), and each row
 of `getSitesOverview` the level of its soonest certificate (`certificateLevel`: ok, warning, critical or expired).
 `getStatus` says for each address whether the Matomo server never checks it (`serverRefuses`, for example a private
 address while private addresses are not allowed in the settings): such an address is not checkable from the moment it
@@ -216,17 +241,25 @@ addresses with the note `php_disabled` cannot be checked. `transport` names for 
 the checks: `curl_multi` (side by side), `curl_exec` (one after the other, where `curl_multi_exec` is disabled),
 `streams` (PHP's own network functions, where curl is missing or both curl ways are disabled) or `none`. `internetFeaturesOff` is true while Matomo's internet
 features are switched off and `checkWithInternetFeaturesOff` is not set: no checks are sent, and the addresses carry
-the note `internet_off`. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+the note `internet_off`. For super users `cron` says whether a system cron runs the checks more often than hourly
+(`active`), when the check command last ran (`lastRunAt`), the spacing of the checks while a cron runs them
+(`intervalSeconds`, in seconds) and the cron line with this Matomo's console path (`line`). An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
+`getResponseTimes` answers with the values Visitors > Uptime shows hour by hour or day by day when called with
+`grain=timeline` (hours for a day, else days; `grain=hour` and `grain=day` ask for one of the two): one point for each
+hour or day with a check or a tracking request, with its median, 95 % value, maximum and number of measurements, and
+how many of its checks succeeded (`upSamples`). With `targetKey=processing` it is the tracker's processing time of real
+tracking requests; a day's median and 95 % value are those of all its measured requests, or an approximation for the
+days named under Usage.
 
 | Method | Example |
 |---|---|
 | `getStatus` | `?module=API&method=FeinwerkUptimeMonitor.getStatus&idSite=1&format=json` |
 | `getUptime` | `?module=API&method=FeinwerkUptimeMonitor.getUptime&idSite=1&period=month&date=today&format=json` |
-| `getResponseTimes` | `?module=API&method=FeinwerkUptimeMonitor.getResponseTimes&idSite=0&period=day&date=today&targetKey=processing&format=json` |
+| `getResponseTimes` | `?module=API&method=FeinwerkUptimeMonitor.getResponseTimes&idSite=0&period=year&date=today&targetKey=processing&grain=timeline&filter_limit=-1&format=json` (with `filter_limit=-1` also the days after the first 100) |
 | `getTimeline` | `?module=API&method=FeinwerkUptimeMonitor.getTimeline&idSite=1&period=week&date=today&format=json` (the hour strip; at most 366 days) |
-| `getIncidents` | `?module=API&method=FeinwerkUptimeMonitor.getIncidents&idSite=1&period=week&date=today&state=open&format=json` |
+| `getIncidents` | `?module=API&method=FeinwerkUptimeMonitor.getIncidents&idSite=1&period=month&date=today&limit=1000&filter_limit=-1&format=json` |
 | `getCertificates` | `?module=API&method=FeinwerkUptimeMonitor.getCertificates&idSite=1&format=json` |
 | `getTargets` | `?module=API&method=FeinwerkUptimeMonitor.getTargets&idSite=1&format=json` |
 | `addTarget` | `?module=API&method=FeinwerkUptimeMonitor.addTarget&idSite=1&kind=proxy&url=https://www.example.com/matomo.php` (POST) |
@@ -234,7 +267,7 @@ the note `internet_off`. An outage that is open when the checks stop sending (no
 | `deleteTarget` | `?module=API&method=FeinwerkUptimeMonitor.deleteTarget&idSite=1&targetKey=proxy` (POST) |
 | `detectTargets` | `?module=API&method=FeinwerkUptimeMonitor.detectTargets&idSite=1&apply=0&format=json` |
 | `checkNow` | `?module=API&method=FeinwerkUptimeMonitor.checkNow&idSite=1` (POST, once a minute) |
-| `getSitesOverview` | `?module=API&method=FeinwerkUptimeMonitor.getSitesOverview&format=json` (super users) |
+| `getSitesOverview` | `?module=API&method=FeinwerkUptimeMonitor.getSitesOverview&filter_limit=-1&format=json` (super users) |
 | `getExternalSources` | `?module=API&method=FeinwerkUptimeMonitor.getExternalSources&format=json` |
 
 ## Feedback and support

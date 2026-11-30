@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Store;
 
 use Piwik\Db;
+use Piwik\Option;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Math\UptimeMath;
 
@@ -23,9 +24,19 @@ final class RollupStore
     /** the newest samples the percentiles of the last hour are taken from (memory on busy trackers) */
     public const PERCENTILE_SAMPLES = 5000;
 
+    /**
+     * The earliest UTC day ("Y-m-d") whose stored median and 95 % value of the processing time are those of all its requests
+     * (rollProcessingDays()), since 5.6.0. From it on a stored value is never replaced by an approximation and the update
+     * 5.6.0 leaves it alone; the days before hold approximations only.
+     */
+    public const OPTION_TRUE_DAYS = 'fw_uptimemonitor_true_days';
+
     public const HOUR = 3600;
     public const DAY = 86400;
     private const TARGET_CHUNK = 50;
+    /** the columns of an hour or day row besides its hour or day */
+    private const COLUMNS = ['idtarget', 'source', 'samples', 'up_samples', 'bulk_samples', 'measured_seconds', 'up_seconds', 'ms_p50',
+        'ms_p95', 'ms_max', 'cert_not_after'];
 
     /**
      * Recomputes the local hour rows of [$fromHour, $toHour) (UTC, whole hours).
@@ -34,20 +45,139 @@ final class RollupStore
      */
     public function rollHours(string $fromHour, string $toHour, int $interval, int $processingTargetId): void
     {
-        $this->rollLocal(Schema::HOUR, 'hour', self::HOUR, $fromHour, $toHour, $interval, $processingTargetId);
+        $this->rollLocal(Schema::HOUR, 'hour', self::HOUR, $fromHour, $toHour, $interval);
+        $this->rollProcessingHours($fromHour, $toHour, $processingTargetId);
     }
 
     /**
-     * Recomputes the day rows of [$fromDay, $toDay) (UTC dates): local ones from the raw data (kept 14 and 2 days),
-     * external ones from Pro's hour rows.
+     * Recomputes only the processing time's hour rows of [$fromHour, $toHour) (UTC, whole hours) from the samples, for the
+     * hours between two runs: the checks' older hours must not be rolled again, today's interval would change their
+     * coverage. One statement counts how often each value came and the hours come one by one (sampleCounts()), so a busy
+     * tracker's samples never lie in memory together. The hours are written in the order of their time. Hours without a
+     * sample keep the row they have, and so does one whose row counted more requests than there are: samples only come, and
+     * Retention deletes the oldest ones, so a part of the hour is gone (an hour from before an older version's deletion, two
+     * runs at once).
+     */
+    public function rollProcessingHours(string $fromHour, string $toHour, int $processingTargetId): void
+    {
+        $counted = [];
+        foreach ($this->hours([$processingTargetId], $fromHour, $toHour, StateStore::LOCAL) as $row) {
+            $counted[(string) $row['hour']] = (int) $row['samples'] + (int) $row['bulk_samples'];
+        }
+        $rows = [];
+        foreach ($this->sampleCounts('sampled_at >= ? AND sampled_at < ?', [$fromHour, $toHour]) as $hour => [$counts, $bulk]) {
+            [$samples, $bulk, $p50, $p95, $max] = self::hourValues($counts, $bulk);
+            if ($samples + $bulk >= ($counted[$hour . ':00:00'] ?? 0)) {
+                $rows[] = [$processingTargetId, $hour . ':00:00', StateStore::LOCAL, $samples, 0, $bulk, 0, 0, $p50, $p95, $max, null];
+            }
+        }
+        $this->write(Schema::HOUR, 'hour', $rows);
+    }
+
+    /**
+     * What the samples of an hour give its row.
+     *
+     * @param array<int, int> $counts the requests by their milliseconds, ascending
+     * @return array{0: int, 1: int, 2: ?int, 3: ?int, 4: ?int} requests, bulk requests, median, 95 % value, maximum
+     */
+    private static function hourValues(array $counts, int $bulk): array
+    {
+        return [array_sum($counts), $bulk, UptimeMath::percentileOfCounts($counts, 50), UptimeMath::percentileOfCounts($counts, 95),
+            array_key_last($counts)];
+    }
+
+    /**
+     * How often each value was sampled, hour by hour in the order of their time.
+     *
+     * @param string $where condition on the samples
+     * @return \Generator<string, array{0: array<int, int>, 1: int}> by hour ("Y-m-d H"): the requests by their milliseconds,
+     *         ascending, and the bulk requests; only hours with a sample
+     */
+    private function sampleCounts(string $where, array $bind): \Generator
+    {
+        $statement = Db::query(
+            'SELECT LEFT(sampled_at, 13) AS sampled_hour, is_bulk, IF(is_bulk = 1, 0, ms) AS sampled_ms, COUNT(*) AS requests FROM '
+            . Schema::table(Schema::SAMPLE) . ' WHERE ' . $where
+            . ' GROUP BY sampled_hour, is_bulk, sampled_ms ORDER BY sampled_hour, is_bulk, sampled_ms',
+            $bind
+        );
+        $hour = null;
+        $counts = [];
+        $bulk = 0;
+        while ($row = $statement->fetch()) {
+            if ($row['sampled_hour'] !== $hour) {
+                if ($hour !== null) {
+                    yield $hour => [$counts, $bulk];
+                }
+                [$hour, $counts, $bulk] = [(string) $row['sampled_hour'], [], 0];
+            }
+            if ((int) $row['is_bulk']) {
+                $bulk += (int) $row['requests'];
+            } else {
+                $counts[(int) $row['sampled_ms']] = (int) $row['requests'];
+            }
+        }
+        if ($hour !== null) {
+            yield $hour => [$counts, $bulk];
+        }
+    }
+
+    /**
+     * Recomputes the day rows of [$fromDay, $toDay) (UTC dates): those of the checks from the raw checks (kept 14 days),
+     * external ones from Pro's hour rows, the processing time's by rollProcessingDays().
      */
     public function rollDays(string $fromDay, string $toDay, int $interval, int $processingTargetId): void
     {
         $from = $fromDay . ' 00:00:00';
         $to = $toDay . ' 00:00:00';
-        $this->rollLocal(Schema::DAY, 'day', self::DAY, $from, $to, $interval, $processingTargetId);
+        $this->rollLocal(Schema::DAY, 'day', self::DAY, $from, $to, $interval);
         $this->rollExternalDays($from, $to);
-        $this->rollProcessingDays($from, $to, $processingTargetId);
+        $this->rollProcessingDays($fromDay, $toDay, $processingTargetId);
+    }
+
+    /**
+     * Recomputes the processing time's day rows of [$fromDay, $toDay) (UTC dates) from its hour rows and, for the median and
+     * the 95 % value, from all the samples while they are still there (processingDays()). Such a true value stays when the
+     * day is rolled again without them: OPTION_TRUE_DAYS names the earliest day that has one, so from that day on a stored
+     * value is kept, and before it only approximations are stored, which give way. The option is set before the row is
+     * written, so a true value is never stored without it, and read from the database after the samples, so two runs at
+     * once (the lock was lost) only ever move it back (NIT 4 of the L8 review of 5.6.0, part 2).
+     */
+    public function rollProcessingDays(string $fromDay, string $toDay, int $processingTargetId): void
+    {
+        [$days, $true] = $this->processingDays($this->hours([$processingTargetId], $fromDay . ' 00:00:00', $toDay . ' 00:00:00', StateStore::LOCAL));
+        $first = self::firstTrueDay();
+        $kept = [];
+        if ($first !== '') {
+            foreach ($this->days([$processingTargetId], max($first, $fromDay), $toDay, StateStore::LOCAL) as $row) {
+                if ($row['ms_p50'] !== null) {
+                    $kept[$row['day']] = $row;
+                }
+            }
+        }
+        foreach ($days as $i => $day) {
+            if (!isset($true[$day['day']]) && isset($kept[$day['day']])) {
+                $days[$i]['ms_p50'] = $kept[$day['day']]['ms_p50'];
+                $days[$i]['ms_p95'] = $kept[$day['day']]['ms_p95'];
+            }
+        }
+        if ($true !== [] && ($first === '' || min($true) < $first)) {
+            Option::set(self::OPTION_TRUE_DAYS, min($true));
+        }
+        $this->writeDays($days);
+    }
+
+    /**
+     * OPTION_TRUE_DAYS as the database has it now (another run may have moved it); '' when none is noted, or the option is
+     * no date (edited by hand): MySQL 8 refuses to compare a day with anything else, and the daily work would fail in every
+     * run (NIT 1 of the L8 review of 5.6.0, part 2).
+     */
+    public static function firstTrueDay(): string
+    {
+        Option::clearCachedOption(self::OPTION_TRUE_DAYS);
+        $day = (string) Option::get(self::OPTION_TRUE_DAYS);
+
+        return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $part) && checkdate((int) $part[2], (int) $part[3], (int) $part[1]) ? $day : '';
     }
 
     /**
@@ -105,6 +235,56 @@ final class RollupStore
     }
 
     /**
+     * Day rows of one target for UTC days that have no stored row yet: a day's row is written after its end (rollDays()),
+     * so the running day has none, nor the day before until the first run after midnight. Made from what is measured so
+     * far as rollDays() will store them: from the hour rows, those of the processing time by processingDays(), the
+     * percentiles of the Matomo server's checks of an address from the raw checks, the others by daysFrom(). For the
+     * processing time each day's samples are read once (500,000 in about a second): ask only for days without a row.
+     *
+     * @param bool $isProcessing the processing time of real tracking requests: no raw checks
+     * @param string $source all|local|external
+     * @return list<array<string, mixed>> rows as days() gives them
+     */
+    public function unstoredDays(int $idTarget, bool $isProcessing, string $fromDay, string $toDay, string $source = 'all'): array
+    {
+        $from = $fromDay . ' 00:00:00';
+        $to = $toDay . ' 00:00:00';
+        $hours = $this->hours([$idTarget], $from, $to, $source);
+        if ($isProcessing) {
+            return $this->processingDays($hours)[0];
+        }
+        $days = $this->daysFrom($hours);
+        if (!in_array(StateStore::LOCAL, array_column($days, 'source'), true)) {
+            return $days;
+        }
+        $ms = [];
+        foreach (Db::fetchAll('SELECT checked_at, ms_total FROM ' . Schema::table(Schema::CHECK)
+            . " WHERE idtarget = ? AND checked_at >= ? AND checked_at < ? AND outcome = 'up'", [$idTarget, $from, $to]) as $check) {
+            $ms[substr((string) $check['checked_at'], 0, 10)][] = (int) $check['ms_total'];
+        }
+        foreach ($days as &$day) {
+            if ($day['source'] === StateStore::LOCAL) {
+                $day['ms_p50'] = UptimeMath::percentile($ms[$day['day']] ?? [], 50);
+                $day['ms_p95'] = UptimeMath::percentile($ms[$day['day']] ?? [], 95);
+            }
+        }
+        unset($day);
+
+        return $days;
+    }
+
+    /**
+     * The processing time's days of [$fromDay, $toDay) (UTC dates) from their hour rows alone, the values weighted by the
+     * hours' requests: what the update 5.6.0 gives the days stored before it.
+     *
+     * @return list<array<string, mixed>> rows as days() gives them
+     */
+    public function approximatedProcessingDays(int $processingTargetId, string $fromDay, string $toDay): array
+    {
+        return $this->daysFrom($this->hours([$processingTargetId], $fromDay . ' 00:00:00', $toDay . ' 00:00:00', StateStore::LOCAL), true);
+    }
+
+    /**
      * The start of the first hour in which any of the targets was measured, at any time (UTC, "Y-m-d H:i:s"): from the
      * hour rows (kept 90 days), else the first UTC day of the day rows (kept 400 days) at 00:00; null when never. One
      * MIN per table over the primary key's leading columns (idtarget, then the hour or day).
@@ -152,11 +332,11 @@ final class RollupStore
         $this->write(Schema::HOUR, 'hour', $values);
     }
 
-    private function rollLocal(string $table, string $column, int $size, string $from, string $to, int $interval, int $processingTargetId): void
+    /** the rows of the checks; the processing time's come from the samples (hours) and from its hour rows (days) */
+    private function rollLocal(string $table, string $column, int $size, string $from, string $to, int $interval): void
     {
         $fromTs = (int) strtotime($from . ' UTC');
         $toTs = (int) strtotime($to . ' UTC');
-        $rows = [];
 
         // in chunks of targets, each written at once: a day of per-minute checks of many targets would not fit into
         // memory together
@@ -167,30 +347,6 @@ final class RollupStore
             $byTarget = $checkStore->between($from, $to, $lookback, $chunk);
             $this->write($table, $column, $this->localRows($byTarget, $column, $size, $fromTs, $toTs, $interval));
         }
-
-        // the day rows of the processing time come from its hour rows (rollProcessingDays): a day of samples of a busy
-        // tracker is too large to read at once
-        $samples = $column === 'day' ? [] : Db::fetchAll(
-            'SELECT sampled_at, ms, is_bulk FROM ' . Schema::table(Schema::SAMPLE) . ' WHERE sampled_at >= ? AND sampled_at < ?',
-            [$from, $to]
-        );
-        $buckets = [];
-        foreach ($samples as $sample) {
-            $ts = (int) strtotime($sample['sampled_at'] . ' UTC');
-            $key = $fromTs + intdiv($ts - $fromTs, $size) * $size;
-            $buckets[$key]['ms'] = $buckets[$key]['ms'] ?? [];
-            $buckets[$key]['bulk'] = ($buckets[$key]['bulk'] ?? 0) + ((int) $sample['is_bulk'] ? 1 : 0);
-            if (!(int) $sample['is_bulk']) {
-                $buckets[$key]['ms'][] = (int) $sample['ms'];
-            }
-        }
-        foreach ($buckets as $start => $bucket) {
-            $ms = $bucket['ms'];
-            $rows[] = [$processingTargetId, self::grain($column, $start), StateStore::LOCAL, count($ms), 0, $bucket['bulk'],
-                0, 0, UptimeMath::percentile($ms, 50), UptimeMath::percentile($ms, 95), $ms ? max($ms) : null, null];
-        }
-
-        $this->write($table, $column, $rows);
     }
 
     /**
@@ -239,38 +395,80 @@ final class RollupStore
     }
 
     /**
-     * Day rows of the processing time from its hour rows: sums, the median of the hourly medians, the 95th
-     * percentile of the hourly ones, the maximum.
+     * Day rows of the processing time, the one rule of the stored days and of the running day: samples, sums and maximum
+     * from the hour rows; the median and the 95 % value of all the day's requests while their samples are all still there
+     * (countedSamples()), else of the hours' values weighted by their requests (daysFrom()), an approximation.
+     *
+     * @param array[] $hours hour rows of the processing time in the order of their time
+     * @return array{0: list<array<string, mixed>>, 1: array<string, string>} the day rows; the days ("Y-m-d") with a true value
      */
-    private function rollProcessingDays(string $from, string $to, int $processingTargetId): void
+    private function processingDays(array $hours): array
     {
-        $rows = Db::fetchAll(
-            'SELECT DATE(hour) AS day, samples, bulk_samples, ms_p50, ms_p95, ms_max FROM ' . Schema::table(Schema::HOUR)
-            . ' WHERE idtarget = ? AND source = ? AND hour >= ? AND hour < ?',
-            [$processingTargetId, StateStore::LOCAL, $from, $to]
-        );
-        $days = [];
-        foreach ($rows as $row) {
-            $d = $days[$row['day']] ?? ['samples' => 0, 'bulk' => 0, 'p50' => [], 'p95' => [], 'max' => null];
-            $d['samples'] += (int) $row['samples'];
-            $d['bulk'] += (int) $row['bulk_samples'];
-            if ($row['ms_p50'] !== null) {
-                $d['p50'][] = (int) $row['ms_p50'];
-            }
-            if ($row['ms_p95'] !== null) {
-                $d['p95'][] = (int) $row['ms_p95'];
-            }
-            if ($row['ms_max'] !== null) {
-                $d['max'] = max((int) $d['max'], (int) $row['ms_max']);
-            }
-            $days[$row['day']] = $d;
+        $byDay = [];
+        foreach ($hours as $row) {
+            $byDay[substr((string) $row['hour'], 0, 10)][] = $row;
         }
-        $values = [];
-        foreach ($days as $day => $d) {
-            $values[] = [$processingTargetId, (string) $day, StateStore::LOCAL, $d['samples'], 0, $d['bulk'], 0, 0,
-                UptimeMath::percentile($d['p50'], 50), UptimeMath::percentile($d['p95'], 95), $d['max'], null];
+        $days = $this->daysFrom($hours, true);
+        $true = [];
+        foreach ($days as $i => $day) {
+            $counts = $this->countedSamples($byDay[$day['day']]);
+            if ($counts !== null && $counts !== []) {
+                $days[$i]['ms_p50'] = UptimeMath::percentileOfCounts($counts, 50);
+                $days[$i]['ms_p95'] = UptimeMath::percentileOfCounts($counts, 95);
+                $true[$day['day']] = $day['day'];
+            }
         }
-        $this->write(Schema::DAY, 'day', $values);
+
+        return [$days, $true];
+    }
+
+    /**
+     * How often each value was sampled on a day, when the samples its hour rows have counted are all still there, else null.
+     * Every hour is compared with all that its row says (hourValues()): Retention deletes the oldest samples, so a sum over
+     * the day could be made up by an hour that was counted only in part, and the number of an hour by requests that came
+     * later. Samples go on while the day runs (and a tracker may store one late): of the last hour with a row only those
+     * count that were there when its row was written, the first ones by their id, so the values are those of the requests
+     * the row counts. One statement, at most a row for each hour and value: a day of 500,000 samples took about a second
+     * and 1 MB, LIMIT 1 OFFSET n on the day twice as long.
+     *
+     * @param array[] $hours the hour rows of one UTC day in the order of their time, at least one
+     * @return array<int, int>|null the requests by their milliseconds, ascending
+     */
+    private function countedSamples(array $hours): ?array
+    {
+        $last = $hours[count($hours) - 1];
+        $end = gmdate('Y-m-d H:i:s', (int) strtotime($last['hour'] . ' UTC') + self::HOUR);
+        $where = 'sampled_at >= ? AND sampled_at < ?';
+        $bind = [substr((string) $last['hour'], 0, 10) . ' 00:00:00', $end];
+        // the first sample its row has not counted; "+ 0": sort the hour's entries of the index, never walk the whole table
+        // in the order of its primary key
+        $next = Db::fetchOne('SELECT idsample FROM ' . Schema::table(Schema::SAMPLE) . ' WHERE sampled_at >= ? AND sampled_at < ?'
+            . ' ORDER BY idsample + 0 LIMIT 1 OFFSET ' . ((int) $last['samples'] + (int) $last['bulk_samples']), [$last['hour'], $end]);
+        if ($next) {
+            $where .= ' AND (sampled_at < ? OR idsample < ?)';
+            array_push($bind, $last['hour'], (int) $next);
+        }
+        $rows = [];
+        foreach ($hours as $row) {
+            $rows[substr((string) $row['hour'], 0, 13)] = [(int) $row['samples'], (int) $row['bulk_samples'],
+                ...array_map(static fn($ms): ?int => $ms === null ? null : (int) $ms, [$row['ms_p50'], $row['ms_p95'], $row['ms_max']])];
+        }
+        $day = [];
+        $complete = true;
+        foreach ($this->sampleCounts($where, $bind) as $hour => [$counts, $bulk]) {
+            $complete = $complete && ($rows[$hour] ?? null) === self::hourValues($counts, $bulk);
+            unset($rows[$hour]);
+            foreach ($complete ? $counts : [] as $ms => $requests) {
+                $day[$ms] = ($day[$ms] ?? 0) + $requests;
+            }
+        }
+        // the hours that have no sample any more: complete when their rows counted none
+        foreach ($rows as $counted) {
+            $complete = $complete && $counted[0] + $counted[1] === 0;
+        }
+        ksort($day);
+
+        return $complete ? $day : null;
     }
 
     /**
@@ -326,39 +524,62 @@ final class RollupStore
      */
     private function sumExternalDays(string $where, array $bind): void
     {
-        $rows = Db::fetchAll(
-            'SELECT idtarget, DATE(hour) AS day, samples, up_samples, measured_seconds, up_seconds, ms_p50, ms_p95, ms_max, cert_not_after FROM '
-            . Schema::table(Schema::HOUR) . ' WHERE ' . $where . ' ORDER BY idtarget, hour',
-            $bind
-        );
+        $this->writeDays($this->daysFrom(Db::fetchAll('SELECT ' . implode(', ', self::COLUMNS) . ', hour FROM ' . Schema::table(Schema::HOUR)
+            . ' WHERE ' . $where . ' ORDER BY idtarget, hour', $bind)));
+    }
+
+    /**
+     * Day rows (UTC days) from hour rows: sums, the median of the hours' medians, the 95th percentile of the hours' ones,
+     * the maximum, the last certificate. The one rule of the stored and the running days of results from outside, and what
+     * the days of the processing time start from (processingDays()).
+     *
+     * @param array[] $rows hour rows in the order of their time
+     * @param bool $weighted an hour counts as often as it has samples (the requests its values are made of), not once
+     * @return list<array<string, mixed>> day rows as read() gives them
+     */
+    private function daysFrom(array $rows, bool $weighted = false): array
+    {
         $days = [];
+        $values = ['ms_p50' => [], 'ms_p95' => []];
         foreach ($rows as $row) {
-            $key = $row['idtarget'] . '|' . $row['day'];
-            $d = $days[$key] ?? ['idtarget' => (int) $row['idtarget'], 'day' => (string) $row['day'], 'samples' => 0,
-                'up_samples' => 0, 'measured' => 0, 'up' => 0, 'p50' => [], 'p95' => [], 'max' => null, 'cert' => null];
-            $d['samples'] += (int) $row['samples'];
-            $d['up_samples'] += (int) $row['up_samples'];
-            $d['measured'] += (int) $row['measured_seconds'];
-            $d['up'] += (int) $row['up_seconds'];
-            if ($row['ms_p50'] !== null) {
-                $d['p50'][] = (int) $row['ms_p50'];
+            $day = substr((string) $row['hour'], 0, 10);
+            $key = $row['idtarget'] . '|' . $row['source'] . '|' . $day;
+            $d = $days[$key] ?? ['idtarget' => (int) $row['idtarget'], 'day' => $day, 'source' => (string) $row['source'], 'samples' => 0,
+                'up_samples' => 0, 'bulk_samples' => 0, 'measured_seconds' => 0, 'up_seconds' => 0, 'ms_p50' => null, 'ms_p95' => null,
+                'ms_max' => null, 'cert_not_after' => null];
+            foreach (['samples', 'up_samples', 'bulk_samples', 'measured_seconds', 'up_seconds'] as $sum) {
+                $d[$sum] += (int) $row[$sum];
             }
-            if ($row['ms_p95'] !== null) {
-                $d['p95'][] = (int) $row['ms_p95'];
+            foreach (['ms_p50', 'ms_p95'] as $column) {
+                if ($row[$column] !== null) {
+                    $ms = (int) $row[$column];
+                    $values[$column][$key][$ms] = ($values[$column][$key][$ms] ?? 0) + ($weighted ? (int) $row['samples'] : 1);
+                }
             }
             if ($row['ms_max'] !== null) {
-                $d['max'] = max((int) $d['max'], (int) $row['ms_max']);
+                $d['ms_max'] = max((int) $d['ms_max'], (int) $row['ms_max']);
             }
-            $d['cert'] = $row['cert_not_after'] ?? $d['cert'];
+            $d['cert_not_after'] = $row['cert_not_after'] ?? $d['cert_not_after'];
             $days[$key] = $d;
         }
-        $values = [];
-        foreach ($days as $d) {
-            // the hours carry no raw times: the day's p50 is the median of the hourly ones, its p95 the 95th of theirs
-            $values[] = [$d['idtarget'], $d['day'], StateStore::EXTERNAL, $d['samples'], $d['up_samples'], 0, $d['measured'],
-                $d['up'], UptimeMath::percentile($d['p50'], 50), UptimeMath::percentile($d['p95'], 95), $d['max'], $d['cert']];
+        foreach (array_keys($days) as $key) {
+            foreach (['ms_p50' => 50, 'ms_p95' => 95] as $column => $p) {
+                $counts = $values[$column][$key] ?? [];
+                ksort($counts);
+                $days[$key][$column] = UptimeMath::percentileOfCounts($counts, $p);
+            }
         }
-        $this->write(Schema::DAY, 'day', $values);
+
+        return array_values($days);
+    }
+
+    /** @param list<array<string, mixed>> $days daysFrom() */
+    private function writeDays(array $days): void
+    {
+        $this->write(Schema::DAY, 'day', array_map(static function (array $d): array {
+            return [$d['idtarget'], $d['day'], $d['source'], $d['samples'], $d['up_samples'], $d['bulk_samples'], $d['measured_seconds'],
+                $d['up_seconds'], $d['ms_p50'], $d['ms_p95'], $d['ms_max'], $d['cert_not_after']];
+        }, $days));
     }
 
     private function write(string $table, string $column, array $rows): void

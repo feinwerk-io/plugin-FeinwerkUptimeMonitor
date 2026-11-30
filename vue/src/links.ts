@@ -21,3 +21,11 @@ export function uptimePageToday(idSite: number): string {
   });
   return `?${query}#?${hash}`;
 }
+
+/**
+ * The cron row of Administration > Diagnostic > Uptime Monitor, below its list of websites: the id
+ * and the hash of a link to it (Matomo's own form of an anchor, "#/id": it scrolls there when the
+ * page is ready, AdminPage.vue again and with the focus once the list above it has loaded)
+ */
+export const CRON_ROW = 'fwum-cron';
+export const CRON_HASH = `#/${CRON_ROW}`;

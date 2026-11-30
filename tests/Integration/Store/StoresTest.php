@@ -17,11 +17,13 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\FeinwerkUptimeMonitor;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Math\UptimeMath;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\CheckStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\IncidentStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Retention;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Schema;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Sql;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Tests\Framework\Fixture;
@@ -413,6 +415,63 @@ class StoresTest extends IntegrationTestCase
         $this->assertCount(1, $rollup->hours([5], '2026-03-14 00:00:00', '2026-03-15 00:00:00'));
     }
 
+    /**
+     * The processing time's hours come from how often each value was sampled, never from all the samples at once: the same
+     * rows as the percentiles of the raw values, also for an hour of bulk requests only. A run that comes late rolls only
+     * these (SHOULD 1 of the 5.6.0 review), so the rows are those of a run in time. The bounds are exact; an hour without
+     * a sample keeps its row.
+     */
+    public function test_rollProcessingHours_equalThePercentilesOfTheRawSamples(): void
+    {
+        $processing = (new TargetStore())->processingTargetId();
+        $rollup = new RollupStore();
+        mt_srand(560);
+        $rows = [];
+        $expected = [];
+        foreach ([8 => 1, 9 => 700, 10 => 2, 11 => 19, 13 => 400] as $hour => $count) {
+            $ms = [];
+            for ($i = 0; $i < $count; $i++) {
+                $ms[] = mt_rand(0, $hour === 13 ? 30000 : 90);
+                $rows[] = [sprintf('2026-03-14 %02d:%02d:%02d', $hour, mt_rand(0, 59), mt_rand(0, 59)), $ms[$i], 0];
+            }
+            $bulk = mt_rand(0, 3);
+            for ($i = 0; $i < $bulk; $i++) {
+                $rows[] = [sprintf('2026-03-14 %02d:59:59', $hour), 60000, 1];
+            }
+            $expected[sprintf('2026-03-14 %02d:00:00', $hour)] = [$count, $bulk, UptimeMath::percentile($ms, 50), UptimeMath::percentile($ms, 95), max($ms)];
+        }
+        array_push($rows, ['2026-03-14 14:00:00', 500, 1], ['2026-03-14 14:59:59', 400, 1], ['2026-03-14 07:59:59', 9, 0], ['2026-03-14 15:00:00', 9, 0]);
+        $expected['2026-03-14 14:00:00'] = [0, 2, null, null, null];
+        Sql::insertRows(Schema::table(Schema::SAMPLE), ['sampled_at', 'ms', 'is_bulk'], $rows);
+        Db::query('INSERT INTO ' . Schema::table(Schema::HOUR) . " (idtarget, hour, source, samples) VALUES (?, '2026-03-14 12:00:00', 'local', 77)", [$processing]);
+        $read = static function () use ($rollup, $processing): array {
+            $int = static fn($v): ?int => $v === null ? null : (int) $v;
+            $out = [];
+            foreach ($rollup->hours([$processing], '2026-03-14 00:00:00', '2026-03-15 00:00:00') as $r) {
+                $out[$r['hour']] = [(int) $r['samples'], (int) $r['bulk_samples'], $int($r['ms_p50']), $int($r['ms_p95']), $int($r['ms_max'])];
+                self::assertSame([0, 0, 0, 'local', null],
+                    [(int) $r['up_samples'], (int) $r['measured_seconds'], (int) $r['up_seconds'], $r['source'], $r['cert_not_after']]);
+            }
+
+            return $out;
+        };
+        $expected['2026-03-14 12:00:00'] = [77, 0, null, null, null];
+        ksort($expected);
+
+        $rollup->rollProcessingHours('2026-03-14 08:00:00', '2026-03-14 15:00:00', $processing);
+        $this->assertSame($expected, $read());
+
+        // the same from the run in time, which rolls the previous and the current hour; and again
+        Db::query('DELETE FROM ' . Schema::table(Schema::HOUR) . ' WHERE samples <> 77');
+        foreach (['08', '10', '12', '14'] as $hour) {
+            $rollup->rollHours("2026-03-14 $hour:00:00", gmdate('Y-m-d H:i:s', strtotime("2026-03-14 $hour:00:00 UTC") + 7200 - ($hour === '14' ? 3600 : 0)),
+                60, $processing);
+        }
+        $this->assertSame($expected, $read());
+        $rollup->rollProcessingHours('2026-03-14 08:00:00', '2026-03-14 15:00:00', $processing);
+        $this->assertSame($expected, $read());
+    }
+
     public function test_rollDays_sumsExternalHours(): void
     {
         $rollup = new RollupStore();
@@ -430,6 +489,21 @@ class StoresTest extends IntegrationTestCase
         $this->assertSame('2027-01-31', $day['cert_not_after']);
     }
 
+    /** A day's certificate is the last one seen: renewed in the afternoon, and not checked in the evening. */
+    public function test_rollDays_takesTheDaysLastCertificate(): void
+    {
+        $rollup = new RollupStore();
+        $hours = [];
+        foreach (['03:00' => null, '09:00' => '2026-04-01', '15:00' => '2026-07-01', '16:00' => '2026-06-30', '22:00' => null] as $hour => $cert) {
+            $hours[] = ['idtarget' => 9, 'hour' => "2026-03-14 $hour:00", 'source' => StateStore::EXTERNAL, 'samples' => 60, 'up_samples' => 60,
+                'measured_seconds' => 3600, 'up_seconds' => 3600, 'ms_p50' => 80, 'ms_p95' => 120, 'ms_max' => 300, 'cert_not_after' => $cert];
+        }
+        $rollup->upsertHours($hours);
+        $this->assertSame(['2026-06-30'], array_column($rollup->unstoredDays(9, false, '2026-03-14', '2026-03-15'), 'cert_not_after'));
+        $rollup->rollExternalDaysFor(['2026-03-14']);
+        $this->assertSame(['2026-06-30'], array_column($rollup->days([9], '2026-03-14', '2026-03-15'), 'cert_not_after'));
+    }
+
     public function test_rollDays_processingFromHourRows(): void
     {
         $processing = (new TargetStore())->processingTargetId();
@@ -442,6 +516,56 @@ class StoresTest extends IntegrationTestCase
         $this->assertSame(2, (int) $day['bulk_samples']);
         $this->assertSame(400, (int) $day['ms_max']);
         $this->assertSame(40, (int) $day['ms_p50']);
+    }
+
+    /**
+     * A UTC day's row is written after that day, so the running day has none: its row as made from what is measured so
+     * far must be the one rollDays() stores for the same data (the percentiles of raw checks differ from the median of
+     * the hours' medians here: 100 and 10).
+     */
+    public function test_unstoredDays_equalTheRowsRollDaysStores(): void
+    {
+        $processing = (new TargetStore())->processingTargetId();
+        $rollup = new RollupStore();
+        Db::query('INSERT INTO ' . Schema::table(Schema::HOUR) . ' (idtarget, hour, source, samples, bulk_samples, ms_p50, ms_p95, ms_max) VALUES'
+            . " (?, '2026-03-14 10:00:00', 'local', 30, 2, 40, 90, 200), (?, '2026-03-14 11:00:00', 'local', 10, 0, 60, 120, 400),"
+            . " (?, '2026-03-14 12:00:00', 'local', 0, 5, NULL, NULL, NULL), (?, '2026-03-14 13:00:00', 'local', 4, 0, 70, 70, 70),"
+            . " (?, '2026-03-13 23:00:00', 'local', 9, 0, 999, 999, 999), (?, '2026-03-15 00:00:00', 'local', 9, 0, 999, 999, 999)",
+            array_fill(0, 6, $processing));
+        $results = [];
+        foreach (['09:00' => 10, '09:10' => 10, '09:20' => 10, '10:00' => 100, '10:10' => 200, '10:20' => 300, '10:30' => 400] as $at => $ms) {
+            $results[] = self::result(5, Outcome::UP, "2026-03-14 $at:00", null, $ms);
+        }
+        $results[] = self::result(5, Outcome::DOWN, '2026-03-14 10:40:00', null, 9000);
+        (new CheckStore())->insertMany($results);
+        $rollup->rollHours('2026-03-14 09:00:00', '2026-03-14 12:00:00', 600, $processing);
+        $rollup->upsertHours([
+            ['idtarget' => 5, 'hour' => '2026-03-14 10:00:00', 'source' => StateStore::EXTERNAL, 'samples' => 60, 'up_samples' => 59,
+                'measured_seconds' => 3600, 'up_seconds' => 3540, 'ms_p50' => 80, 'ms_p95' => 120, 'ms_max' => 300, 'cert_not_after' => '2027-01-31'],
+            ['idtarget' => 5, 'hour' => '2026-03-14 11:00:00', 'source' => StateStore::EXTERNAL, 'samples' => 60, 'up_samples' => 60,
+                'measured_seconds' => 3600, 'up_seconds' => 3600, 'ms_p50' => 90, 'ms_p95' => 200, 'ms_max' => 500, 'cert_not_after' => null],
+        ]);
+        // rollHours() rolled the processing hours again from the (empty) samples only where samples exist: they stay
+        $soFar = [];
+        foreach ([[$processing, true], [5, false]] as [$id, $isProcessing]) {
+            $soFar[$id] = $rollup->unstoredDays($id, $isProcessing, '2026-03-14', '2026-03-15');
+        }
+        $this->assertEqualsCanonicalizing(['local', 'external'], array_column($soFar[5], 'source'));
+        $this->assertSame([['external', 80]], array_map(static fn(array $r): array => [$r['source'], (int) $r['ms_p50']],
+            $rollup->unstoredDays(5, false, '2026-03-14', '2026-03-15', 'external')));
+        $this->assertSame([], $rollup->unstoredDays(5, false, '2026-03-15', '2026-03-16'));
+
+        $rollup->rollDays('2026-03-14', '2026-03-15', 600, $processing);
+        foreach ([$processing, 5] as $id) {
+            foreach ($rollup->days([$id], '2026-03-14', '2026-03-15') as $stored) {
+                $made = array_values(array_filter($soFar[$id], static fn(array $r): bool => $r['source'] === $stored['source']))[0];
+                ksort($made);
+                ksort($stored);
+                $this->assertEquals($stored, $made, "target $id, {$stored['source']}");
+            }
+        }
+        $this->assertSame([40, 400, 44], [(int) $soFar[$processing][0]['ms_p50'], (int) $soFar[$processing][0]['ms_max'], (int) $soFar[$processing][0]['samples']]);
+        $this->assertSame([100, 400], [(int) $soFar[5][0]['ms_p50'], (int) $soFar[5][0]['ms_p95']], 'raw checks, not the median of the hours');
     }
 
     public function test_retention_deletesInChunks_keepsOpenIncidents(): void

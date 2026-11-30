@@ -8,11 +8,15 @@ Under Visitors › Uptime for every website you may view, and in the dashboard w
 
 __How often does it check?__
 
-Without a cron of its own, once an hour with Matomo's scheduled tasks. With the cron line shown on the administration page, up to every minute. With many websites we recommend the cron line.
+Without a cron of its own, at most once an hour, with Matomo's scheduled tasks. With the cron line shown on the administration page, up to every minute. With many websites we recommend the cron line.
 
 __Do the checks count as visits?__
 
 No. The tracker endpoint is called without parameters, and Matomo does not count the User-Agent `FeinwerkUptimeBot` as a visit. Uptime Monitor measures the tracker's response time on real tracking requests.
+
+__Is my tracker slow?__
+
+Visitors › Uptime shows how long Matomo needed for real tracking requests: one bar per hour, or per day over longer periods, right under the uptime strips and in the same columns, so you see whether a slow hour and an outage belong together. Point at or tap a bar for its median, the value 95 % of the requests stayed below, the maximum and the number of requests measured. A single high bar is a short peak, several in a row are worth a look at the server. With the free plugin Sentinel you are alerted when the median of the last hour is above your limit (1000 ms unless you change it). That is the processing time when at least 20 tracking requests were measured in that hour (one in 100 is measured unless you change it), otherwise the response time of the tracker endpoint.
 
 __What does "not checkable from this server" mean?__
 

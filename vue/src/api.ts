@@ -20,8 +20,28 @@ export interface Period {
   date: string;
 }
 
+/**
+ * Every read goes through here. All rows: over HTTP Matomo cuts a plain list at 100 rows ([General]
+ * API_datatable_default_limit) unless the request names filter_limit, so a year of days, more than
+ * 100 websites or more than 100 outages would come in part. A method's own bounds (the limit of
+ * getIncidents) stay as they are.
+ */
+function read<T>(
+  method: string,
+  params: Record<string, unknown>,
+  options: { createErrorNotification?: boolean } = {},
+): Promise<T> {
+  return AjaxHelper.fetch<T>({ method: `${MODULE}.${method}`, filter_limit: -1, ...params }, options);
+}
+
+/** A failing read shows Matomo's toast. */
 function get<T>(method: string, params: Record<string, unknown>): Promise<T> {
-  return AjaxHelper.fetch<T>({ method: `${MODULE}.${method}`, ...params });
+  return read<T>(method, params);
+}
+
+/** A failing read leaves the page as it is or shows its error in place: no toast. */
+function getQuietly<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return read<T>(method, params, { createErrorNotification: false });
 }
 
 /** Changes report their error in place (panel, Check now): no second toast by Matomo. */
@@ -40,14 +60,16 @@ export const api = {
   uptime(idSite: number, period: Period, timezoneOf = 0): Promise<UptimeRow[]> {
     return get('getUptime', { idSite, ...period, timezoneOf });
   },
+  /** grain timeline: the values of the period's strip cells (hours, or days); else the default */
   responseTimes(
     idSite: number,
     period: Period,
     targetKey: string,
     timezoneOf = 0,
+    grain: 'timeline' | '' = '',
   ): Promise<SeriesPoint[]> {
     return get('getResponseTimes', {
-      idSite, ...period, targetKey, timezoneOf,
+      idSite, ...period, targetKey, timezoneOf, ...(grain ? { grain } : {}),
     });
   },
   /**
@@ -68,8 +90,7 @@ export const api = {
   /** the outages still open now ("since when" in the answer line), whatever period is viewed */
   openIncidents(idSite: number, timezoneOf = 0, source: 'local' | 'all' = 'local'):
     Promise<Incident[]> {
-    return AjaxHelper.fetch<Incident[]>({
-      method: `${MODULE}.getIncidents`,
+    return getQuietly('getIncidents', {
       idSite,
       period: 'day',
       date: 'today',
@@ -77,7 +98,7 @@ export const api = {
       limit: 100,
       timezoneOf,
       source,
-    }, { createErrorNotification: false });
+    });
   },
   /**
    * Review of the 5.3.0 fixes, SHOULD 1: the outages open now or ended since yesterday (the
@@ -87,8 +108,7 @@ export const api = {
    * known).
    */
   recentIncidents(idSite: number, timezoneOf = 0): Promise<Incident[]> {
-    return AjaxHelper.fetch<Incident[]>({
-      method: `${MODULE}.getIncidents`,
+    return getQuietly('getIncidents', {
       idSite,
       period: 'range',
       date: 'last2',
@@ -96,7 +116,7 @@ export const api = {
       limit: RECENT_LIMIT,
       timezoneOf,
       source: 'all',
-    }, { createErrorNotification: false });
+    });
   },
   /**
    * The hour strip: one cell per hour (a day) or per day, checked from the Matomo server (source
@@ -110,17 +130,16 @@ export const api = {
     group: 'matomo' | 'website',
     source: 'local' | 'external' = 'local',
   ): Promise<Timeline> {
-    return AjaxHelper.fetch<Timeline>({
-      method: `${MODULE}.getTimeline`,
+    return getQuietly('getTimeline', {
       idSite,
       ...period,
       source,
       group,
-    }, { createErrorNotification: false });
+    });
   },
   targets(idSite: number): Promise<{ targets: TargetRow[]; suggestions: Suggestion[] }> {
     // the panel shows its own error and a Try again
-    return AjaxHelper.fetch({ method: `${MODULE}.getTargets`, idSite }, { createErrorNotification: false });
+    return getQuietly('getTargets', { idSite });
   },
   overview(): Promise<SiteOverview[]> {
     return get('getSitesOverview', {});

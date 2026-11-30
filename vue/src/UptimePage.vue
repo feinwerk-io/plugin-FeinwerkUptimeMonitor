@@ -27,7 +27,10 @@
   its own in its Response cell (P3); a past day keeps the current state in its muted Now line, and
   the line of what cannot be checked and the internet and PHP lines show today only (P4). Polish
   before 5.4.0: where the answer line names that reason for the whole group, its cells say only
-  "Not checkable" and keep the reason in their tooltip.
+  "Not checkable" and keep the reason in their tooltip. The tracker's processing time (Peter,
+  2026-11-28, "a"): a row of bars under the strips, in their cells, with the one time axis; the
+  page's key figure has no sparkline (the row shows it) and, without tracking in the last hour,
+  the median of the period shown.
 -->
 <template>
   <div
@@ -174,6 +177,14 @@
           class="fwum-note"
           role="status"
         >{{ checkNote }}</p>
+        <!-- cron hints (Peter, "machen laut empfehlung"): super users on the page, today, while no
+             system cron runs the checks; the admin page has the cron line to copy -->
+        <p
+          v-if="cronHint"
+          class="fwum-note fwum-cron-note"
+        >{{ cronHint.before }}<a
+          :href="cronUrl"
+        >{{ cronHint.link }}</a>{{ cronHint.after }}</p>
 
         <dl
           v-if="figures.length"
@@ -200,22 +211,22 @@
               :class="figure.measured !== null && !measuredVisible(figure.measured)
                 ? 'fwum-sr' : 'fwum-figures__sub'"
             >{{ figure.sub }}</dd>
+            <!-- the small widgets: a low line; on the page the row under the strips shows it -->
             <dd
-              v-if="figure.key === 'tracker' && sparkValues.length > 1"
+              v-if="figure.key === 'tracker' && !isPage && sparkValues.length > 1"
               class="fwum-figures__spark"
             >
-              <!-- the small widgets: a low line, no empty band under it -->
               <Sparkline
                 :values="sparkValues"
                 :label="sparkLabel"
-                :width="isPage ? 160 : 120"
-                :height="isPage ? 28 : 14"
+                :width="120"
+                :height="14"
               />
             </dd>
           </div>
         </dl>
         <p
-          v-if="config.queuedTracking && trackerTime"
+          v-if="config.queuedTracking && processingShown"
           class="fwum-note"
         >{{ translate('FeinwerkUptimeMonitor_UiQueuedTracking') }}</p>
 
@@ -338,6 +349,33 @@
               </div>
             </template>
           </template>
+          <!-- the tracker's processing time (Peter, 2026-11-28, "a"), in the cells of the strip
+               above; its time axis is the page's -->
+          <div
+            v-if="trackerRow"
+            class="fwum-strips__row fwum-strips__row--page fwum-strips__row--tracker"
+          >
+            <div
+              class="fwum-strips__name"
+              aria-hidden="true"
+            >{{ translate('FeinwerkUptimeMonitor_UiTrackerRow') }}
+              <span class="fwum-strips__vantage">{{ trackerRow.what }}</span></div>
+            <TrackerStrip
+              :timeline="trackerRow.timeline"
+              :points="trackerRow.points"
+              :checks="!seriesIsProcessing"
+              :failed="trackerRow.failed"
+              :label="trackerRow.label"
+              :language="config.language"
+              :timezone="config.timezone || ''"
+              :now="tick"
+            />
+            <div class="fwum-strips__uptime fwum-strips__uptime--muted">
+              <span class="fwum-sr">{{ trackerLabel }}:</span>
+              <span class="fwum-strips__figure">{{ trackerMedian }}</span>
+              <span class="fwum-strips__measured">{{ trackerMedianLabel }}</span>
+            </div>
+          </div>
           <ul
             v-if="isPage"
             class="fwum-legend"
@@ -346,6 +384,11 @@
             <li class="is-partial">{{ translate('FeinwerkUptimeMonitor_UiPartlyReachable') }}</li>
             <li class="is-down">{{ translate('FeinwerkUptimeMonitor_UiNotReachable') }}</li>
             <li class="is-none">{{ translate('FeinwerkUptimeMonitor_UiNotMeasured') }}</li>
+            <template v-if="trackerRow">
+              <li class="is-median">{{ translate('FeinwerkUptimeMonitor_UiLegendTracker') }}</li>
+              <li class="is-p95">{{ translate('FeinwerkUptimeMonitor_UiLegendP95',
+                                              percent95) }}</li>
+            </template>
           </ul>
         </div>
 
@@ -778,7 +821,9 @@ import {
   errorText, hostOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
   sharePercent, shiftDay, sidedStatusOf, targetLabel,
 } from './format';
+import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
+import { medianOf, placeFailed, placePoints } from './tracker';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
@@ -796,6 +841,7 @@ import FeedbackBar from './FeedbackBar.vue';
 import PromoLine from './PromoLine.vue';
 import PromoCard from './PromoCard.vue';
 import HourStrip from './HourStrip.vue';
+import TrackerStrip from './TrackerStrip.vue';
 import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
 
@@ -898,6 +944,19 @@ interface Vantage {
   reason: string;
 }
 
+/** the tracker's processing time under the strips: in whose cells, its values, its names */
+interface TrackerRow {
+  timeline: Timeline;
+  /** each cell's value */
+  points: (SeriesPoint | null)[];
+  /** the cells in which every check failed */
+  failed: boolean[];
+  /** "processing time", or "response time of the checks" */
+  what: string;
+  /** for screen readers */
+  label: string;
+}
+
 /** 5.2.0 review B1: what a group has from outside */
 interface GroupOutside {
   /** its addresses show the outside's results: one of them has any (also "cannot check it") */
@@ -964,6 +1023,7 @@ export default defineComponent({
     PromoLine,
     PromoCard,
     HourStrip,
+    TrackerStrip,
     TargetList,
     CopyChip,
   },
@@ -1099,6 +1159,26 @@ export default defineComponent({
     serverHintsShown(): boolean {
       return this.serverConfigShown && this.isPage && !this.config.inWidget;
     },
+    /**
+     * Cron hints (Peter, "machen laut empfehlung"): one muted line under the answer while no system
+     * cron runs the checks, around its link to the admin page (%1$s ... %2$s). With gaps (an
+     * address of the screen without a recent check from the Matomo server) it names the missing
+     * cron as the likely reason. Super users on the page (the server sends cron there only), today
+     * only as the other current-state notes (P4), never while Matomo's internet features are off
+     * (nothing is sent; that line explains).
+     */
+    cronHint(): { before: string; link: string; after: string } | null {
+      const { cron } = this.config;
+      if (!cron || cron.active || !this.serverHintsShown || this.config.internetOff
+        || !this.todaySelected) {
+        return null;
+      }
+      const stale = this.groups.some((g) => g.rows.some((r) => r.serverOutcome === 'stale'));
+      const [before, rest = ''] = translate(stale ? 'FeinwerkUptimeMonitor_UiCronPageHintStale'
+        : 'FeinwerkUptimeMonitor_UiCronPageHint', '\u0001', '\u0002').split('\u0001');
+      const [link, after = ''] = rest.split('\u0002');
+      return { before, link, after };
+    },
     /** B1: the PHP functions the checks miss, while an address here reads php_disabled */
     phpDisabledShown(): string[] {
       if (!this.serverConfigShown
@@ -1151,6 +1231,10 @@ export default defineComponent({
         period: this.period.period,
         date: this.period.date,
       })}`;
+    },
+    /** UI review of 5.6.0, L3: the cron hint's link: straight to the cron row of that page */
+    cronUrl(): string {
+      return `${this.adminUrl}${CRON_HASH}`;
     },
     /** Visitors > Uptime of this website, from a dashboard widget */
     uptimePageUrl(): string {
@@ -1333,6 +1417,10 @@ export default defineComponent({
         if (first !== '' && this.periodEnd > 0 && new Date(first).getTime() >= this.periodEnd) {
           const day = dayKey(first, this.config.timezone || '');
           const today = dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
+          // UI review of 5.6.0, L11: with the year unless it is today's and the viewed period's (a
+          // range's last day; today and yesterday have today's)
+          const dated = /(\d{4})-\d{2}-\d{2}$/.exec(this.period.date);
+          const viewed = dated ? dated[1] : today.slice(0, 4);
           const mark = '\u0001';
           const [before, after = ''] = translate('FeinwerkUptimeMonitor_UiPastNotMeasuredStart',
             label, mark).split(mark);
@@ -1342,7 +1430,7 @@ export default defineComponent({
             text: before,
             detail: '',
             link: {
-              text: calendarDay(day, language, today.slice(0, 4)),
+              text: calendarDay(day, language, viewed === today.slice(0, 4) ? viewed : ''),
               href: this.config.embedded ? '' : this.pageUrl('day', day),
               after,
             },
@@ -1593,6 +1681,19 @@ export default defineComponent({
           measured: null,
           side: '',
         });
+      } else if (this.isPage) {
+        // no tracking in the last hour: the median of the period shown, named as such
+        if (this.trackerMedian) {
+          out.push({
+            key: 'tracker',
+            label: this.trackerLabel,
+            value: this.trackerMedian,
+            sub: this.trackerMedianLabel,
+            level: '',
+            measured: null,
+            side: '',
+          });
+        }
       } else if (this.showMatomo && this.sparkValues.length > 1) {
         // no tracking traffic in the last hour: the endpoint's response times per hour
         out.push({
@@ -1629,6 +1730,57 @@ export default defineComponent({
       return translate(this.seriesIsProcessing
         ? 'FeinwerkUptimeMonitor_UiResponseTime'
         : 'FeinwerkUptimeMonitor_UiEndpointTime');
+    },
+    /** the page's row under the strips: in the cells of the strip above it; null without a value */
+    trackerRow(): TrackerRow | null {
+      const timeline = [this.showSite ? this.siteTimeline : null, this.matomoTimeline]
+        .find((t) => !!t && t.cells.length > 0);
+      if (!this.isPage || !this.showMatomo || this.unmeasured || !timeline) {
+        return null;
+      }
+      const points = placePoints(timeline, this.series);
+      if (!points.some((point) => point !== null)) {
+        return null;
+      }
+      const days = timeline.grain === 'day' ? 'Days' : '';
+      return {
+        timeline,
+        points,
+        failed: placeFailed(timeline, this.series),
+        what: translate(this.seriesIsProcessing ? 'FeinwerkUptimeMonitor_UiTrackerRowProcessing'
+          : 'FeinwerkUptimeMonitor_UiTrackerRowChecks'),
+        label: translate(`FeinwerkUptimeMonitor_${
+          this.seriesIsProcessing ? 'UiResponseTime' : 'UiEndpointTime'}${days}`),
+      };
+    },
+    /**
+     * The median of the period shown: the median of the hours' (days') medians, named as that. No
+     * true one is stored for a period (a day's own value is the median of its requests).
+     */
+    trackerMedian(): string {
+      const points = this.trackerRow ? this.trackerRow.points : this.series;
+      const values = points.map((point) => (point ? point.p50Ms : null))
+        .filter((ms): ms is number => ms !== null);
+      return milliseconds(medianOf(values), this.config.language);
+    },
+    trackerMedianLabel(): string {
+      const { period } = this.period;
+      // without the row (a past period without any check, no strips) no hours or days are shown
+      const shown = this.trackerRow ? 'Shown' : 'Measured';
+      const hours = this.trackerRow ? this.trackerRow.timeline.grain === 'hour' : period === 'day';
+      return translate(`FeinwerkUptimeMonitor_UiMedian${hours ? 'Hours' : 'Days'}${shown}`);
+    },
+    trackerLabel(): string {
+      return translate(this.seriesIsProcessing ? 'FeinwerkUptimeMonitor_UiTrackerProcessing'
+        : 'FeinwerkUptimeMonitor_UiEndpointTimeFigure');
+    },
+    /** the screen shows processing times (the note on queued tracking is about them) */
+    processingShown(): boolean {
+      return this.trackerTime !== ''
+        || (this.isPage && this.seriesIsProcessing && this.trackerMedian !== '');
+    },
+    percent95(): string {
+      return percent(95, this.config.language, 0);
     },
     strips(): Strip[] {
       const out: Strip[] = [];
@@ -1723,6 +1875,10 @@ export default defineComponent({
         out.forEach((strip, i) => {
           Object.assign(strip, { axis: i === out.length - 1, next: i > 0 && strip.first });
         });
+      }
+      if (this.trackerRow) {
+        // one time axis, under the last row
+        out.forEach((strip) => Object.assign(strip, { axis: false }));
       }
       return out;
     },
@@ -2179,18 +2335,25 @@ export default defineComponent({
     },
     loadSeries(period: Period): Promise<void> {
       const zone = this.config.idSite;
-      return api.responseTimes(0, period, 'processing', zone).catch(() => [] as SeriesPoint[])
+      // the page's row: one value for each cell of the strip
+      const grain = this.isPage ? 'timeline' : '';
+      // UI review of 5.6.0, L1: only an answer without a value says that there was no tracking; a
+      // request that failed shows nothing instead (no row, no figure of the checks)
+      return api.responseTimes(0, period, 'processing', zone, grain)
         .then((points) => {
           if (points.some((p) => p.p50Ms !== null)) {
             this.series = points;
             this.seriesIsProcessing = true;
             return undefined;
           }
-          return api.responseTimes(0, period, 'tracker', zone).catch(() => [] as SeriesPoint[])
-            .then((tracker) => {
-              this.series = tracker.filter((p) => p.source === 'local');
-              this.seriesIsProcessing = false;
-            });
+          return api.responseTimes(0, period, 'tracker', zone, grain).then((tracker) => {
+            this.series = tracker.filter((p) => p.source === 'local');
+            this.seriesIsProcessing = false;
+          });
+        })
+        .catch(() => {
+          this.series = [];
+          this.seriesIsProcessing = true;
         });
     },
     checkNow(): void {
@@ -2550,16 +2713,15 @@ export default defineComponent({
     },
     /**
      * D3: the certificate figure under its days: the host when the figure stands for all the
-     * addresses (one shared certificate; nothing for Matomo's addresses without their URLs),
-     * else the address whose certificate expires first
+     * addresses and every one of them has that host (UI review of 5.6.0, L6: viewers get Matomo's
+     * addresses without their URLs, so no host names them all), else the address whose certificate
+     * expires first
      */
     certFigureSub(withCert: Row[], soonest: Row): string {
       const shared = withCert.every((r) => r.certDays === soonest.certDays
         && r.certLevel === soonest.certLevel);
       if (shared) {
-        const hosts = withCert.map((r) => r.host)
-          .filter((host, n, all) => host !== '' && all.indexOf(host) === n);
-        return hosts.length === 1 ? hosts[0] : '';
+        return withCert.every((r) => r.host === soonest.host) ? soonest.host : '';
       }
       return this.isPage ? (this.labels[soonest.key] || soonest.label) : soonest.label;
     },

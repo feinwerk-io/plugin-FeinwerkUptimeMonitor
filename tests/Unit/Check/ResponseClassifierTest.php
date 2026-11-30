@@ -117,6 +117,83 @@ class ResponseClassifierTest extends TestCase
         $this->assertResult($this->classifyWithHeaders(Kind::JS, 200, '', ['access-control-allow-credentials' => 'true']), Outcome::DOWN, Outcome::CONTENT, null);
     }
 
+    /**
+     * What counts as blank does not depend on the PHP version: PHP 8.6 adds the form feed to trim()'s own characters. A
+     * body with one is content on every version.
+     */
+    public function test_tracker_aFormFeed_isContent_onEveryPhp(): void
+    {
+        $header = ['access-control-allow-credentials' => 'true'];
+        foreach ([Kind::TRACKER, Kind::PROXY] as $kind) {
+            foreach (["\f", " \r\n\f", "\f\n", "\xC2\xA0", "\x1F"] as $body) {
+                $this->assertResult($this->classifyWithHeaders($kind, 200, $body, $header), Outcome::DOWN, Outcome::CONTENT);
+            }
+            $this->assertResult($this->classifyWithHeaders($kind, 200, " \t\n\r\0\x0B", $header), Outcome::UP, null);
+        }
+    }
+
+    /** @return array<string, array{string, string, array, int, string, string}> the stored address, the final one, extra, status, outcome, note */
+    public static function unicodeHosts(): array
+    {
+        $own = ['matomoHost' => 'müller.example'];
+        $stored = 'https://müller.example/';
+        $final = 'https://xn--mller-kva.example/index.php?module=Login';
+
+        return [
+            'no redirect' => [$stored, $stored, $own, 200, Outcome::UP, ''],
+            'a redirect that names the ASCII host, or a relative one' => [$stored, $final, $own, 200, Outcome::UP, ''],
+            'the https hop' => ['http://müller.example/', 'https://xn--mller-kva.example/', $own, 200, Outcome::UP, ''],
+            'a redirect that names the host in Unicode' => [$stored, 'https://müller.example/index.php?module=Login', $own, 200, Outcome::UP, ''],
+            'stored in ASCII, a redirect in Unicode' => ['https://xn--mller-kva.example/', 'https://müller.example/login', ['matomoHost' => 'xn--mller-kva.example'],
+                200, Outcome::UP, ''],
+            'upper case' => [$stored, 'https://XN--MLLER-KVA.Example/', $own, 200, Outcome::UP, ''],
+            'a trailing dot' => [$stored, 'https://xn--mller-kva.example./', $own, 200, Outcome::UP, ''],
+            'a trailing dot stored' => ['https://müller.example./', $final, ['matomoHost' => 'müller.example.'], 200, Outcome::UP, ''],
+            'the ASCII host behind a password' => [$stored, $final, $own, 401, Outcome::UP, Outcome::PROTECTED],
+            'an interface address set by hand' => [$stored, $final, ['matomoHost' => 'matomo.example.com'], 200, Outcome::UP, ''],
+            // L8 review of 5.6.0, part 2, NIT 7: Matomo's own host alone, in the form it is fetched in (the address is another)
+            'Matomo\'s host in Unicode, an interface address set by hand redirects to it' => ['https://intern.example/', $final, $own, 200, Outcome::UP, ''],
+            'Matomo\'s host in Unicode behind a password, from another address' => ['https://intern.example/', $final, $own, 403, Outcome::UP, Outcome::PROTECTED],
+            'the login host behind a password' => ['https://matomo.example.com/', 'https://sso.example.org/auth',
+                ['matomoHost' => 'matomo.example.com', 'loginHost' => 'sso.example.org'], 401, Outcome::UP, Outcome::PROTECTED],
+            'the login host refuses (403)' => ['https://matomo.example.com/', 'https://sso.example.org/auth',
+                ['matomoHost' => 'matomo.example.com', 'loginHost' => 'sso.example.org'], 403, Outcome::UP, Outcome::PROTECTED],
+            'a host that is neither, behind a password' => ['https://matomo.example.com/', 'https://sso.example.net/auth',
+                ['matomoHost' => 'matomo.example.com', 'loginHost' => 'sso.example.org'], 401, Outcome::DOWN, ''],
+            'the login host in Unicode' => ['https://matomo.example.com/', 'https://xn--mller-kva.example/sso',
+                ['matomoHost' => 'matomo.example.com', 'loginHost' => 'Müller.example'], 200, Outcome::UP, ''],
+            // what stays as it is
+            'another host' => [$stored, 'https://muller.example/', $own, 200, Outcome::DOWN, ''],
+            'another host below it' => [$stored, 'https://xn--mller-kva.example.test/', $own, 200, Outcome::DOWN, ''],
+            'ß is not ss' => ['https://straße.example/', 'https://strasse.example/', ['matomoHost' => 'straße.example'], 200, Outcome::DOWN, ''],
+            'another host behind a password' => [$stored, 'https://muller.example/', $own, 401, Outcome::DOWN, ''],
+            'no form to compare in: the hosts as they are' => ['https://a_b.example/', 'https://A_B.example/', ['matomoHost' => 'a_b.example'], 200, Outcome::UP, ''],
+            'no form to compare in, another host' => ['https://a_b.example/', 'https://a_c.example/', ['matomoHost' => 'a_b.example'], 200, Outcome::DOWN, ''],
+        ];
+    }
+
+    /**
+     * Service audit: an interface address stored in Unicode. A redirect names the ASCII host (what web servers send, also
+     * the one to https), and a relative one is resolved against it: the same host, no outage.
+     *
+     * @dataProvider unicodeHosts
+     */
+    public function test_ui_theHostsAreComparedInTheFormTheyAreFetchedIn(string $url, string $final, array $extra, int $status, string $outcome, string $note): void
+    {
+        $target = new Target(7, 0, 'ui', Kind::UI, $url, 'default', $extra, '2026-03-01 00:00:00');
+        $response = new ProbeResponse($status, '<form name="form_login">', null, $final, ['total' => 5], null, $url === $final ? 0 : 1);
+        $result = (new ResponseClassifier())->classify($target, $response, self::NOW);
+        $this->assertResult($result, $outcome, $outcome === Outcome::UP ? null : Outcome::CONTENT, $note !== '' ? $note : null);
+    }
+
+    /** The tracker and containers stored in Unicode with http: up after the redirect to https, with the note that says so. */
+    public function test_httpsRedirect_ofAUnicodeHost_hasItsNote(): void
+    {
+        $target = new Target(7, 0, 'tracker', Kind::TRACKER, 'http://müller.example/matomo.php', 'default', [], '2026-03-01 00:00:00');
+        $response = new ProbeResponse(200, self::TRACKER_PAGE, null, 'https://xn--mller-kva.example/matomo.php', ['total' => 5], null, 1);
+        $this->assertResult((new ResponseClassifier())->classify($target, $response, self::NOW), Outcome::UP, null, Outcome::HTTPS_REDIRECT);
+    }
+
     private function classifyWithHeaders(string $kind, int $status, string $body, array $headers): CheckResult
     {
         $target = new Target(7, $kind === Kind::PROXY ? 1 : 0, $kind, $kind, 'https://matomo.example.com/matomo.php', 'default', ['matomoHost' => 'matomo.example.com'], '2026-03-01 00:00:00');
@@ -149,12 +226,17 @@ class ResponseClassifierTest extends TestCase
     public function test_isHttpsUpgrade(): void
     {
         $yes = [['http://m.example/matomo.php', 'https://m.example/matomo.php'], ['http://M.example:80/a/b?x=1', 'https://m.example:443/a/b?x=1'],
-            ['http://m.example/js/', 'https://m.example/js/']];
+            ['http://m.example/js/', 'https://m.example/js/'],
+            // the host in the form the checks fetch it in: stored in Unicode, redirected to its ASCII name
+            ['http://müller.example/matomo.php', 'https://xn--mller-kva.example/matomo.php'], ['http://xn--mller-kva.example/m', 'https://müller.example/m'],
+            ['http://müller.example/m', 'https://XN--MLLER-KVA.example./m']];
         $no = [['https://m.example/matomo.php', 'https://m.example/matomo.php'], ['http://m.example/matomo.php', 'https://other.example/matomo.php'],
             ['http://m.example/matomo.php', 'https://m.example/index.php'], ['http://m.example/matomo.php?a=1', 'https://m.example/matomo.php'],
             ['http://m.example:8080/matomo.php', 'https://m.example/matomo.php'], ['http://m.example/matomo.php', 'https://m.example:8443/matomo.php'],
             ['http://m.example/matomo.php', 'http://m.example/matomo.php'], ['http://m.example/matomo.php', 'https://user@m.example/matomo.php'],
-            ['http://m.example/matomo.php', '/matomo.php']];
+            ['http://m.example/matomo.php', '/matomo.php'],
+            ['http://müller.example/m', 'https://muller.example/m'], ['http://straße.example/m', 'https://strasse.example/m'],
+            ['http://müller.example/m', 'https://xn--mller-kva.example.test/m'], ['http:///m', 'https:///m']];
         foreach ($yes as [$from, $to]) {
             $this->assertTrue(ResponseClassifier::isHttpsUpgrade($from, $to), "$from -> $to");
         }

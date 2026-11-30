@@ -313,8 +313,11 @@
       <ul class="fwum-checks">
         <!-- UI review of 5.4.0, L8: no green tick while the checks send nothing -->
         <li
+          :id="cronRow"
+          ref="cron"
           class="fwum-checks__cron"
           :class="cronClass"
+          tabindex="-1"
         >
           <span
             :class="cronIcon"
@@ -423,7 +426,7 @@ import {
   ago, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
 } from './format';
 import { observeNarrow } from './narrow';
-import { uptimePageToday } from './links';
+import { CRON_HASH, CRON_ROW, uptimePageToday } from './links';
 import { INTERNET_LINE } from './configLines';
 import TargetPanel from './TargetPanel.vue';
 import AdminStatus from './AdminStatus.vue';
@@ -453,6 +456,7 @@ export default defineComponent({
       /** narrower than a phone (B5): stacked rows instead of the table */
       narrow: false,
       resize: null as ResizeObserver | null,
+      cronRow: CRON_ROW,
     };
   },
   computed: {
@@ -638,7 +642,7 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.load();
+    this.load().then(() => this.$nextTick()).then(() => this.toCronRow());
     this.timer = window.setInterval(() => {
       this.tick = Date.now();
     }, 60000);
@@ -656,9 +660,20 @@ export default defineComponent({
   },
   methods: {
     translate,
-    load(): void {
+    /**
+     * UI review of 5.6.0, L3: the cron hint of Visitors > Uptime leads here: to the row and with
+     * the focus on it, once the list above it has loaded (it moves the row several screens down)
+     */
+    toCronRow(): void {
+      const row = this.$refs.cron as HTMLElement | undefined;
+      if (row && window.location.hash === CRON_HASH) {
+        row.scrollIntoView({ block: 'center' });
+        row.focus({ preventScroll: true });
+      }
+    },
+    load(): Promise<void> {
       this.loading = true;
-      api.overview().then((rows) => {
+      return api.overview().then((rows) => {
         this.rows = rows;
         this.failed = false;
         this.tick = Date.now();

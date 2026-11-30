@@ -7,6 +7,11 @@
 
 import { Timeline, TimelineCell } from './types';
 
+/** more cells than two months of days: no gaps between them (a year on a phone: 0.8 px a cell) */
+export function isDense(cells: TimelineCell[]): boolean {
+  return cells.length > 62;
+}
+
 /**
  * The seconds of each strip cell up to now: up to the next cell's start (a day of 23 or 25 hours
  * on a clock change), the last one up to the API's end (review of the 5.4.0 fixes, SHOULD 1: the

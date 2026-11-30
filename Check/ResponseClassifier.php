@@ -9,6 +9,8 @@
 
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
 
+use Piwik\Plugins\FeinwerkUptimeMonitor\Http\AddressGuard;
+
 /**
  * Turns what the prober got back into up, down or not checkable, with the cause. A status code alone never counts:
  * proxies and CDNs answer 200 with error bodies, so every kind has a content marker.
@@ -125,9 +127,25 @@ final class ResponseClassifier
             return false;
         }
 
-        return strtolower((string) ($a['host'] ?? '')) === strtolower((string) ($b['host'] ?? '')) && ($a['host'] ?? '') !== ''
+        return ($a['host'] ?? '') !== '' && self::sameHost((string) $a['host'], (string) ($b['host'] ?? ''))
             && (int) ($a['port'] ?? 80) === 80 && (int) ($b['port'] ?? 443) === 443
             && ($a['path'] ?? '/') === ($b['path'] ?? '/') && ($a['query'] ?? '') === ($b['query'] ?? '');
+    }
+
+    /**
+     * Whether two hosts are one, in the form the checks fetch them in (AddressGuard::normalizeHost(): ASCII, lower case,
+     * without the dot at the end): Matomo's address may be stored in Unicode, a redirect names the ASCII host (what web
+     * servers send), and a relative one is resolved against it. A host without such a form (no host name, or a name only
+     * PHP's intl extension converts) is compared as it is.
+     */
+    private static function sameHost(string $a, string $b): bool
+    {
+        if (strtolower($a) === strtolower($b)) {
+            return true;
+        }
+        $form = AddressGuard::normalizeHost($a);
+
+        return $form !== null && $form === AddressGuard::normalizeHost($b);
     }
 
     /**
@@ -138,7 +156,7 @@ final class ResponseClassifier
      */
     private static function emptyTrackerAnswer(ProbeResponse $response): bool
     {
-        return trim($response->body) === ''
+        return trim($response->body, Whitespace::TRIM) === ''
             && strtolower($response->headers['access-control-allow-credentials'] ?? '') === 'true';
     }
 
@@ -168,15 +186,15 @@ final class ResponseClassifier
      */
     private function ui(Target $target, ProbeResponse $response, int $status): array
     {
-        $host = strtolower((string) parse_url($response->finalUrl, PHP_URL_HOST));
-        $loginHost = strtolower((string) ($target->extra['loginHost'] ?? ''));
-        $matomoHost = strtolower((string) ($target->extra['matomoHost'] ?? ''));
+        $host = (string) parse_url($response->finalUrl, PHP_URL_HOST);
+        $loginHost = (string) ($target->extra['loginHost'] ?? '');
+        $onLoginHost = $loginHost !== '' && self::sameHost($host, $loginHost);
         // the configured address's own host counts too (an interface address set by hand, e.g. an internal name)
-        $configuredHost = strtolower((string) parse_url($target->url, PHP_URL_HOST));
-        $ownHost = $host === $matomoHost || $host === $configuredHost || ($loginHost !== '' && $host === $loginHost);
+        $onMatomo = self::sameHost($host, (string) ($target->extra['matomoHost'] ?? ''))
+            || self::sameHost($host, (string) parse_url($target->url, PHP_URL_HOST));
         if ($status === 401 || $status === 403) {
             // basic auth in front of Matomo; from another host (a CDN challenge, a foreign redirect) it proves nothing
-            return $ownHost ? [Outcome::UP, null, Outcome::PROTECTED] : self::down(Outcome::CONTENT);
+            return $onMatomo || $onLoginHost ? [Outcome::UP, null, Outcome::PROTECTED] : self::down(Outcome::CONTENT);
         }
         if ($status === 503) {
             return self::down(Outcome::MAINTENANCE);
@@ -187,10 +205,10 @@ final class ResponseClassifier
         if ($status !== 200) {
             return self::down(Outcome::HTTP_STATUS);
         }
-        if ($loginHost !== '' && $host === $loginHost) {
+        if ($onLoginHost) {
             return self::up();
         }
-        if (($host === $matomoHost || $host === $configuredHost) && str_contains($response->body, self::MARKER_LOGIN)) {
+        if ($onMatomo && str_contains($response->body, self::MARKER_LOGIN)) {
             return self::up();
         }
         return self::down(Outcome::CONTENT);

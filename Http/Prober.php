@@ -14,6 +14,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\ProbeResponse;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\ResponseClassifier;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
 
 /**
  * Sends one GET per target, several side by side (spec 6.1): no cookies, no credentials, no proxy from the
@@ -50,6 +51,9 @@ final class Prober
      */
     public const KEPT_HEADERS = ['access-control-allow-credentials'];
     private const MAX_HEADER_VALUE = 64;
+
+    /** a redirect URL longer than this (bytes) is not followed (advance()); the probe service has the same limit */
+    public const MAX_REDIRECT_URL = 8192;
 
     private const FOLLOWS_REDIRECTS = [Kind::WEB, Kind::UI];
     private const TLS_ERRORS = [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91];
@@ -210,7 +214,7 @@ final class Prober
         if (in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
             return false;
         }
-        $excludes = array_filter(array_map(static fn($h): string => strtolower(trim((string) $h)), explode(',', (string) ($this->proxy['exclude'] ?? ''))));
+        $excludes = array_filter(array_map(static fn($h): string => strtolower(trim((string) $h, Whitespace::TRIM)), explode(',', (string) ($this->proxy['exclude'] ?? ''))));
 
         return !in_array($host, $excludes, true);
     }
@@ -388,7 +392,9 @@ final class Prober
                 $ok && $fetched->capped,
                 $ok ? $fetched->headers : []
             );
-            $redirect = $fetched->location !== null ? RedirectUrl::resolve($url, $fetched->location) : '';
+            // here the resolver is ours: it never works on a Location of more than the limit either
+            $redirect = $fetched->location !== null && strlen($fetched->location) <= self::MAX_REDIRECT_URL
+                ? RedirectUrl::resolve($url, $fetched->location) : '';
             $hop = $this->advance($state, $response, $fetched->trustAnchorProblem, $redirect, $finish, $fetched->lostMs);
             if ($hop !== null) {
                 $next[] = $hop;
@@ -442,6 +448,12 @@ final class Prober
      * transfer verified with Matomo's bundle and failed for a trust anchor problem), the next redirect hop (websites
      * and the Matomo interface, up to MAX_REDIRECTS; every kind one hop to its own address with https), or the result.
      *
+     * The URL that would be followed may have MAX_REDIRECT_URL bytes: a longer one is none, so the redirect's own answer is
+     * the result. It is the URL that counts, on every way: what curl made of the head (CURLINFO_REDIRECT_URL) or our
+     * resolver (streams), never a second reading of the header lines. One difference is known and accepted: a Location
+     * longer than that whose dot segments leave a short URL is followed by the curl ways, but not by the streams and the
+     * probe service, which do not resolve it at all.
+     *
      * @param bool $trustAnchorProblem the certificate did not verify with the CA file for a trust anchor problem
      *                                 (TrustFile::secondTry() for curl), or the CA file could not be loaded
      * @param string $redirect the absolute URL of the answer's Location ('' without one)
@@ -459,7 +471,7 @@ final class Prober
         }
 
         if ($response->error === null && $response->status >= 300 && $response->status < 400
-            && $redirect !== ''
+            && $redirect !== '' && strlen($redirect) <= self::MAX_REDIRECT_URL
             && ((in_array($state['target']->kind, self::FOLLOWS_REDIRECTS, true) && $state['hops'] < self::MAX_REDIRECTS)
                 // every kind: one hop to the same address with https (Matomo stored as http behind a TLS proxy, D2)
                 || ($state['hops'] === 0 && ResponseClassifier::isHttpsUpgrade(self::withHost($state['url'], $state['decision']->host), $redirect)))
@@ -522,9 +534,9 @@ final class Prober
                 if (strncasecmp($line, 'HTTP/', 5) === 0) {
                     $sink->headers = []; // a new answer (a proxy's CONNECT, 1xx): only the final one's headers count
                 } elseif (($colon = strpos($line, ':')) !== false) {
-                    $name = strtolower(trim(substr($line, 0, $colon)));
+                    $name = strtolower(trim(substr($line, 0, $colon), Whitespace::TRIM));
                     if (in_array($name, self::KEPT_HEADERS, true)) {
-                        $sink->headers[$name] = substr(trim(substr($line, $colon + 1)), 0, self::MAX_HEADER_VALUE);
+                        $sink->headers[$name] = substr(trim(substr($line, $colon + 1), Whitespace::TRIM), 0, self::MAX_HEADER_VALUE);
                     }
                 }
                 return strlen($line);

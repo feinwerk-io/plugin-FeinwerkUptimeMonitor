@@ -53,19 +53,113 @@ final class HttpFixtureServer
         throw new \RuntimeException('fixture server did not start');
     }
 
+    /**
+     * Ends the server and every worker it forked, and returns once none of them runs any more.
+     *
+     * The built-in server forks its workers after it listens, so start() can return while it still forks: a worker
+     * forked after its siblings were signalled outlived the server (53 workers after 300 starts stopped at once on a
+     * busy host), kept the port and every file the test run had open, and hung a loop of runs. So the server is frozen
+     * first (it forks no more), then it and every process it forked are killed. Only these PIDs, never a name match:
+     * other plugins' tests run fixture servers of the same file names.
+     */
     public static function stop(): void
     {
         if (self::$process === null) {
             return;
         }
-        $status = proc_get_status(self::$process);
-        if (!empty($status['pid'])) {
-            // the built-in server forks workers: end them too
-            exec('pkill -TERM -P ' . (int) $status['pid'] . ' 2>/dev/null');
-        }
-        proc_terminate(self::$process, 15);
-        proc_close(self::$process);
+        $process = self::$process;
         self::$process = null;
+        $status = proc_get_status($process);
+        $pid = (int) ($status['pid'] ?? 0);
+        $workers = [];
+        if ($status['running'] && $pid > 0) {
+            self::signal('STOP', [$pid]);
+            self::waitUntil(static fn(): bool => in_array(self::stat($pid)['state'] ?? 'X', ['T', 't', 'Z', 'X'], true), 2.0);
+            $workers = self::descendants($pid);
+            if ($workers === [] && !is_readable('/proc/self/stat')) {
+                exec('pkill -KILL -P ' . $pid . ' 2>/dev/null'); // no /proc to list them: the server's children by pkill
+            }
+            self::signal('KILL', array_merge([$pid], array_keys($workers)));
+        }
+        proc_close($process);
+
+        // gone, or a zombie: without the server its workers belong to PID 1, which in a CI job container need not reap
+        $running = static fn(): array => array_keys(array_filter($workers, static function (string $start, int $worker): bool {
+            $stat = self::stat($worker);
+            return $stat !== null && $stat['start'] === $start && !in_array($stat['state'], ['Z', 'X'], true);
+        }, ARRAY_FILTER_USE_BOTH));
+        if (!self::waitUntil(static fn(): bool => $running() === [], 10.0)) {
+            throw new \RuntimeException('fixture server workers still running after stop(): ' . implode(' ', $running()));
+        }
+    }
+
+    /** @param int[] $pids */
+    private static function signal(string $name, array $pids): void
+    {
+        exec('kill -s ' . $name . ' ' . implode(' ', array_map('intval', $pids)) . ' 2>/dev/null');
+    }
+
+    private static function waitUntil(callable $done, float $seconds): bool
+    {
+        $deadline = microtime(true) + $seconds;
+        while (!$done()) {
+            if (microtime(true) >= $deadline) {
+                return false;
+            }
+            usleep(10000);
+        }
+
+        return true;
+    }
+
+    /**
+     * Every process below $pid (its workers), with its start time: a PID the system reuses is no worker of ours.
+     *
+     * @return array<int, string> start time by PID
+     */
+    private static function descendants(int $pid): array
+    {
+        $children = [];
+        foreach (glob('/proc/[0-9]*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $process = (int) basename($dir);
+            $stat = self::stat($process);
+            if ($stat !== null) {
+                $children[$stat['ppid']][$process] = $stat['start'];
+            }
+        }
+        $found = [];
+        $parents = [$pid];
+        while ($parents !== []) {
+            $parent = array_shift($parents);
+            foreach ($children[$parent] ?? [] as $child => $start) {
+                if (!isset($found[$child]) && $child !== $pid) {
+                    $found[$child] = $start;
+                    $parents[] = $child;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * A process's state, parent and start time from /proc (the name in parentheses may hold spaces and parentheses).
+     *
+     * @return array{state: string, ppid: int, start: string}|null null when it is gone
+     */
+    private static function stat(int $pid): ?array
+    {
+        $line = @file_get_contents('/proc/' . $pid . '/stat');
+        $close = is_string($line) ? strrpos($line, ')') : false;
+        if ($close === false) {
+            return null;
+        }
+        $fields = explode(' ', substr($line, $close + 2));
+        if (count($fields) < 20) {
+            return null;
+        }
+
+        return ['state' => $fields[0], 'ppid' => (int) $fields[1], 'start' => $fields[19]];
     }
 
     /**

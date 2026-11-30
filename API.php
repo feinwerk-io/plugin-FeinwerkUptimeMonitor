@@ -19,8 +19,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Input\InvalidParameter;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\Params;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CronLine;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\DetectionJob;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
@@ -38,6 +40,11 @@ use Piwik\Version;
  * idSite 0 stands for the Matomo instance itself. Times are ISO 8601 in UTC, durations in seconds, response times in
  * milliseconds. Time without any check is "not measured" and never counts as up: uptime is up time divided by
  * measured time, and coverage says how much of the period was measured.
+ *
+ * Over HTTP Matomo cuts every plain list at 100 rows ([General] API_datatable_default_limit) unless the request names
+ * filter_limit (-1 = all rows), without saying so: send filter_limit=-1 to getUptime, getResponseTimes, getIncidents
+ * (its own limit applies too), getCertificates, getSitesOverview and getExternalSources. The methods that return an
+ * object (getStatus, getTimeline, getTargets) are never cut.
  *
  * @method static \Piwik\Plugins\FeinwerkUptimeMonitor\API getInstance()
  */
@@ -89,7 +96,20 @@ class API extends \Piwik\Plugin\API
      *               while internetFeaturesOff),
      *               internetFeaturesOff: bool (true while Matomo's [General] enable_internet_features = 0 and the opt-in
      *               [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 is not set: no check goes out, no lookup, no
-     *               request, and each target's next result is not checkable with note internet_off)};
+     *               request, and each target's next result is not checkable with note internet_off),
+     *               cron: {active: bool, lastRunAt: ISO time|null, intervalSeconds: int|null, line: string}|null (super
+     *               users only, null for everyone else; the same for every idSite: whether a system cron runs the checks
+     *               more often than hourly, as Visitors > Uptime, Administration > Diagnostic > Uptime Monitor and the
+     *               System Check say it. active: the console command feinwerkuptimemonitor:check completed at least three
+     *               runs in the last two hours and the latest one within twice their spacing plus 5 minutes (always so up
+     *               to a spacing of 40 minutes, never with an hour); false: the checks run at most hourly, with Matomo's
+     *               scheduled tasks or a cron of about an hour. lastRunAt: when that command last completed a run for
+     *               every website, from a cron or by hand (a run for one website, or one that found another run still
+     *               going, does not count); null: never. intervalSeconds: the spacing of the checks in seconds while
+     *               active (the median spacing of those runs, from 60 to less than 3600), null while not active (at most
+     *               hourly then). line: the line to add to the cron of the Matomo server, with this Matomo's real
+     *               console path, quoted for the shell and the cron where it needs it; "php" stands for the server's
+     *               command line PHP)};
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
      *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|null (protected:
@@ -119,12 +139,16 @@ class API extends \Piwik\Plugin\API
             'transport' => Piwik::hasUserSuperUserAccess() ? CheckRunner::capabilities()->transportName() : null,
             // why every address reads not checkable: for every viewer
             'internetFeaturesOff' => !InternetAccess::checksAllowed(),
+            // the server's cron: super users only (the same state as the cron hints of the screens)
+            'cron' => Piwik::hasUserSuperUserAccess() ? $this->cron() : null,
         ];
     }
 
     /**
      * Uptime per check target and source over a Matomo period: uptime in percent of the measured time, coverage
-     * (measured time in percent of the period, up to now), number of outages and response times.
+     * (measured time in percent of the period, up to now), number of outages and response times. Over HTTP Matomo cuts
+     * the list at 100 rows unless the request names filter_limit (-1 = all rows): a website with many Tag Manager
+     * containers needs it.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range (Matomo's periods, in the website's timezone; UTC for idSite 0)
@@ -138,7 +162,9 @@ class API extends \Piwik\Plugin\API
      *               samples: int, p50Ms: int|null, p95Ms: int|null, maxMs: int|null}; kind processing is the
      *               processing time of real tracking requests (p50Ms, p95Ms, maxMs only); periods up to 31 days are
      *               computed from hourly values (kept 90 days), longer ones and older ones from UTC days (kept 400
-     *               days), whose percentiles are approximated from hourly values
+     *               days). p50Ms and p95Ms are approximations for a period of more than one hour or day: the median of
+     *               its hours' or days' p50Ms and the 95th percentile of their p95Ms, each counted once, whatever its
+     *               samples (getResponseTimes has the values and what a day's are made of)
      */
     public function getUptime($idSite, $period, $date, $source = 'all', $timezoneOf = 0)
     {
@@ -196,10 +222,7 @@ class API extends \Piwik\Plugin\API
         $report = new UptimeReport();
         // the whole period: the strip has a fixed axis, the hours or days after now are "future"
         $range = $this->range($report, $idSite, $period, $date, $timezoneOf, false);
-        // a clock change makes a local day up to UptimeReport::CLOCK_CHANGE longer
-        if ($range['to'] - $range['from'] > self::MAX_TIMELINE_DAYS * 86400 + UptimeReport::CLOCK_CHANGE) {
-            throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorPeriodTooLong', ['period', self::MAX_TIMELINE_DAYS]));
-        }
+        $this->atMostDays($range, self::MAX_TIMELINE_DAYS);
         $zoneSite = $idSite > 0 ? $idSite : (int) $timezoneOf;
         $timezone = $zoneSite > 0 ? Site::getTimezoneFor($zoneSite) : 'UTC';
 
@@ -207,8 +230,13 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Response time series of one check target over a Matomo period: per hour for periods up to 31 days while the
-     * hourly values exist (90 days), else per UTC day.
+     * Response time series of one check target over a Matomo period: how fast it answered hour by hour or day by day.
+     * targetKey "processing" (idSite 0) is the tracker's processing time of real tracking requests. Example: the row
+     * "Tracker" of Visitors > Uptime is targetKey processing, grain timeline, timezoneOf the website; when processing has
+     * no value in the period, targetKey tracker, source local. Each cell of the row shows the point whose middle (30
+     * minutes after time, with days 12 hours) lies in the cell of getTimeline, and the row's end the median of these
+     * points' p50Ms. Over HTTP Matomo cuts the list after its first 100 points unless the request names filter_limit (-1 =
+     * all points): without it the hours of more than four days and the days of a year end early and read as not measured.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range
@@ -217,16 +245,48 @@ class API extends \Piwik\Plugin\API
      *                          processing time of real tracking requests)
      * @param string $source all|local|external, default all
      * @param int $timezoneOf only with idSite 0: a website ID whose timezone the period follows; default 0 = UTC
-     * @return array list of {time: ISO time (start of the hour or day), source: local|external, samples: int, p50Ms:
-     *               int|null, p95Ms: int|null, maxMs: int|null, uptimePercent: float|null}; empty for Matomo's own
-     *               targets before the first check run
+     * @param string $grain what a point covers, default auto. auto: an hour for periods up to 31 days while the hourly
+     *                      values exist (90 days), else a UTC day. hour: the UTC hours whose middle lies in the period
+     *                      (one for each hour of the local day, also in zones with half or quarter hours; only on a clock
+     *                      change in Australia/Lord_Howe and Pacific/Chatham the day has one more cell, shorter than an
+     *                      hour, whose requests count in the hour after it), periods up to 31 days only, longer ones are
+     *                      refused with HTTP 400 naming 'period'; none once the hourly values are gone; the running hour
+     *                      up to the last check run. day: the UTC days whose noon lies in the period (one for each local
+     *                      day), kept 400 days; the running day up to the last check run. timeline: the grain of
+     *                      getTimeline for the same period and date (hour for a day and a range up to two days, else
+     *                      day); with days, where local midnight is noon in UTC (UTC+12 and UTC-12), also the UTC day at
+     *                      the period's end, the last cell of a getTimeline in UTC days
+     * @return array list of {time: ISO time (start of the UTC hour or UTC day), source: local|external, samples: int (the
+     *               checks; for processing the tracking requests measured, a sample of all, without bulk requests), p50Ms:
+     *               int|null (the median in milliseconds; null when nothing answered or nothing was measured), p95Ms:
+     *               int|null (95 % were at most that slow), maxMs: int|null, uptimePercent: float|null}; only hours and
+     *               days with a check or a tracking request, so one that is missing was not measured (for processing
+     *               also what no check run counted: tracking requests more than 2 days before the first check run ever,
+     *               and in a longer pause of the checks those more than 13 days before its end). The values of
+     *               an hour come from its checks or requests, those of a day from its checks; for source external a day's
+     *               p50Ms is the median of its hours' p50Ms and its p95Ms the 95th percentile of its hours' p95Ms, every
+     *               hour counted once. For processing a day's p50Ms and p95Ms are the median and the 95 % value of all the
+     *               requests it counts in samples, the running day's too. Only for days before the update to version 5.6.0
+     *               (except the last ones before it), and for a day that began more than 2 days before the first check run
+     *               ever, they are an approximation from its hours' values weighted by their requests (days already older
+     *               than 90 days at the update: not weighted). samples and maxMs are those of every request counted. With
+     *               a grain other than auto each point also has
+     *               upSamples: int (how many of the samples found the target reachable: p50Ms, p95Ms and maxMs come from
+     *               these; for processing every request measured). A point with samples, p50Ms null and uptimePercent
+     *               below 100: no check of that hour or day reached the target. Empty for Matomo's own targets before the
+     *               first check run
      */
-    public function getResponseTimes($idSite, $period, $date, $targetKey, $source = 'all', $timezoneOf = 0)
+    public function getResponseTimes($idSite, $period, $date, $targetKey, $source = 'all', $timezoneOf = 0, $grain = 'auto')
     {
         $idSite = $this->viewableSite($idSite);
         $source = $this->oneOf('source', $source, UptimeReport::SOURCES);
+        $grain = $this->oneOf('grain', $grain, UptimeReport::GRAINS);
         $report = new UptimeReport();
-        $range = $this->range($report, $idSite, $period, $date, $timezoneOf);
+        // with a grain of its own the whole period, as the strip: the days and hours it names do not depend on the time
+        $range = $this->range($report, $idSite, $period, $date, $timezoneOf, $grain === 'auto');
+        if ($grain === 'hour') {
+            $this->atMostDays($range, UptimeReport::HOUR_ROWS_DAYS);
+        }
         $key = $this->targetKey($targetKey);
         if ($idSite === 0 && in_array($key, array_merge(Kind::INSTANCE, [Kind::PROCESSING]), true)
             && (new TargetStore())->get(0, $key) === null
@@ -235,7 +295,7 @@ class API extends \Piwik\Plugin\API
             return [];
         }
 
-        return $report->responseTimes($this->target($idSite, $key), $range, $source);
+        return $report->responseTimes($this->target($idSite, $key), $range, $source, $grain, Params::text($period));
     }
 
     /**
@@ -251,14 +311,15 @@ class API extends \Piwik\Plugin\API
      * Matomo server that is open when its checks stop sending requests (Matomo's internet features off, PHP functions
      * disabled, a name that needs PHP intl: the notes internet_off, php_disabled and needs_intl of getStatus) ends at
      * its last failed check: a run that sends nothing never moves an outage's end. With one failed check it lasts 0
-     * seconds and comes for the periods that contain its start.
+     * seconds and comes for the periods that contain its start. Over HTTP Matomo cuts the list at 100 rows unless the
+     * request names filter_limit (-1 = all rows): for more than 100 outages send both limit and filter_limit=-1.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range
      * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD" or lastN (today and
      *                     the N - 1 days before it, e.g. last2)
      * @param string $state all|open|closed, default all
-     * @param int $limit 1 to 1000, default 100
+     * @param int $limit 1 to 1000, default 100: at most that many outages, the newest ones
      * @param string $source all|local|external, default all
      * @param int $timezoneOf only with idSite 0: a website ID whose timezone the period follows; default 0 = UTC
      * @return array list of {idIncident: int, type: outage|gap, targetKey: string|null, kind: string|null, source:
@@ -286,7 +347,8 @@ class API extends \Piwik\Plugin\API
      * from the super user setting (default 14 days before), critical from 3 days before. As read from the Matomo server,
      * else from outside while another plugin delivers such results (see getStatus). A target whose latest result from the
      * server sent nothing (note php_disabled, internet_off or needs_intl) has no certificate from the server here: no
-     * check confirms the stored date.
+     * check confirms the stored date. Over HTTP Matomo cuts the list at 100 rows unless the request names filter_limit
+     * (-1 = all rows).
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @return array list of {targetKey: string, host: string|null (null for Matomo's own addresses unless super user),
@@ -515,7 +577,8 @@ class API extends \Piwik\Plugin\API
      * combines both sides as Visitors > Uptime does: down when either side finds it down, up when one side reaches it
      * and none finds it down, not checkable only when no side can check it, stale only when no side has a current
      * result. A result from outside that cannot check a target (e.g. a private address) counts for nothing: the
-     * server's result alone gives the target's state and last check.
+     * server's result alone gives the target's state and last check. Over HTTP Matomo cuts the list at 100 rows (Matomo
+     * and the first 99 websites) unless the request names filter_limit (-1 = all rows).
      *
      * @return array list of {idSite: int (0 = Matomo), name: string, timezone: string (the website's, Matomo's names
      *               such as Europe/Berlin or UTC+2; UTC for Matomo), targets: int (switched on), off: int (switched
@@ -601,7 +664,8 @@ class API extends \Piwik\Plugin\API
     /**
      * Whether results checked from outside, reported by another plugin, are coming in (empty without such a plugin).
      * A source counts as delivering when active is true and reachedAt lies within the last 2 hours; only then do
-     * getStatus, getCertificates and getSitesOverview include its results.
+     * getStatus, getCertificates and getSitesOverview include its results. Over HTTP Matomo cuts the list at 100 rows unless
+     * the request names filter_limit (-1 = all rows).
      *
      * @return array list of {name: string, active: bool (licensed and delivering), reachedAt: ISO time|null (when it
      *               last reached its service, also to send settings), settingsUrl: string|null (its settings page,
@@ -614,6 +678,26 @@ class API extends \Piwik\Plugin\API
         Piwik::checkUserHasSomeViewAccess();
 
         return ExternalResults::sources();
+    }
+
+    /**
+     * The cron part of getStatus: IntervalTracker::cronState() (as ScreenProps gives the screens), the latest run and
+     * the cron line of the admin page and the System Check (CronLine).
+     *
+     * @return array{active: bool, lastRunAt: ?string, intervalSeconds: ?int, line: string}
+     */
+    private function cron(): array
+    {
+        $tracker = new IntervalTracker();
+        $state = $tracker->cronState(time());
+        $last = $tracker->lastRun();
+
+        return [
+            'active' => $state['active'],
+            'lastRunAt' => $last === null ? null : UptimeReport::iso($last),
+            'intervalSeconds' => $state['intervalSeconds'],
+            'line' => CronLine::line(),
+        ];
     }
 
     private function viewableSite($idSite): int
@@ -687,6 +771,14 @@ class API extends \Piwik\Plugin\API
         } catch (\Throwable $e) {
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorParameterNotAllowed',
                 ['date', Params::text($date), 'YYYY-MM-DD, today, yesterday, YYYY-MM-DD,YYYY-MM-DD']));
+        }
+    }
+
+    /** HTTP 400 naming 'period' for a period longer than this many days; a clock change makes a local day up to 2 h longer */
+    private function atMostDays(array $range, int $days): void
+    {
+        if ($range['to'] - $range['from'] > $days * 86400 + UptimeReport::CLOCK_CHANGE) {
+            throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorPeriodTooLong', ['period', $days]));
         }
     }
 

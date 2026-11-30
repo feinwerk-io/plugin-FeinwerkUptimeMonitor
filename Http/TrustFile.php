@@ -9,6 +9,8 @@
 
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
 
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
+
 /**
  * The CA file the checks verify certificates with, in the order of Matomo's own curl requests
  * (core Http::configCurlCertificate, the same at 5.0.0 and 6.0.0): [General] custom_cacert_pem when it is set, else
@@ -64,7 +66,7 @@ final class TrustFile
         if ($curlError !== self::CURLE_PEER_FAILED_VERIFICATION) {
             return false;
         }
-        $active = trim((string) preg_replace('/\([^)]*\)/', '', $tlsLibrary));
+        $active = trim((string) preg_replace('/\([^)]*\)/', '', $tlsLibrary), Whitespace::TRIM);
 
         return !preg_match(self::OPENSSL_FAMILY, $active) || in_array($verifyResult, self::TRUST_ANCHOR_MISSING, true);
     }

@@ -39,7 +39,10 @@ final class UptimeReport
     public const SOURCES = ['all', StateStore::LOCAL, StateStore::EXTERNAL];
     /** the strips of getTimeline: every target, or grouped as the screens show them */
     public const GROUPS = ['all', 'matomo', 'website'];
-    private const HOUR_ROWS_DAYS = 31;
+    /** the points of getResponseTimes, see responseTimes() */
+    public const GRAINS = ['auto', 'hour', 'day', 'timeline'];
+    /** hour rows answer for periods of at most this many days */
+    public const HOUR_ROWS_DAYS = 31;
     /**
      * a clock change makes a local day up to 2 hours longer (1 hour almost everywhere, 2 on Antarctica/Troll): a month
      * of 31 local days, or a range of two, can be that much longer and still counts as such (L8 review of 5.4.0)
@@ -193,7 +196,7 @@ final class UptimeReport
         $now = $this->now();
         $span = $range['to'] - $range['from'];
         // a fixed axis per period: a day in hours, a week and a month in the website's days, longer periods in UTC days
-        $hourly = $period === 'day' || ($period !== 'week' && $period !== 'month' && $span <= 2 * 86400 + self::CLOCK_CHANGE);
+        $hourly = self::stripGrain($range, $period) === 'hour';
         $localDays = !$hourly && $span <= self::HOUR_ROWS_DAYS * 86400 + self::CLOCK_CHANGE;
         $rollups = new RollupStore();
         $cells = [];
@@ -254,6 +257,19 @@ final class UptimeReport
 
         return ['grain' => $grain, 'days' => $days, 'cells' => $out, 'end' => self::iso($end),
             'firstMeasured' => $first !== null ? self::iso((int) strtotime($first . ' UTC')) : null];
+    }
+
+    /**
+     * The cells of the hour strip over a whole period: hours for a day and a range up to two days, else days.
+     *
+     * @param array{from: int, to: int, grain: string} $range the whole period (range() without the cut at now)
+     * @return string hour|day
+     */
+    private static function stripGrain(array $range, string $period): string
+    {
+        $short = $range['to'] - $range['from'] <= 2 * 86400 + self::CLOCK_CHANGE;
+
+        return $period === 'day' || ($period !== 'week' && $period !== 'month' && $short) ? 'hour' : 'day';
     }
 
     /**
@@ -339,29 +355,90 @@ final class UptimeReport
     }
 
     /**
-     * Response time series of one target.
+     * Response time series of one target. Grain auto: hours for periods up to 31 days while there are hour rows, else UTC
+     * days (rows()). Grain hour, day, or timeline (the grain of the period's strip): the UTC hours or UTC days whose
+     * middle lies in the period. A percentile cannot be split between two cells as seconds can, so each value belongs
+     * whole to the one cell of the strip that holds its middle: in zones with half hours the UTC hour's 30th minute, in
+     * every zone the UTC day's noon. With days, grain timeline also has the day whose noon is the period's end (zones at
+     * UTC+12 or UTC-12): a strip of UTC days ends with it, a strip of the website's days before it (tracker.ts
+     * placePoints() takes what lies in its cells). Days come from the stored day rows; those that have none yet (the
+     * running day, and the day before until the first run after midnight) are made as they will be stored
+     * (RollupStore::unstoredDays()).
      *
-     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float}>
+     * @param array{from: int, to: int, grain: string} $range grain auto: cut at now; else the whole period
+     * @param string $period for grain timeline
+     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float, upSamples?: int}>
+     *         upSamples with a grain other than auto, whose answer stays as it was
      */
-    public function responseTimes(Target $target, array $range, string $source): array
+    public function responseTimes(Target $target, array $range, string $source, string $grain = 'auto', string $period = ''): array
     {
+        $isProcessing = $target->kind === Kind::PROCESSING;
+        $counted = $grain !== 'auto';
+        $strip = $grain === 'timeline';
+        if ($strip) {
+            $grain = self::stripGrain($range, $period);
+        }
+        if ($grain === 'hour') {
+            $rows = (new RollupStore())->hours([$target->id], self::utc($range['from'] - 1800), self::utc($range['to'] - 1800), $source);
+        } elseif ($grain === 'day') {
+            $rows = $this->dayRows($target, $range, $source, $strip);
+        } else {
+            $rows = $this->rows([$target->id], $range, $source);
+        }
         $out = [];
-        foreach ($this->rows([$target->id], $range, $source) as $row) {
-            $time = $range['grain'] === 'hour' ? (string) $row['hour'] : $row['day'] . ' 00:00:00';
+        foreach ($rows as $row) {
+            $time = (string) ($row['hour'] ?? $row['day'] . ' 00:00:00');
             $uptime = UptimeMath::uptimePercent((int) $row['up_seconds'], (int) $row['measured_seconds']);
-            $out[] = [
+            $point = [
                 'time' => self::iso((int) strtotime($time . ' UTC')),
                 'source' => (string) $row['source'],
                 'samples' => (int) $row['samples'],
                 'p50Ms' => $row['ms_p50'] !== null ? (int) $row['ms_p50'] : null,
                 'p95Ms' => $row['ms_p95'] !== null ? (int) $row['ms_p95'] : null,
                 'maxMs' => $row['ms_max'] !== null ? (int) $row['ms_max'] : null,
-                'uptimePercent' => $target->kind === Kind::PROCESSING || $uptime === null ? null : round($uptime, 3),
+                'uptimePercent' => $isProcessing || $uptime === null ? null : round($uptime, 3),
             ];
+            // the checks the values come from; a tracking request that was measured always has one
+            $out[] = $counted ? $point + ['upSamples' => (int) $row[$isProcessing ? 'samples' : 'up_samples']] : $point;
         }
         usort($out, static fn(array $a, array $b): int => [$a['time'], $a['source']] <=> [$b['time'], $b['source']]);
 
         return $out;
+    }
+
+    /**
+     * The day rows of the UTC days whose noon lies in the period, also of those without a stored row yet.
+     *
+     * @param array{from: int, to: int, grain: string} $range the whole period
+     * @param bool $strip also the day whose noon is the period's end, which a strip of UTC days counts to it (timeline())
+     */
+    private function dayRows(Target $target, array $range, string $source, bool $strip): array
+    {
+        $rollups = new RollupStore();
+        // the first day with noon at or after the instant
+        $first = gmdate('Y-m-d', $range['from'] + 43199);
+        $end = gmdate('Y-m-d', $range['to'] + ($strip ? 43200 : 43199));
+        $rows = $rollups->days([$target->id], $first, $end, $source);
+        $now = $this->now();
+        $isProcessing = $target->kind === Kind::PROCESSING;
+        $yesterday = gmdate('Y-m-d', $now - 86400);
+        $stored = [];
+        foreach ($rows as $row) {
+            $stored[$row['day'] . '|' . $row['source']] = true;
+        }
+        // a day of the processing time may be many samples to read: not again when its row is stored
+        $from = max($first, $isProcessing && isset($stored[$yesterday . '|' . StateStore::LOCAL]) ? gmdate('Y-m-d', $now) : $yesterday);
+        $to = min($end, gmdate('Y-m-d', $now + 86400));
+        if ($from >= $to) {
+            return $rows;
+        }
+        foreach ($rollups->unstoredDays($target->id, $isProcessing, $from, $to, $source) as $row) {
+            if (!isset($stored[$row['day'] . '|' . $row['source']])) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
     }
 
     /**

@@ -47,8 +47,9 @@ final class ScreenProps
             'siteName' => self::siteName($idSite),
             // times on the screens follow the website's timezone (Peter's 6a); Matomo's names, also "UTC+2"
             'timezone' => self::timezone($idSite),
-            // the admin page's status rows (Peter's 3a): whether a system cron runs the checks, and how often
-            'cron' => $variant === 'admin' ? self::cron() : null,
+            // the admin page's status rows (Peter's 3a): whether a system cron runs the checks, and how often; the
+            // page's cron hint under the answer (Peter, "machen laut empfehlung"): super users on the page itself only
+            'cron' => $variant === 'admin' || ($ownPage && Piwik::hasUserSuperUserAccess()) ? self::cron() : null,
             // the admin page: the PHP functions the latest check run missed, the reason for its "not checkable"
             'disabledPhpFunctions' => $variant === 'admin' ? self::disabledPhpFunctions() : null,
             // the admin page: those functions are missing because PHP's curl extension is not installed (UI review L7)
@@ -219,15 +220,18 @@ final class ScreenProps
     }
 
     /**
-     * @return array{active: bool, intervalSeconds: int|null}
+     * Whether a system cron runs the checks (IntervalTracker), null when it cannot be read: the page then shows no
+     * cron hint, the admin page its cron help.
+     *
+     * @return array{active: bool, intervalSeconds: int|null}|null
      */
-    private static function cron(): array
+    private static function cron(): ?array
     {
-        $tracker = new \Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker();
-        $now = time();
-        $active = $tracker->cronActive($now);
-
-        return ['active' => $active, 'intervalSeconds' => $active ? $tracker->interval($now) : null];
+        try {
+            return (new \Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker())->cronState(time());
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**

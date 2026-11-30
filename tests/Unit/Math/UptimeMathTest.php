@@ -150,4 +150,20 @@ class UptimeMathTest extends TestCase
         // a whole period inside one long outage
         $this->assertSame(['start' => $from, 'seconds' => 86400], UptimeMath::partIn($from - 60, $to + 60, $from, $to, $now));
     }
+
+    /** The percentile of counted values is that of the values written out, for every rank of small and odd sets. */
+    public function test_percentileOfCounts_equalsPercentileOfTheValues(): void
+    {
+        $this->assertNull(UptimeMath::percentileOfCounts([], 50));
+        foreach ([[0 => 1], [7 => 3], [0 => 2, 5 => 1], [10 => 1, 20 => 1, 30 => 1], [3 => 19, 4 => 1], [3 => 18, 4 => 2],
+            [1 => 100, 2 => 1, 9 => 1], [20 => 46, 400 => 500]] as $counts) {
+            $values = [];
+            foreach ($counts as $value => $count) {
+                $values = array_merge($values, array_fill(0, $count, $value));
+            }
+            foreach ([0, 1, 5, 25, 33.3, 50, 75, 95, 99, 100] as $p) {
+                $this->assertSame(UptimeMath::percentile($values, $p), UptimeMath::percentileOfCounts($counts, $p), json_encode([$counts, $p]));
+            }
+        }
+    }
 }

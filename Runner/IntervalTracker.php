@@ -41,8 +41,10 @@ final class IntervalTracker
     }
 
     /**
-     * Whether the command runs from a cron: at least three completed runs in the last two hours, the last one within
-     * twice their spacing plus a run's time. One or two runs by hand (a test) do not count.
+     * Whether the command runs from a cron more often than hourly: at least three completed runs in the last two hours,
+     * the last one within twice their spacing plus a run's time. One or two runs by hand (a test) do not count. A cron up
+     * to every 40 minutes is always active, one every hour never, one between now and then: where this is false the texts
+     * never say that there is no cron.
      */
     public function cronActive(int $now): bool
     {
@@ -55,8 +57,30 @@ final class IntervalTracker
     }
 
     /**
-     * Seconds between expected checks: the median spacing of the command runs (60 to 3600) while a cron runs it,
-     * else one hour (Matomo's hourly task).
+     * Whether a system cron runs the checks (cronActive()) and, while one does, their spacing in seconds (interval()), else
+     * null: the cron state of Visitors > Uptime and the admin page (ScreenProps) and of getStatus; the System Check row follows
+     * cronActive() too.
+     *
+     * @return array{active: bool, intervalSeconds: int|null}
+     */
+    public function cronState(int $now): array
+    {
+        $active = $this->cronActive($now);
+
+        return ['active' => $active, 'intervalSeconds' => $active ? $this->interval($now) : null];
+    }
+
+    /** When the console command last completed a run for every website (a cron's or one by hand), null before any. */
+    public function lastRun(): ?int
+    {
+        $runs = $this->runs();
+
+        return $runs === [] ? null : max($runs);
+    }
+
+    /**
+     * Seconds between expected checks: the median spacing of the command runs while a cron runs it (60 to less than 3600:
+     * three runs within two hours), else one hour (Matomo's hourly task, or a cron that runs the command hourly).
      */
     public function interval(int $now): int
     {

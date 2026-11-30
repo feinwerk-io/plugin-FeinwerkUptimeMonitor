@@ -15,16 +15,18 @@
   cells, and only the last strip of the page carries the time axis (axis). Review of the 5.4.0
   fixes: the last cell lasts up to the API's end (a Sunday of 23 or 25 hours at a week's end), and
   on a fall-back day the hour that repeats names its zone ("2:00 AM GMT+2", "2:00 AM GMT+1").
+  TrackerStrip.vue puts its bars into the same cells (slot cell, with its own texts and list name).
 -->
 <template>
   <div
     class="fwum-strip"
     :class="{ 'fwum-strip--small': small, 'fwum-strip--lane': lane }"
   >
+    <slot name="above" />
     <ol
       ref="list"
       class="fwum-strip__cells"
-      :class="{ 'is-dense': cells.length > 62 }"
+      :class="{ 'is-dense': dense }"
       :aria-label="listLabel"
       @keydown="onKey"
       @mouseleave="hover = -1"
@@ -38,14 +40,17 @@
         @mouseenter="show(i, $event)"
         @focus="onFocus(i, $event)"
         @blur="focused = -1"
-      ><span class="fwum-sr">{{ texts[i] }}</span></li>
+      ><slot
+        name="cell"
+        :index="i"
+      /><span class="fwum-sr">{{ cellTexts[i] }}</span></li>
     </ol>
     <div
       v-if="active >= 0 && !hidden"
       class="fwum-strip__tip"
       :style="tipStyle"
       aria-hidden="true"
-    >{{ texts[active] }}</div>
+    >{{ cellTexts[active] }}</div>
     <div
       v-if="axis && cells.length > 1"
       class="fwum-strip__axis"
@@ -64,7 +69,10 @@ import { TimelineCell } from './types';
 import {
   dayOf, hourOf, percent, sharePercent, zoneNameOf,
 } from './format';
-import { elapsedSeconds } from './timeline';
+import { elapsedSeconds, isDense } from './timeline';
+
+/** the width a tooltip gets at least, in a narrower strip the strip's own (px) */
+const TIP_ROOM = 300;
 
 export default defineComponent({
   props: {
@@ -73,7 +81,13 @@ export default defineComponent({
     /** with grain day: 'utc' when the server returned UTC days (its answer, not a guess) */
     days: { type: String, default: '' },
     /** what the strip shows, e.g. "Matomo" or "This website" */
-    name: { type: String, required: true },
+    name: { type: String, default: '' },
+    /** the list's name for screen readers instead of the uptime's */
+    label: { type: String, default: '' },
+    /** the cells' texts instead of the uptime's; '' the strip's own (not yet, not measured) */
+    texts: { type: Array as PropType<string[]>, default: () => [] },
+    /** the translation key of a cell's text without a value instead of "not measured" */
+    noneText: { type: String, default: 'FeinwerkUptimeMonitor_UiStripCellNone' },
     language: { type: String, default: '' },
     /** the website's timezone (Peter's 6a) */
     timezone: { type: String, default: '' },
@@ -104,6 +118,9 @@ export default defineComponent({
     active(): number {
       return this.hover >= 0 ? this.hover : this.focused;
     },
+    dense(): boolean {
+      return isDense(this.cells);
+    },
     /** the newest cell up to now; the cells after it are future (-1: the whole period is) */
     lastPast(): number {
       for (let i = this.cells.length - 1; i >= 0; i -= 1) {
@@ -133,21 +150,24 @@ export default defineComponent({
         const hour = hourOf(cell.time, this.language, this.zone);
         return withDay ? `${dayOf(cell.time, this.language, this.zone)}, ${hour}` : hour;
       });
-      // the hour a fall-back day has twice: both with the zone's short name (tooltip, screen
-      // readers, axis)
+      // the hour a fall-back day has twice (Antarctica/Troll two hours, two cells apart): both with
+      // the zone's short name (tooltip, screen readers, axis)
       return labels.map((label, i) => (this.grain === 'hour'
-        && (labels[i - 1] === label || labels[i + 1] === label)
+        && [-2, -1, 1, 2].some((step) => labels[i + step] === label)
         ? `${label} ${zoneNameOf(this.cells[i].time, this.language, this.zone)}`.trim() : label));
     },
-    texts(): string[] {
+    cellTexts(): string[] {
       // the cell's length: up to the next cell, the running one up to now
       const lengths = elapsedSeconds(this.cells, this.grain, this.now || Date.now(), this.end);
       return this.cells.map((cell, i) => {
+        if (this.texts[i]) {
+          return this.texts[i];
+        }
         if (cell.state === 'future') {
           return translate('FeinwerkUptimeMonitor_UiStripCellFuture', this.times[i]);
         }
         if (cell.state === 'none' || cell.measuredSeconds <= 0) {
-          return translate('FeinwerkUptimeMonitor_UiStripCellNone', this.times[i]);
+          return translate(this.noneText, this.times[i]);
         }
         const seconds = Math.max(1, lengths[i]) * Math.max(1, this.targets);
         const share = Math.min(100, (100 * cell.measuredSeconds) / seconds);
@@ -157,7 +177,7 @@ export default defineComponent({
       });
     },
     listLabel(): string {
-      return translate(this.grain === 'hour'
+      return this.label || translate(this.grain === 'hour'
         ? 'FeinwerkUptimeMonitor_UiStripHours'
         : 'FeinwerkUptimeMonitor_UiStripDays', this.name);
     },
@@ -177,7 +197,8 @@ export default defineComponent({
     },
     /**
      * The tooltip starts at the cell and grows towards the middle of the strip, so it never
-     * leaves the strip (no sideways scroll on phones).
+     * leaves the strip (no sideways scroll on phones). It has room for TIP_ROOM pixels: in a narrow
+     * strip it starts before the cell, so a bar's values need two or three lines, not five (L4).
      */
     place(cell: HTMLElement | null): void {
       const box = this.$el as HTMLElement;
@@ -185,11 +206,13 @@ export default defineComponent({
         return;
       }
       const width = box.clientWidth;
-      const left = cell.offsetLeft;
-      const right = width - (cell.offsetLeft + cell.offsetWidth);
-      this.tipStyle = left + cell.offsetWidth / 2 <= width / 2
-        ? { left: `${Math.max(0, left)}px`, maxWidth: `${Math.max(120, width - left)}px` }
-        : { right: `${Math.max(0, right)}px`, maxWidth: `${Math.max(120, width - right)}px` };
+      const { offsetLeft, offsetWidth } = cell;
+      const room = (at: number) => Math.max(0, Math.min(at, width - TIP_ROOM));
+      const left = room(offsetLeft);
+      const right = room(width - (offsetLeft + offsetWidth));
+      this.tipStyle = offsetLeft + offsetWidth / 2 <= width / 2
+        ? { left: `${left}px`, maxWidth: `${Math.max(120, width - left)}px` }
+        : { right: `${right}px`, maxWidth: `${Math.max(120, width - right)}px` };
     },
     onKey(event: KeyboardEvent): void {
       // the cells after now take no focus: the keys move up to the newest cell

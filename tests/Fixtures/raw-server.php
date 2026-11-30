@@ -35,6 +35,8 @@ file_put_contents($dir . '/requests.log', '');
 $ok = static fn(string $body, array $headers = []): string => "HTTP/1.1 200 OK\r\n" . implode('', array_map(static fn(string $h): string => "$h\r\n", $headers))
     . 'Content-Length: ' . strlen($body) . "\r\n\r\n" . $body;
 $redirect = static fn(string $location, int $status = 302): string => "HTTP/1.1 $status Found\r\nLocation: $location\r\nContent-Length: 0\r\n\r\n";
+// a URL of this server's /ok with a fragment that makes it $length bytes; 0: its origin alone
+$longUrl = static fn(int $length): string => $length === 0 ? "http://127.0.0.1:$port" : str_pad("http://127.0.0.1:$port/ok#", $length, 'x');
 $chunked = static function (array $pieces, string $headers = ''): string {
     $out = "HTTP/1.1 200 OK\r\n{$headers}Transfer-Encoding: chunked\r\n\r\n";
     foreach ($pieces as $piece) {
@@ -101,6 +103,24 @@ $routes = [
     '/fragment' => [[0, $redirect('/ok#top')]],
     '/to-ftp' => [[0, $redirect('ftp://127.0.0.1/x')]],
     '/no-location' => [[0, "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n"]],
+    // redirect URLs of exactly 8192 bytes (Prober::MAX_REDIRECT_URL) and 8193, absolute and relative, in spaces and tabs;
+    // the fragment is never sent, so all lead to /ok
+    '/url-8192' => [[0, $redirect($longUrl(8192))]],
+    '/url-8193' => [[0, $redirect($longUrl(8193))]],
+    '/relative-8192' => [[0, $redirect(substr($longUrl(8192), strlen($longUrl(0))))]],
+    '/relative-8193' => [[0, $redirect(substr($longUrl(8193), strlen($longUrl(0))))]],
+    '/url-8192-padded' => [[0, $redirect(" \t " . $longUrl(8192) . "\t  ")]],
+    // two parsers of one head could disagree here: a line that starts like a status line, a NUL in the value, a trailer
+    '/url-8193-http-line' => [[0, "HTTP/1.1 302 Found\r\nLocation: " . $longUrl(8193) . "\r\nHTTP/x: y\r\nContent-Length: 0\r\n\r\n"]],
+    '/url-short-http-line' => [[0, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nHTTP/x: y\r\nContent-Length: 0\r\n\r\n"]],
+    '/url-8193-nul' => [[0, $redirect(substr_replace($longUrl(9000), "\0", 8500, 1))]],
+    '/url-short-nul' => [[0, $redirect("/ok\0" . str_repeat('x', 9000))]],
+    '/url-8193-trailer' => [[0, "HTTP/1.1 302 Found\r\nLocation: " . $longUrl(8193) . "\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nLocation: /ok\r\n\r\n"]],
+    '/url-short-trailer' => [[0, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nLocation: " . $longUrl(8193) . "\r\n\r\n"]],
+    '/only-in-the-trailer' => [[0, "HTTP/1.1 302 Found\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nLocation: /ok\r\n\r\n"]],
+    // a Location over the limit that its dot segments make short, and 100 KB of them
+    '/dots-9000' => [[0, $redirect(str_repeat('/x/..', 1800) . '/ok')]],
+    '/dots-100k' => [[0, $redirect(str_repeat('/..', 33000) . '/ok')]],
     '/two-locations' => [[0, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nLocation: /rel/c?x=1\r\nContent-Length: 0\r\n\r\n"]],
     '/404' => [[0, "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found"]],
     // one byte of the body every 300 ms: each read waits less than any read timeout, the whole takes 30 s

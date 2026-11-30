@@ -20,7 +20,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Prober;
  * Sample answers shared with the outside check service (feinwerk-uptime keeps a byte-identical copy of
  * `tests/Fixtures/classifier-corpus.json`): its classifier and this one must turn every case into the same outcome,
  * error and note. A case's body is `pad_before` times "x" followed by `body`, cut to what the prober keeps (and then
- * marked as capped).
+ * marked as capped). `response.headers` (optional) is what the prober keeps of the answer's headers: lower-case names,
+ * values trimmed and cut; a case without it has none. `response.redirects` (optional): how many were followed, none without
+ * it.
  *
  * @group FeinwerkUptimeMonitor
  */
@@ -62,9 +64,10 @@ class ClassifierCorpusTest extends TestCase
                 $case['response']['final_url'],
                 ['dns' => 0, 'connect' => 0, 'tls' => 0, 'ttfb' => 0, 'total' => 0],
                 null,
-                0,
+                $case['response']['redirects'] ?? 0,
                 // the prober stops reading past its cap (the service's scan: BodyFacts.capped)
-                $case['response']['error'] === null && strlen($whole) > $cap
+                $case['response']['error'] === null && strlen($whole) > $cap,
+                $case['response']['headers'] ?? []
             );
             $result = $classifier->classify($target, $response, self::NOW);
             $this->assertSame(

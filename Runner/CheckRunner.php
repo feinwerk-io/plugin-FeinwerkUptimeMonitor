@@ -51,11 +51,13 @@ final class CheckRunner
     /** quick runs (browser-triggered tasks) still retry once, after a short pause */
     public const QUICK_RETRY_DELAY = 1;
     public const OPTION_ROLLED_DAY = 'fw_uptimemonitor_rolled_day';
-    /** missed days are rolled up later, as far back as the raw checks are kept */
+    /** missed days (and the processing time's missed hours) are rolled up later, as far back as the raw checks are kept */
     private const MAX_CATCH_UP_DAYS = 13;
     public const GAP_THRESHOLD = 7200;
     public const OPTION_DAILY = 'fw_uptimemonitor_daily_at';
     public const OPTION_SYNCED = 'fw_uptimemonitor_synced_at';
+    /** the hour (its start, unix time) of the last run that rolled up the processing time */
+    public const OPTION_PROCESSING_HOUR = 'fw_uptimemonitor_processing_hour';
     /**
      * the PHP functions a run missed (comma separated) when results carried the note php_disabled; kept until a run
      * finds them all again
@@ -331,13 +333,73 @@ final class CheckRunner
 
         $hour = intdiv($nowTs, 3600) * 3600;
         $processing = $this->targets->processingTargetId();
+        // the checks' hours come first: a run only looks back one hour for them, so a catch-up that fails or is killed run
+        // after run must not keep them from being stored (the strips would lack the hours for good)
         $this->rollups->rollHours(gmdate('Y-m-d H:i:s', $hour - 3600), gmdate('Y-m-d H:i:s', $hour + 3600), $interval, $processing);
+        $missed = $this->rollMissedProcessing($hour, $nowTs, $processing);
+        if ($missed !== null) {
+            $this->rollMissedProcessingDays($missed, $nowTs, $processing);
+        }
+        if ((int) Option::get(self::OPTION_PROCESSING_HOUR) !== $hour) {
+            Option::set(self::OPTION_PROCESSING_HOUR, (string) $hour);
+        }
 
         if ($onlyIdSite === null) {
             $this->daily($nowTs, $interval, $processing, $pages, $byId);
         }
 
         return new RunReport(count($results), count($due) - count($results), false, $list);
+    }
+
+    /**
+     * The processing time of the hours before the previous one that no run has rolled up since they ended (L8 review of
+     * 5.6.0, SHOULD 1, and part 2, SHOULD 1): from the hour of the last run that rolled any up, which it saw only in part.
+     * All samples since then are still there, however long ago it was: only the daily work of a run deletes any, after
+     * this. At most as far back as missed days are stored (daily()). Without that hour (the first run ever, or the first
+     * one after the update) from the first whole hour of the days the samples are kept, since an older version's Retention
+     * may have deleted a part of an older one. A mark of its own: the latest check does not tell (no address switched on, a
+     * run that ended between its checks and the roll-up). Nothing to do while the checks run at least hourly.
+     *
+     * One UTC day at a time (a large instance takes seconds for one), each marked when its hours are stored, so a catch-up
+     * that dies (a time limit of the host) goes on where it stopped, and the run's lock is kept. Without a mark (two days
+     * then) nothing is marked on the way, since the days from the first hour on are made anew (rollMissedProcessingDays()).
+     *
+     * @return int|null the first hour rolled up (its start, unix time), null when there was nothing to do
+     */
+    private function rollMissedProcessing(int $hour, int $nowTs, int $processing): ?int
+    {
+        $last = intdiv((int) Option::get(self::OPTION_PROCESSING_HOUR), 3600) * 3600;
+        $from = $last > 0
+            ? max($last, (intdiv($nowTs, 86400) - self::MAX_CATCH_UP_DAYS) * 86400)
+            : intdiv($nowTs - Retention::SAMPLE_DAYS * 86400 + 3599, 3600) * 3600;
+        for ($start = $from; $start < $hour - 3600; $start = $next) {
+            $next = min($hour - 3600, (intdiv($start, 86400) + 1) * 86400);
+            $this->rollups->rollProcessingHours(gmdate('Y-m-d H:i:s', $start), gmdate('Y-m-d H:i:s', $next), $processing);
+            if ($last > 0) {
+                Option::set(self::OPTION_PROCESSING_HOUR, (string) $next);
+                $this->lock?->refresh($this->budget + self::LOCK_MARGIN);
+            }
+        }
+
+        return $from < $hour - 3600 ? $from : null;
+    }
+
+    /**
+     * The processing time's day rows that are stored already although their hours were only now rolled up: after the update
+     * from a version that rolled up two hours a run the first run finds two days of them (later a day's row is stored when
+     * all its hours are there, so there are none). With the row made anew it makes no difference whether this run or the
+     * update 5.6.0, which recomputes the stored days from their hours, comes first.
+     *
+     * @param int $from the first hour rolled up
+     */
+    private function rollMissedProcessingDays(int $from, int $nowTs, int $processing): void
+    {
+        $first = gmdate('Y-m-d', $from);
+        $rolled = (string) Option::get(self::OPTION_ROLLED_DAY);
+        if ($rolled >= $first) {
+            $next = gmdate('Y-m-d', (int) strtotime($rolled . ' UTC') + 86400);
+            $this->rollups->rollProcessingDays($first, min($next, gmdate('Y-m-d', $nowTs)), $processing);
+        }
     }
 
     /**
@@ -449,19 +511,23 @@ final class CheckRunner
         if (Option::get(self::OPTION_DAILY) === $today) {
             return;
         }
-        // every day since the last one rolled up (a day without any run is not lost), at most as far back as raw checks
+        // every day since the last one rolled up (a day without any run is not lost), at most as far back as raw checks;
+        // the first run ever may find the tracking samples of the two days before
         $rolled = (string) Option::get(self::OPTION_ROLLED_DAY);
-        $first = gmdate('Y-m-d', $nowTs - 86400);
+        $first = gmdate('Y-m-d', $nowTs - ($rolled === '' ? Retention::SAMPLE_DAYS : 1) * 86400);
         $earliest = gmdate('Y-m-d', $nowTs - self::MAX_CATCH_UP_DAYS * 86400);
-        if ($rolled !== '' && $rolled < $first) {
+        if ($rolled !== '' && $rolled < $today) {
             $first = max($earliest, gmdate('Y-m-d', (int) strtotime($rolled . ' UTC') + 86400));
         }
         // one day at a time (memory: a day of per-minute checks is the most read at once), each day marked when done, so
-        // a failure resumes there
+        // a failure resumes there, and one after it (the deletion below) does not read the day's checks and tracking
+        // samples again every minute until it is gone
         for ($day = $first; $day < $today; $day = gmdate('Y-m-d', (int) strtotime($day . ' UTC') + 86400)) {
             $next = gmdate('Y-m-d', (int) strtotime($day . ' UTC') + 86400);
             $this->rollups->rollDays($day, $next, $interval, $processing);
             Option::set(self::OPTION_ROLLED_DAY, $day);
+            // the lock too: after many days on a large instance the deletion takes as long as they did
+            $this->lock?->refresh($this->budget + self::LOCK_MARGIN);
         }
         $this->retention->run(new \DateTimeImmutable('@' . $nowTs));
         // marked done only after the work: a failed day is tried again in the next run
