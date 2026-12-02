@@ -16,6 +16,7 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Controller;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
+use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\BrokenOption;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetSiteStatus;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetUptimePage;
@@ -143,6 +144,35 @@ class ScreensTest extends IntegrationTestCase
         $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'a website admin');
         FakeAccess::clearAccess(false, [], [1], 'viewer');
         $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'a viewer');
+    }
+
+    /**
+     * 5.7.0, P4: the tracker figure's warning colour needs the super users' limit and the least number of requests, on every
+     * screen with that figure and for everyone who reads it; nothing about Matomo itself for anonymous visitors.
+     */
+    public function test_props_slowTracker_forEveryoneWhoReadsTheFigure(): void
+    {
+        $default = ['ms' => 1000, 'samples' => 20];
+        $this->assertSame($default, ScreenProps::for(1, 'page')['slowTracker'], 'a super user');
+        $this->assertNull(ScreenProps::for(1, 'admin')['slowTracker'], 'the admin page has no such figure');
+        FakeAccess::clearAccess(false, [], [1], 'viewer');
+        foreach (['page', 'matomo'] as $variant) {
+            $this->assertSame($default, ScreenProps::for(1, $variant)['slowTracker'], "a viewer, $variant");
+        }
+        $this->assertNull(ScreenProps::for(1, 'site')['slowTracker'], 'the website widget has no such figure');
+        FakeAccess::clearAccess(false, [], [1], 'anonymous');
+        foreach (['page', 'matomo', 'site'] as $variant) {
+            $this->assertNull(ScreenProps::for(1, $variant)['slowTracker'], "anonymous, $variant");
+        }
+    }
+
+    public function test_props_slowTracker_followsTheSetting(): void
+    {
+        $settings = new SystemSettings();
+        $settings->slowTrackerMs->setValue(250);
+        $settings->save();
+        FakeAccess::clearAccess(false, [], [1], 'viewer');
+        $this->assertSame(['ms' => 250, 'samples' => 20], ScreenProps::for(1, 'page')['slowTracker']);
     }
 
     public function test_props_cron_runningCron_onThePage(): void

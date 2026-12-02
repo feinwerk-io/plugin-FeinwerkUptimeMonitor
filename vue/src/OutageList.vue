@@ -128,7 +128,7 @@
     <button
       v-if="canShowMore"
       type="button"
-      class="btn-flat fwum-more"
+      class="btn btn-outline btn-small fwum-more"
       :disabled="loadingMore"
       @click="$emit('more')"
     >{{ translate(loadingMore ? 'FeinwerkUptimeMonitor_UiLoading'

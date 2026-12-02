@@ -15,7 +15,8 @@
   cells, and only the last strip of the page carries the time axis (axis). Review of the 5.4.0
   fixes: the last cell lasts up to the API's end (a Sunday of 23 or 25 hours at a week's end), and
   on a fall-back day the hour that repeats names its zone ("2:00 AM GMT+2", "2:00 AM GMT+1").
-  TrackerStrip.vue puts its bars into the same cells (slot cell, with its own texts and list name).
+  TrackerStrip.vue puts its bars into the same cells (slot cell, with its own texts and list name)
+  and its axis has time marks between the ends (StripAxis.vue).
 -->
 <template>
   <div
@@ -51,8 +52,14 @@
       :style="tipStyle"
       aria-hidden="true"
     >{{ cellTexts[active] }}</div>
+    <StripAxis
+      v-if="axis && marks && cells.length > 1"
+      :labels="axisLabels"
+      :cells="cells.length"
+      :narrow="narrow"
+    />
     <div
-      v-if="axis && cells.length > 1"
+      v-else-if="axis && cells.length > 1"
       class="fwum-strip__axis"
       aria-hidden="true"
     >
@@ -70,11 +77,16 @@ import {
   dayOf, hourOf, percent, sharePercent, zoneNameOf,
 } from './format';
 import { elapsedSeconds, isDense } from './timeline';
+import { AxisLabel, axisLabels } from './axis';
+import StripAxis from './StripAxis.vue';
 
 /** the width a tooltip gets at least, in a narrower strip the strip's own (px) */
 const TIP_ROOM = 300;
 
 export default defineComponent({
+  components: {
+    StripAxis,
+  },
   props: {
     cells: { type: Array as PropType<TimelineCell[]>, required: true },
     grain: { type: String, default: 'hour' },
@@ -98,6 +110,10 @@ export default defineComponent({
     lane: { type: Boolean, default: false },
     /** P1: draw the time axis (with results from outside only the page's last strip does) */
     axis: { type: Boolean, default: true },
+    /** 5.7.0, P2: the axis has time marks between its ends (the tracker row's) */
+    marks: { type: Boolean, default: false },
+    /** a narrow page: every second mark */
+    narrow: { type: Boolean, default: false },
     /** the screen's clock (ms), so that the running cell's length follows it; 0: Date.now() */
     now: { type: Number, default: 0 },
     /** the end of the last cell (getTimeline end, ISO): its length; '' a whole hour or day */
@@ -155,6 +171,9 @@ export default defineComponent({
       return labels.map((label, i) => (this.grain === 'hour'
         && [-2, -1, 1, 2].some((step) => labels[i + step] === label)
         ? `${label} ${zoneNameOf(this.cells[i].time, this.language, this.zone)}`.trim() : label));
+    },
+    axisLabels(): AxisLabel[] {
+      return axisLabels(this.cells, this.grain, this.times, this.language, this.zone);
     },
     cellTexts(): string[] {
       // the cell's length: up to the next cell, the running one up to now

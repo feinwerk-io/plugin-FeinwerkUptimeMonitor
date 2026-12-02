@@ -139,7 +139,7 @@
         <p>{{ translate('FeinwerkUptimeMonitor_UiLoadFailed') }}</p>
         <button
           type="button"
-          class="btn-flat"
+          class="btn btn-outline"
           @click="load"
         >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
       </div>

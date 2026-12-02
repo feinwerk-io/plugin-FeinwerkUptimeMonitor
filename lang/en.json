@@ -114,6 +114,7 @@
         "SettingTrackerBaseHelp": "Only if tracking runs on another address than this Matomo, for example a separate tracking host or a CDN: the address under which matomo.php and matomo.js are reachable. Empty: the Matomo address.",
         "Support": "Support",
         "SupportTitle": "Opens the Feinwerk contact form in a new tab",
+        "UiAboveLimit": "above your limit of %s",
         "UiAdd": "Add",
         "UiAddKind": "Kind of address",
         "UiAddWeb": "Another address of the website",

@@ -58,7 +58,7 @@
           {{ translate('FeinwerkUptimeMonitor_UiLoadFailed') }}
           <button
             type="button"
-            class="btn-flat"
+            class="btn btn-outline"
             @click="load"
           >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
         </div>
@@ -86,7 +86,7 @@
               <button
                 v-if="canAdopt(suggestion)"
                 type="button"
-                class="btn-flat"
+                class="btn btn-outline btn-small"
                 :disabled="busy"
                 @click="adopt(suggestion)"
               >{{ translate('FeinwerkUptimeMonitor_UiAdopt') }}</button>
@@ -170,13 +170,13 @@
               >
               <button
                 type="button"
-                class="btn-flat"
+                class="btn btn-outline btn-small"
                 :disabled="busy || !validUrl(draftUrl)"
                 @click="saveUrl(target)"
               >{{ translate('FeinwerkUptimeMonitor_UiSave') }}</button>
               <button
                 type="button"
-                class="btn-flat"
+                class="btn btn-outline btn-small"
                 @click="cancel(target.targetKey)"
               >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button>
               <p
@@ -194,14 +194,14 @@
               ) }}</span>
               <button
                 type="button"
-                class="btn-flat"
+                class="btn btn-outline btn-small"
                 data-fwum-focus="confirm"
                 :disabled="busy"
                 @click="remove(target)"
               >{{ translate('FeinwerkUptimeMonitor_UiDelete') }}</button>
               <button
                 type="button"
-                class="btn-flat"
+                class="btn btn-outline btn-small"
                 @click="cancel(target.targetKey)"
               >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button>
             </div>
@@ -238,7 +238,7 @@
             >
             <button
               type="submit"
-              class="btn-flat"
+              class="btn btn-outline btn-small"
               :disabled="busy || !validUrl(newUrl)"
             >{{ translate('FeinwerkUptimeMonitor_UiAdd') }}</button>
           </div>

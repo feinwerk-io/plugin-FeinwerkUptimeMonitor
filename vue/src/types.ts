@@ -289,6 +289,12 @@ export interface ScreenConfig {
   internetOff?: boolean;
   /** admin page: Matomo's own addresses answer only after the redirect to https (https_redirect) */
   httpsRedirect?: boolean | null;
+  /**
+   * 5.7.0, P4: the super users' setting "Slow tracker from (ms)" and the least measured requests of
+   * the last hour it takes (both as Sentinel's check U04); null on screens without the figure and
+   * for anonymous viewers
+   */
+  slowTracker?: { ms: number; samples: number } | null;
   /** anonymous viewers get no data about Matomo itself (API idSite 0) */
   isAnonymous?: boolean;
   /** the kit's tip line (Promo\PromoLine::current()): admins only, never embedded */

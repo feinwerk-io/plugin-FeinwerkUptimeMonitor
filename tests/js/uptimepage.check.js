@@ -429,7 +429,9 @@ function pageSetup(en, nowIso) {
                     dense: row.querySelector('.fwum-strip__cells').classList.contains('is-dense'),
                     max: max ? [clean(max), max.style.left, max.getAttribute('aria-hidden')] : null,
                     end: end ? [clean(end.querySelector('.fwum-sr')), clean(end.querySelector('.fwum-strips__figure')), clean(end.querySelector('.fwum-strips__measured'))] : null,
-                    axis: Array.from(row.querySelectorAll('.fwum-strip__axis span')).map(clean),
+                    axis: Array.from(row.querySelectorAll('.fwum-strip__axis span:not(.is-out)')).map(clean),
+                    axisHidden: row.querySelector('.fwum-strip__axis') ? row.querySelector('.fwum-strip__axis').getAttribute('aria-hidden') : null,
+                    axisPlaces: Array.from(row.querySelectorAll('.fwum-strip__axis span:not(.is-out)')).map((e) => e.style.left),
                     tabStops: cells.map((c, i) => (c.getAttribute('tabindex') === '0' ? i : -1)).filter((i) => i >= 0),
                     last: row.nextElementSibling ? row.nextElementSibling.className : null,
                 };
@@ -439,6 +441,9 @@ function pageSetup(en, nowIso) {
             outagesNote: clean(root.querySelector('.fwum-outages > p')),
             figures: Array.from(root.querySelectorAll('.fwum-figures > div')).map((d) => Array.from(d.children)
                 .filter((c) => !c.classList.contains('fwum-figures__spark')).map(clean)),
+            // 5.7.0: P4 the value's colour; the house rule on buttons
+            figureClasses: Array.from(root.querySelectorAll('.fwum-figures > div > dd:first-of-type')).map((e) => e.className),
+            buttons: Array.from(root.querySelectorAll('button')).filter((b) => /(^| )btn/.test(b.className)).map((b) => [clean(b), b.className]),
             nc: clean(root.querySelector('.fwum-nc > p')),
             // B10: results checked from outside
             strips: Array.from(root.querySelectorAll('.fwum-strips__name')).map(clean),
@@ -503,7 +508,7 @@ function pageSetup(en, nowIso) {
             // at its end
             stripTexts: Array.from(root.querySelectorAll('.fwum-strip')).map((strip) => Array.from(strip.querySelectorAll('.fwum-strip__cell'))
                 .map(clean)),
-            stripAxes: Array.from(root.querySelectorAll('.fwum-strip__axis')).map((axis) => Array.from(axis.children).map(clean)),
+            stripAxes: Array.from(root.querySelectorAll('.fwum-strip__axis')).map((axis) => Array.from(axis.children).filter((e) => !e.classList.contains('is-out')).map(clean)),
             stripMeasured: Array.from(root.querySelectorAll('.fwum-strips__uptime')).map((e) => e.getAttribute('title')),
             groupNotes: Array.from(root.querySelectorAll('.fwum-group-note')).map(clean),
             groupHeads: Array.from(root.querySelectorAll('.fwum-group-head')).map(clean),
@@ -607,6 +612,7 @@ async function open(browser, kit) {
     await page.addInitScript((now) => { const fixed = Date.parse(now); Date.now = () => fixed; }, NOW);
     await page.route(ORIGIN + '**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><body></body></html>' }));
     await page.goto(ORIGIN);
+    await page.addStyleTag({ content: '.fwum-strip__axis { font: 11px sans-serif; } .fwum-strip__axis span { white-space: nowrap; }' }); // as uptime.less: widths decide what fits
     await page.addScriptTag({ content: VUE });
     await page.addScriptTag({ content: '(' + pageSetup.toString() + ')(' + JSON.stringify(EN) + ', ' + JSON.stringify(NOW) + ');' });
     await page.addScriptTag({ content: UMD });
@@ -2637,7 +2643,7 @@ async function trackerHours(browser) {
     check('tracker row: the bars are hidden from screen readers, the texts are not', t.hiddenPlots, true);
     check('tracker row: its end, the median of the hours shown (nearest rank, as the server)', t.end,
         ['Tracker processing time:', '42 ms', 'median of the hours shown']);
-    check('tracker row: one time axis, under the row', [t.axis, s.axes], [['12:00 AM', '11:00 PM'], 1]);
+    check('tracker row: one time axis, under the row', [t.axis, s.axes], [['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM'], 1]);
     check('tracker row: one tab stop, the newest hour', t.tabStops, [9]);
     check('tracker row: the legend names bar and mark', s.legend, ['Reachable', 'Partly reachable', 'Not reachable', 'Not measured',
         'Tracker median', '95% below the line']);
@@ -2896,7 +2902,7 @@ async function trackerHours(browser) {
         uptime: { 0: bothUptime, 1: [uptimeRow(WEB, 'web', 100), uptimeRow(WEB, 'web', 100, 100, 'external')] }, outsideMeasured: true,
         config: { external: ACTIVE } }, extra));
     s = await mounted(browser, both({}));
-    check('tracker row, results from outside: the row carries the one axis', [s.lanes, s.axes, s.tracker && s.tracker.axis.length], [2, 1, 2]);
+    check('tracker row, results from outside: the row carries the one axis', [s.lanes, s.axes, s.tracker && s.tracker.axis.length], [2, 1, 5]);
     s = await mounted(browser, both({ width: 390 }));
     check('tracker row, results from outside, narrow: after both pairs, the axis under it', [s.stripLayout.map((x) => (Array.isArray(x) ? x.slice(-2) : x)), s.axes],
         [[['strip', 'lane'], ['strip', 'lane'], 'row'], 1]);
@@ -3108,6 +3114,188 @@ async function review560(browser) {
     check('L11 another year than today\'s: with it, as before', s.answerLink && s.answerLink[0], 'Mar 9, 2024');
 }
 
+/**
+ * 5.7.0: P2 time marks on the one axis under the tracker row, P3 the broken bar only for outliers, P4 the tracker figure in
+ * the warning colour (UI review of 5.6.0, section 5; Peter, 2026-12-02, "go"), and the house rule on buttons.
+ */
+async function release570(browser) {
+    const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+    const starts = (from, count, step) => Array.from({ length: count }, (x, i) => iso(Date.parse(from) + i * step));
+    const HOUR = 3600000;
+    const DAY = 86400000;
+    const point = (time, p50, p95) => ({ time, source: 'local', samples: 12, p50Ms: p50, p95Ms: p95 === undefined ? p50 : p95, maxMs: p95 === undefined ? p50 : p95,
+        uptimePercent: null });
+    const series = (from, values, step, p95) => ({ processing: values.map((v, i) => point(iso(Date.parse(from) + i * step), v, p95 ? p95(v) : 2 * v)) });
+    const axis = async (extra) => {
+        const found = await mounted(browser, scenario(Object.assign({ processing: null }, extra)));
+        return found.tracker ? found.tracker.axis : null;
+    };
+    const day = (from, hours, extra) => Object.assign({ date: from.slice(0, 10), cellsAt: { grain: 'hour', end: iso(Date.parse(from) + hours * HOUR),
+        starts: starts(from, hours, HOUR) }, series: series(from, Array(hours).fill(40), HOUR) }, extra);
+    const days = (from, count, extra) => Object.assign({ date: '2026-11-26', cellsAt: { grain: 'day', days: 'utc', end: iso(Date.parse(from) + count * DAY),
+        starts: starts(from, count, DAY) }, series: series(from, Array(Math.min(count, 10)).fill(40), DAY) }, extra);
+
+    // P2: a day, in both clocks; only the row's axis has them
+    const TODAY = '2026-11-26T00:00:00Z';
+    let s = await mounted(browser, scenario(day(TODAY, 24, { date: 'today', processing: null })));
+    check('P2 a day: 0, 6, 12, 18 and 23 o\'clock at their cells', [s.tracker && s.tracker.axis, s.tracker && s.tracker.axisPlaces],
+        [['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM'], ['', '27.08%', '52.08%', '77.08%', '']]);
+    check('P2 the axis stays one, hidden from screen readers, the cells\' texts unchanged', [s.axes, s.tracker && s.tracker.axisHidden, s.tracker && s.tracker.texts[6]],
+        [1, 'true', '6:00 AM to 7:00 AM: median 40 ms, 95% up to 80 ms, maximum 80 ms, 12 requests measured']);
+    check('P2 a day in German: 24 hours', await axis(day(TODAY, 24, { date: 'today', config: { language: 'de' } })), ['00:00', '06:00', '12:00', '18:00', '23:00']);
+    check('P2 a day in French', await axis(day(TODAY, 24, { date: 'today', config: { language: 'fr' } })), ['00:00', '06:00', '12:00', '18:00', '23:00']);
+    check('P2 a day at 390 px: every second label', await axis(day(TODAY, 24, { date: 'today', width: 390 })), ['12:00 AM', '12:00 PM', '11:00 PM']);
+    s = await mounted(browser, scenario({ processing: null }));
+    check('P2 guard: the strips\' own axes keep their two labels', s.stripAxes, Array(2).fill(['12:00 AM', '11:00 PM']));
+    s = await mounted(browser, scenario(day(TODAY, 24, { date: 'today', width: 380, config: { variant: 'matomo' } })));
+    check('P2 guard: the small widget keeps its two labels', s.stripAxes, [['12:00 AM', '11:00 PM']]);
+
+    // P2: the labels name the cells' own hours: a clock change, half hours, a day that begins at 1:00
+    const BERLIN = { timezone: 'Europe/Berlin', language: 'de' };
+    check('P2 Berlin, 25 hours: the cells of 6, 12 and 18 o\'clock, not the 7th, 13th, 19th', await axis(day('2026-10-24T22:00:00Z', 25, { date: '2026-10-25', config: BERLIN })),
+        ['00:00', '06:00', '12:00', '18:00', '23:00']);
+    s = await mounted(browser, scenario(day('2026-10-24T22:00:00Z', 25, { date: '2026-10-25', config: BERLIN, processing: null })));
+    check('P2 Berlin, 25 hours: 6 o\'clock is the cell at 05:00 UTC', s.tracker && s.tracker.axisPlaces[1], '30%');
+    check('P2 Berlin, 23 hours', await axis(day('2026-03-28T23:00:00Z', 23, { date: '2026-03-29', config: BERLIN })), ['00:00', '06:00', '12:00', '18:00', '23:00']);
+    s = await mounted(browser, scenario(day('2026-03-28T23:00:00Z', 23, { date: '2026-03-29', config: BERLIN, processing: null })));
+    check('P2 Berlin, 23 hours: 6 o\'clock is the cell at 04:00 UTC', s.tracker && s.tracker.axisPlaces[1], '23.91%');
+    check('P2 Kolkata, half hours: the local hours of the cells', await axis(day('2026-03-13T18:30:00Z', 24, { date: '2026-03-14', config: { timezone: 'Asia/Kolkata', language: 'de' } })),
+        ['00:00', '06:00', '12:00', '18:00', '23:00']);
+    check('P2 a fixed offset (UTC-5.5)', await axis(day('2026-03-14T05:30:00Z', 24, { date: '2026-03-14', config: { timezone: 'UTC-5.5' } })),
+        ['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM']);
+    check('P2 Havana, midnight comes twice: marked once', await axis(day('2026-11-01T04:00:00Z', 25, { date: '2026-11-01', config: { timezone: 'America/Havana', language: 'de' } })),
+        ['00:00 GMT-4', '06:00', '12:00', '18:00', '23:00']);
+
+    // P2: longer periods
+    const week = (extra) => axis(Object.assign({ period: 'week', date: '2026-11-26', cellsAt: { grain: 'day', end: '2026-11-30T00:00:00Z',
+        starts: starts('2026-11-23T00:00:00Z', 7, DAY) }, series: series('2026-11-23T00:00:00Z', [40, 41, 42], DAY) }, extra));
+    check('P2 a week: each day', await week({}), ['Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27', 'Nov 28', 'Nov 29']);
+    check('P2 a week at 390 px: every second day', await week({ width: 390 }), ['Nov 23', 'Nov 25', 'Nov 27', 'Nov 29']);
+    check('P2 a week in Berlin with a clock change: its own days', await week({ date: '2026-10-19', config: { timezone: 'Europe/Berlin' }, cellsAt: { grain: 'day',
+        end: '2026-10-25T23:00:00Z', starts: starts('2026-10-18T22:00:00Z', 7, DAY) }, series: series('2026-10-19T00:00:00Z', [40, 41, 42], DAY) }),
+    ['Oct 19', 'Oct 20', 'Oct 21', 'Oct 22', 'Oct 23', 'Oct 24', 'Oct 25']);
+    check('P2 a month: 1, 8, 15, 22 and the last day', await axis(days('2026-11-01T00:00:00Z', 30, { period: 'month' })), ['Nov 1', 'Nov 8', 'Nov 15', 'Nov 22', 'Nov 30']);
+    check('P2 a month of 31 days: no 29 next to the 31', await axis(days('2026-10-01T00:00:00Z', 31, { period: 'month' })), ['Oct 1', 'Oct 8', 'Oct 15', 'Oct 22', 'Oct 31']);
+    check('P2 a month of 28 days', await axis(days('2026-02-01T00:00:00Z', 28, { period: 'month' })), ['Feb 1', 'Feb 8', 'Feb 15', 'Feb 22', 'Feb 28']);
+    check('P2 a month at 390 px: every second label', await axis(days('2026-11-01T00:00:00Z', 30, { period: 'month', width: 390 })), ['Nov 1', 'Nov 15', 'Nov 30']);
+    check('P2 a month in German', await axis(days('2026-11-01T00:00:00Z', 30, { period: 'month', config: { language: 'de' } })), ['1. Nov.', '8. Nov.', '15. Nov.', '22. Nov.', '30. Nov.']);
+    const MONTHS = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    check('P2 a year: the months between its two ends', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year' })), ['Jan 1'].concat(MONTHS, ['Dec 31']));
+    s = await mounted(browser, scenario(days('2026-01-01T00:00:00Z', 365, { period: 'year', processing: null })));
+    check('P2 a year: a month stands at its first day', s.tracker && s.tracker.axisPlaces.slice(0, 3), ['', '8.63%', '16.3%']);
+    check('P2 a year at 390 px: every second month', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', width: 390 })),
+        ['Jan 1', 'Mar', 'May', 'Jul', 'Sep', 'Nov', 'Dec 31']);
+    check('P2 a year in French', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', config: { language: 'fr' } })),
+        ['1 janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.', '31 déc.']);
+    check('P2 a year in UTC days, seen from Los Angeles: the months of the UTC days', (await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', date: '2026-11-26',
+        config: { timezone: 'America/Los_Angeles' } }))).slice(0, 2), ['Jan 1', 'Feb']);
+    check('P2 a range of two days by the hour: its days with their date, the hours between alone', await axis(day('2026-11-25T00:00:00Z', 48, { period: 'range', date: '2026-11-25,2026-11-26',
+        config: { language: 'de' } })), ['25. Nov., 00:00', '06:00', '12:00', '18:00', '26. Nov., 00:00', '06:00', '12:00', '18:00', '26. Nov., 23:00']);
+    check('P2 ... at 300 px: what fits, the second day', await axis(day('2026-11-25T00:00:00Z', 48, { period: 'range', date: '2026-11-25,2026-11-26', width: 300,
+        config: { language: 'de' } })), ['25. Nov., 00:00', '26. Nov., 00:00', '26. Nov., 23:00']);
+    check('P2 a range of three days at 390 px: three labels stay three', await axis(days('2026-11-24T00:00:00Z', 3, { period: 'range', date: '2026-11-24,2026-11-26', width: 390 })),
+        ['Nov 24', 'Nov 25', 'Nov 26']);
+    check('P2 a range of 14 days: each day', (await axis(days('2026-11-13T00:00:00Z', 14, { period: 'range', date: '2026-11-13,2026-11-26' }))).length, 14);
+    check('P2 ... at 390 px: every second day, none right before the last', await axis(days('2026-11-13T00:00:00Z', 14, { period: 'range', date: '2026-11-13,2026-11-26',
+        width: 390 })), ['Nov 13', 'Nov 15', 'Nov 17', 'Nov 19', 'Nov 21', 'Nov 23', 'Nov 26']);
+    check('P2 a range of 15 days: every seventh', await axis(days('2026-11-12T00:00:00Z', 15, { period: 'range', date: '2026-11-12,2026-11-26' })), ['Nov 12', 'Nov 19', 'Nov 26']);
+    check('P2 62 days: every seventh', await axis(days('2026-09-26T00:00:00Z', 62, { period: 'range', date: '2026-09-26,2026-11-26' })),
+        ['Sep 26', 'Oct 3', 'Oct 10', 'Oct 17', 'Oct 24', 'Oct 31', 'Nov 7', 'Nov 14', 'Nov 21', 'Nov 26']);
+    check('P2 63 days: the months', await axis(days('2026-09-25T00:00:00Z', 63, { period: 'range', date: '2026-09-25,2026-11-26' })), ['Sep 25', 'Oct', 'Nov', 'Nov 26']);
+    check('P2 across the new year: January names its year', await axis(days('2025-10-15T00:00:00Z', 120, { period: 'range', date: '2025-10-15,2026-02-11' })),
+        ['Oct 15', 'Nov', 'Dec', 'Jan 2026', 'Feb', 'Feb 11']);
+    // never over each other: the labels of a narrow column, a window that gets narrow
+    check('P2 a column of 120 px: only the two ends fit', await week({ width: 120 }), ['Nov 23', 'Nov 29']);
+    {
+        const { page, context } = await open(browser, false);
+        try {
+            const read = () => page.evaluate(() => Array.from(document.querySelectorAll('.fwum-strips__row--tracker .fwum-strip__axis span:not(.is-out)')).map((e) => e.textContent.trim()));
+            await page.evaluate((data) => window.fwumMount(data).then((m) => { window.fwumHost = m.host; }), scenario(day(TODAY, 24, { date: 'today', processing: null, width: 1000 })));
+            const wide = await read();
+            const at = [];
+            for (const width of [650, 390, 160, 1000]) {
+                await page.evaluate((w) => { window.fwumHost.style.width = w + 'px'; }, width);
+                await page.waitForTimeout(120);
+                at.push(await read());
+            }
+            check('P2 the labels follow the row\'s own width: wide, 650, 390, 160 px and wide again', [wide.length].concat(at.map((x) => x.length)), [5, 5, 3, 2, 5]);
+        } finally {
+            await context.close();
+        }
+    }
+
+    // P3: the review's two examples, a day like the seed's: one slow hour, and eleven hours twenty times slower
+    const SEED = [33, 31, 36, 30, 34, 36, 39, 41, 44, 47, 50, 52, 51, 1240, 50, 49, 47, 46, 44, 42, 40, 37];
+    const bars = async (values, p95, extra) => {
+        const found = await mounted(browser, scenario(day(TODAY, values.length, Object.assign({ date: '2026-11-25', series: series('2026-11-25T00:00:00Z', values, HOUR, p95),
+            cellsAt: { grain: 'hour', end: iso(Date.parse('2026-11-25T00:00:00Z') + values.length * HOUR), starts: starts('2026-11-25T00:00:00Z', values.length, HOUR) } }, extra))));
+        return found.tracker ? found.tracker.bars : [];
+    };
+    const heights = (found) => found.map((b) => b.split(', p95')[0]);
+    let b = heights(await bars(SEED, (v) => v));
+    check('P3 one slow hour: the others keep their height up to 52 ms, it alone is broken', [b[11], b[0], b[13], b.filter((x) => x.indexOf('calc') === 0).length],
+        ['70%', '44.4%', 'calc(70% - 2px), 30%@70%', 1]);
+    const HALF = SEED.map((v, i) => (i > 10 ? 20 * v : v));
+    b = heights(await bars(HALF, (v) => v));
+    check('P3 half a day twenty times slower: its bars show it, only the 24,800 ms are broken', [b[11], b[12], b[21], b[0], b.filter((x) => x.indexOf('calc') === 0).length, b[13]],
+        ['70%', '68.7%', '49.8%', '2.2%', 1, 'calc(70% - 2px), 30%@70%']);
+    // the 95 % marks by the same rule: the highest usual one is the band's end
+    const all = await bars(HALF, (v) => 2 * v);
+    check('P3 the 95 % marks: the slow half\'s are usual, theirs end at the band\'s end', [all[11].split('p95 ')[1], all[12].split('p95 ')[1], all[13].split('p95 ')[1]],
+        ['max(2px, 100%)', 'max(2px, 99.2%)', 'max(2px, 100%)']);
+    // up to seven values the median, from eight on the upper quartile
+    b = heights(await bars([40, 41, 42, 43, 900, 910, 920], (v) => v));
+    check('P3 seven values, three of them slow: the median\'s rule as before, the three broken', b.filter((x) => x.indexOf('calc') === 0).length, 3);
+    b = heights(await bars([40, 41, 42, 43, 44, 900, 910, 920], (v) => v));
+    check('P3 eight values, three of them slow: none broken, the fast ones low', [b.filter((x) => x.indexOf('calc') === 0).length, b[7], b[0]], [0, '100%', '4.3%']);
+    b = heights(await bars([40, 41, 42, 43, 44, 45, 910, 920], (v) => v));
+    check('P3 eight values, two of them slow: the two broken, the others keep their height', [b.filter((x) => x.indexOf('calc') === 0).length, b[5]], [2, '70%']);
+    b = heights(await bars([40, 41, 2000], (v) => v));
+    check('P3 three values, one slow hour does not flatten the others', [b[1], b[2]], ['70%', 'calc(70% - 2px), 30%@70%']);
+    b = heights(await bars([40, 41, 42, 43, 44, 45, 46, 2000], (v) => v));
+    check('P3 eight values, one slow hour does not flatten the others', [b[6], b[7]], ['70%', 'calc(70% - 2px), 30%@70%']);
+
+    // P4: the key figure in the warning colour above the super users' limit, with one line that says so
+    const LIMIT = { slowTracker: { ms: 1000, samples: 20 } };
+    const hour = (p50, samples) => ({ samples: samples === undefined ? 31 : samples, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, from: '2026-11-26T09:00:00Z', to: NOW });
+    const figure = async (extra) => {
+        const found = await mounted(browser, scenario(Object.assign({ config: LIMIT, series: { processing: series(TODAY, [40, 42, 41], HOUR).processing } }, extra)));
+        const at = found.figures.findIndex((f) => f[0].indexOf('Tracker') === 0);
+        return at < 0 ? null : [found.figures[at].slice(1), found.figureClasses[at]];
+    };
+    const NOT = [['43 ms', 'median of the last hour'], ''];
+    check('P4 above the limit: amber, and it says so', await figure({ processing: hour(1240) }), [['1,240 ms', 'median of the last hour', 'above your limit of 1,000 ms'], 'is-warning']);
+    check('P4 below the limit', await figure({ processing: hour(43) }), NOT);
+    check('P4 exactly the limit is not above it, as the alert', await figure({ processing: hour(1000) }), [['1,000 ms', 'median of the last hour'], '']);
+    check('P4 one millisecond more is', (await figure({ processing: hour(1001) }))[1], 'is-warning');
+    check('P4 too few requests (19): no warning, as the alert', await figure({ processing: hour(1240, 19) }), [['1,240 ms', 'median of the last hour'], '']);
+    check('P4 the alert\'s minimum (20) is enough', (await figure({ processing: hour(1240, 20) }))[1], 'is-warning');
+    check('P4 no setting (an older server part, anonymous viewers)', [await figure({ processing: hour(1240), config: {} }), await figure({ processing: hour(1240), config: { slowTracker: null } })],
+        Array(2).fill([['1,240 ms', 'median of the last hour'], '']));
+    check('P4 the limit in the page\'s language', (await figure({ processing: hour(50000), config: { language: 'de', slowTracker: { ms: 12000, samples: 20 } } }))[0][2], 'above your limit of 12.000 ms');
+    check('P4 another limit', [(await figure({ processing: hour(300), config: { slowTracker: { ms: 250, samples: 20 } } }))[1], (await figure({ processing: hour(1240), config: { slowTracker: { ms: 5000, samples: 20 } } }))[1]],
+        ['is-warning', '']);
+    check('P4 no tracking in the last hour: the period\'s median stays neutral', await figure({ processing: null, series: { processing: series(TODAY, [4000, 4200, 4100], HOUR).processing } }),
+        [['4,100 ms', 'median of the hours shown'], '']);
+    check('P4 the checks\' response times stay neutral', await figure({ processing: null, series: { processing: [], tracker: series(TODAY, [4000, 4200, 4100], HOUR).processing } }),
+        [['4,100 ms', 'median of the hours shown'], '']);
+    check('P4 a past day: the figure is the last hour\'s there too', (await figure({ date: '2026-11-25', processing: hour(1240) }))[1], 'is-warning');
+    check('P4 the Matomo widget has the same figure', await figure({ processing: hour(1240), width: 380, config: Object.assign({ variant: 'matomo' }, LIMIT) }),
+        [['1,240 ms', 'median of the last hour', 'above your limit of 1,000 ms'], 'is-warning']);
+    s = await mounted(browser, scenario({ config: LIMIT, processing: hour(1240), series: { processing: series(TODAY, [40, 42, 2400], HOUR).processing } }));
+    check('P4 the bars and the row\'s end stay neutral', [s.stripUptimes[2], s.tracker && s.tracker.states.slice(0, 3)], [['42 ms', true], ['none', 'none', 'none']]);
+
+    // house rule: secondary actions are outlined buttons
+    const outages = Array.from({ length: 30 }, (x, n) => ({ idSite: 1, targetKey: WEB, kind: 'web', start: iso(Date.parse('2026-11-25T01:00:00Z') + n * 900000),
+        end: iso(Date.parse('2026-11-25T01:01:00Z') + n * 900000) }));
+    s = await mounted(browser, scenario({ date: '2026-11-25', incidents: outages }));
+    check('buttons: Show more is outlined', s.buttons, [['Show more', 'btn btn-outline btn-small fwum-more']]);
+    s = await mounted(browser, scenario({ fail: ['getStatus'] }));
+    check('buttons: Try again is outlined', s.buttons, [['Try again', 'btn btn-outline']]);
+    s = await mounted(browser, scenario({ status: { 0: [], 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { unchecked: true })] } }));
+    check('buttons: before the first check one filled, the other outlined', s.buttons, [['Check now', 'btn'], ['Edit check targets', 'btn btn-outline fwum-icon-button']]);
+}
+
 async function card(browser) {
     const { page, context } = await open(browser, true);
     try {
@@ -3243,6 +3431,7 @@ async function cardItself(browser) {
         await trackerHours(browser);
         await listLimit(browser);
         await review560(browser);
+        await release570(browser);
         await card(browser);
         await cardItself(browser);
     } catch (e) {

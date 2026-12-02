@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.7.0
+
+- Visitors > Uptime: the time axis under the tracker's processing time names times between its two ends: 6, 12 and 18
+  o'clock of a day, each day of a week, the 8th, 15th and 22nd of a month, the months of a year, and fitting ones for a
+  range of days. On phones and in narrow dashboard columns every second one. So the time of an outage or a slow hour can be
+  read without pointing at it.
+- The bars of the tracker's processing time show how slow a lasting slowdown is: only single hours or days far above the
+  others continue above the small gap. Before, half a day twenty times slower looked only a little higher than usual. One
+  slow hour still does not flatten the others.
+- The key figure "Tracker processing time" of Visitors > Uptime and of the widget "Uptime: Matomo" has the warning colour
+  when the median of the last hour is above the setting "Slow tracker from (ms)" and at least 20 tracking requests were
+  measured in that hour; the limit is named under it.
+- Buttons such as "Copy", "Show more", "Try again" and those of the check targets have a frame, so they can be told
+  from text.
+
 ## 5.6.0
 
 - Visitors > Uptime shows the tracker's processing time hour by hour, and day by day in weeks, months and longer

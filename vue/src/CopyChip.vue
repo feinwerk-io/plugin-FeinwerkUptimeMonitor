@@ -16,7 +16,7 @@
     <code>{{ line }}</code>
     <button
       type="button"
-      class="btn-flat"
+      class="btn btn-outline btn-small"
       :aria-label="translate('FeinwerkUptimeMonitor_UiCopyLine', line)"
       @click="copy"
     >{{ translate(copied ? 'FeinwerkUptimeMonitor_UiCopied'

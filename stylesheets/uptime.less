@@ -79,7 +79,7 @@
   .fwum-loading { min-height: 120px; display: flex; align-items: center; justify-content: center; }
   .fwum-error, .fwum-empty { padding: 8px 0 16px; }
   .fwum-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
-  .fwum-icon-button { padding: 0 8px; [class^="icon-"] { vertical-align: middle; } }
+  .fwum-icon-button { padding: 0 16px; [class^="icon-"] { vertical-align: middle; } }
 
   // the answer: "Everything reachable", or one line per group, the worst first; actions on the right
   .fwum-answer { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 16px; padding: 4px 0 8px; }
@@ -304,6 +304,10 @@
     display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.8em; color: var(--fwum-muted);
     font-variant-numeric: tabular-nums;
   }
+  // 5.7.0, P2: the tracker row's axis has time marks between its ends, each over the middle of its cell; the ones that do
+  // not fit (vue/src/axis.ts measures them) keep their place, unseen
+  .fwum-strip--bars .fwum-strip__axis { position: relative; span { white-space: nowrap; } }
+  .fwum-strip__mark { position: absolute; top: 0; transform: translateX(-50%); &.is-out { visibility: hidden; } }
   .fwum-strip--small .fwum-strip__cells { height: 12px; gap: 1px; }
   .fwum-strip--small .fwum-strip__cells.is-dense { gap: 0; }
   .fwum-strip--small .fwum-strip__cell.is-next::before { top: -2px; bottom: -2px; left: -1px; width: 1px; }
@@ -378,7 +382,7 @@
       margin-left: 12px; font-weight: normal; letter-spacing: normal; text-transform: none; font-size: 12px;
     }
     tr.fwum-group-empty td { color: @fwum-text-light; }
-    tr.fwum-group-empty .fwum-icon-button { margin-left: 4px; }
+    tr.fwum-group-empty .fwum-icon-button { margin-left: 8px; }
     tr.is-down td.fwum-targets__text { color: var(--fwum-down); }
     // P2 (Peter's 2a): with results from outside a value is one line, or two where the sides disagree: each line
     // in its own colour (a failure red, 3a amber), the other side's muted under it
@@ -491,7 +495,7 @@
   .fwum-outages { margin-top: 16px; }
   .fwum-outages__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
   .fwum-outages__title { font-size: 1.05em; font-weight: 600; margin: 0; }
-  .fwum-more { margin-top: 4px; padding-left: 0; }
+  .fwum-more { margin-top: 8px; }
 }
 
 // the uptime page and the admin page: link buttons and the note line for what cannot be checked
@@ -519,14 +523,8 @@
     }
   }
 }
-// L2: the page's chip under its hint, in the hint's size; narrow, Copy starts at the line's left edge when it wraps
-.fwum-page {
-  .fwum-internet-note .fwum-chip { margin: 4px 0 0; font-size: 0.9em; }
-  .fwum-narrow({
-    .fwum-internet-note .fwum-chip { column-gap: 16px; }
-    .fwum-internet-note .fwum-chip .btn-flat { padding-left: 0; padding-right: 0; }
-  });
-}
+// L2: the page's chip under its hint, in the hint's size
+.fwum-page .fwum-internet-note .fwum-chip { margin: 4px 0 0; font-size: 0.9em; }
 
 // the reload icon turns while a check runs
 @keyframes fwum-spin { to { transform: rotate(360deg); } }

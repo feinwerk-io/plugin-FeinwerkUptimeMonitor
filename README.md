@@ -68,7 +68,9 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     an outage across midnight counts on each day only with its own part) and then names the current state in one muted
     line. When something is not reachable right now, that line comes first and in full, with since when and why, and
     the day follows. Below it are the key figures: the tracker's processing time and the soonest certificate expiry
-    (with its host when that host has all of them).
+    (with its host when that host has all of them). The processing time has the warning colour when the last hour's median
+    is above the setting "Slow tracker from (ms)" and rests on at least 20 measured requests, the least that Sentinel's
+    check "Slow tracker" needs to take the processing time too.
   - **The hour strips,** one for Matomo and one for the website: every hour of the day (every day of longer periods) as
     reachable, partly reachable, not reachable or not measured, with the uptime at its end (and the measured share when
     less than 95 % of the time was measured). A period without any measurement is one line, and before the first
@@ -78,7 +80,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     line that 95 % of them stayed below, the highest median in milliseconds above its bar and at the row's end the
     median of the hours or days shown. Point at or tap a bar, or move to it with the arrow keys, for its time span,
     median, 95 % value, maximum and number of requests. A bar far above the others continues above a small gap instead
-    of flattening them. Days are UTC days. The single tracking requests measured are kept for two days; the days before
+    of flattening them; when more than a quarter of the hours or days are that slow, the bars show how slow. The time axis
+    under the row names the hours, days or months between its two ends, on phones every second of them. Days are UTC days. The single tracking requests measured are kept for two days; the days before
     the update to version 5.6.0, except the last ones before it, have an approximation from their hours instead, and so
     has a day that began more than two days before the first check run ever. Without tracking requests in the period the
     row shows the response times of the tracker endpoint's checks and says so.

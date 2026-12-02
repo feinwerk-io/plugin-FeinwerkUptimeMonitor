@@ -19,6 +19,7 @@ use Piwik\Plugins\FeinwerkSentinel\Check\Severity;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\CertificateExpiry;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\Hints;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\MatomoUnreachable;
@@ -233,6 +234,22 @@ class SentinelChecksTest extends TestCase
 
         $none = self::check(SlowTracker::class, self::data(['processing' => ['samples' => 0, 'p50' => null], 'endpointMedian' => null]))->evaluate(new CheckContext(0, self::now()))[0];
         $this->assertSame(CheckResult::UNKNOWN, $none->state());
+    }
+
+    /**
+     * 5.7.0: the key figure turns amber from the same number of measured requests on as this check takes the processing time
+     * (Thresholds: the screens' props cannot name the check's constant, whose class needs Sentinel).
+     */
+    public function test_slowTracker_takesTheProcessingTime_fromTheSameNumberOfRequestsAsTheFigure(): void
+    {
+        $this->assertSame(SlowTracker::MIN_SAMPLES, Thresholds::SLOW_TRACKER_MIN_SAMPLES);
+
+        $p50 = static fn(int $samples): string => self::check(SlowTracker::class, self::data(['processing' => ['samples' => $samples, 'p50' => 1001]]))
+            ->evaluate(new CheckContext(0, self::now()))[0]->state();
+        $this->assertSame(CheckResult::FIRING, $p50(Thresholds::SLOW_TRACKER_MIN_SAMPLES));
+        $this->assertSame(CheckResult::NORMAL, $p50(Thresholds::SLOW_TRACKER_MIN_SAMPLES - 1), 'the endpoint median of 35 ms');
+        $limit = self::check(SlowTracker::class, self::data(['processing' => ['samples' => Thresholds::SLOW_TRACKER_MIN_SAMPLES, 'p50' => 1000]]));
+        $this->assertSame(CheckResult::NORMAL, $limit->evaluate(new CheckContext(0, self::now()))[0]->state(), 'exactly the limit is not above it');
     }
 
     public function test_hint_textAndMerge(): void

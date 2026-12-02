@@ -15,6 +15,7 @@
   pixel on phones) the bars lie together in one layer, which has the opacity once; in cells of their
   own, neighbours that share a pixel added up to stripes (L7). Its tooltip opens under the axis, so
   it never covers the strips it is compared with (B1, uptime.less).
+  The page's one time axis is this row's, with time marks between its ends (5.7.0, P2).
 -->
 <template>
   <HourStrip
@@ -29,6 +30,8 @@
     :timezone="timezone"
     :now="now"
     :end="timeline.end || ''"
+    :narrow="narrow"
+    marks
   >
     <template #above>
       <div class="fwum-bars__above">
@@ -112,6 +115,8 @@ export default defineComponent({
     language: { type: String, default: '' },
     timezone: { type: String, default: '' },
     now: { type: Number, default: 0 },
+    /** a narrow page: every second label of the time axis */
+    narrow: { type: Boolean, default: false },
   },
   computed: {
     /** the strip's cells without its colours */

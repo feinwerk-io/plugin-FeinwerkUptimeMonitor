@@ -55,7 +55,7 @@
       <p>{{ translate('FeinwerkUptimeMonitor_UiLoadFailed') }}</p>
       <button
         type="button"
-        class="btn-flat"
+        class="btn btn-outline"
         @click="load"
       >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
     </div>
@@ -77,7 +77,7 @@
           <button
             v-if="isPage && config.isAdmin"
             type="button"
-            class="btn-flat fwum-icon-button"
+            class="btn btn-outline fwum-icon-button"
             @click="panelOpen = true"
           ><span
             class="icon-edit"
@@ -211,6 +211,11 @@
               :class="figure.measured !== null && !measuredVisible(figure.measured)
                 ? 'fwum-sr' : 'fwum-figures__sub'"
             >{{ figure.sub }}</dd>
+            <!-- 5.7.0, P4: why the tracker figure has the warning colour -->
+            <dd
+              v-if="figure.note"
+              class="fwum-figures__sub"
+            >{{ figure.note }}</dd>
             <!-- the small widgets: a low line; on the page the row under the strips shows it -->
             <dd
               v-if="figure.key === 'tracker' && !isPage && sparkValues.length > 1"
@@ -369,6 +374,7 @@
               :language="config.language"
               :timezone="config.timezone || ''"
               :now="tick"
+              :narrow="narrow"
             />
             <div class="fwum-strips__uptime fwum-strips__uptime--muted">
               <span class="fwum-sr">{{ trackerLabel }}:</span>
@@ -432,7 +438,7 @@
                 <button
                   v-if="group.key === 'site' && config.isAdmin"
                   type="button"
-                  class="btn-flat fwum-icon-button"
+                  class="btn btn-outline fwum-icon-button"
                   @click="panelOpen = true"
                 ><span
                   class="icon-edit"
@@ -511,7 +517,7 @@
                   <button
                     v-if="group.key === 'site' && config.isAdmin"
                     type="button"
-                    class="btn-flat fwum-icon-button"
+                    class="btn btn-outline fwum-icon-button"
                     @click="panelOpen = true"
                   ><span
                     class="icon-edit"
@@ -891,6 +897,8 @@ interface Figure {
   measured: number | null;
   /** 5.2.0 review B4: "from outside" when the uptime is that side's (the lower one) */
   side: string;
+  /** 5.7.0, P4: one more line under it ("above your limit of 1,000 ms") */
+  note?: string;
 }
 
 /** an uptime figure: its text and the number behind it */
@@ -1677,9 +1685,11 @@ export default defineComponent({
           label: translate('FeinwerkUptimeMonitor_UiTrackerProcessing'),
           value: this.trackerTime,
           sub: translate('FeinwerkUptimeMonitor_UiMedianLastHour'),
-          level: '',
+          level: this.trackerSlow ? 'warning' : '',
           measured: null,
           side: '',
+          note: this.trackerSlow ? translate('FeinwerkUptimeMonitor_UiAboveLimit',
+            milliseconds(this.config.slowTracker?.ms ?? null, this.config.language)) : '',
         });
       } else if (this.isPage) {
         // no tracking in the last hour: the median of the period shown, named as such
@@ -1722,6 +1732,18 @@ export default defineComponent({
         return milliseconds(processing.p50Ms, this.config.language);
       }
       return '';
+    },
+    /**
+     * 5.7.0, P4 (Peter, 2026-12-02, "go"): the last hour's median is above the super users' limit,
+     * by the rule of Sentinel's check U04: that limit itself is not above it, and fewer measured
+     * requests than the check takes say nothing. The period's median and the checks' response
+     * times are never measured by it.
+     */
+    trackerSlow(): boolean {
+      const { slowTracker } = this.config;
+      const processing = this.matomo?.processing;
+      return !!slowTracker && !!processing && processing.p50Ms !== null
+        && processing.samples >= slowTracker.samples && processing.p50Ms > slowTracker.ms;
     },
     sparkValues(): (number | null)[] {
       return this.series.map((p) => p.p50Ms);

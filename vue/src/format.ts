@@ -185,6 +185,11 @@ export function hourOf(iso: string, language: string, timezone = ''): string {
   return formatIn(iso, language, timezone, { timeStyle: 'short' });
 }
 
+/** the hour of day (0 to 23) of a time in a timezone */
+export function hourNumberOf(iso: string, timezone = ''): number {
+  return parseInt(formatIn(iso, 'en-GB', timezone, { hour: '2-digit', minute: '2-digit' }), 10);
+}
+
 /**
  * The zone's short name at a time ("GMT+2", "EDT", "MESZ" in the page language): tells the hour
  * that repeats on a fall-back day apart (review of the 5.4.0 fixes, NIT 3). A fixed offset, which
@@ -221,6 +226,17 @@ export function hourSpan(start: number, language: string, timezone = ''): string
 /** The day of a time ("Mar 14") in the website's timezone, for the strip of longer periods. */
 export function dayOf(iso: string, language: string, timezone = ''): string {
   return formatIn(iso, language, timezone, { month: 'short', day: 'numeric' });
+}
+
+/** The month of a time ("Mar", "Jan 2026") in a timezone, for the axis of a year. */
+export function monthOf(
+  iso: string,
+  language: string,
+  timezone: string,
+  withYear: boolean,
+): string {
+  const year: Intl.DateTimeFormatOptions = withYear ? { year: 'numeric' } : {};
+  return formatIn(iso, language, timezone, { month: 'short', ...year });
 }
 
 /** the day of a moment in a timezone as YYYY-MM-DD */

@@ -114,6 +114,7 @@
         "SettingTrackerBaseHelp": "Uniquement si le suivi passe par une autre adresse que ce Matomo, par exemple un hôte de suivi séparé ou un CDN : l'adresse sous laquelle matomo.php et matomo.js sont accessibles. Vide : l'adresse de Matomo.",
         "Support": "Support",
         "SupportTitle": "Ouvre le formulaire de contact de Feinwerk dans un nouvel onglet",
+        "UiAboveLimit": "au-dessus de votre seuil de %s",
         "UiAdd": "Ajouter",
         "UiAddKind": "Type d'adresse",
         "UiAddWeb": "Autre adresse du site web",

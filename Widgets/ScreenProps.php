@@ -14,9 +14,11 @@ use Piwik\Container\StaticContainer;
 use Piwik\Piwik;
 use Piwik\Plugin\Manager;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoLine;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\Freshness;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
@@ -68,6 +70,8 @@ final class ScreenProps
             // anonymous visitors of a public dashboard see the website only, not Matomo's own health
             'isAnonymous' => Piwik::isUserIsAnonymous(),
             'language' => self::language(),
+            // the tracker figure's warning colour (5.7.0, P4): the limit of the super users and the least measured requests
+            'slowTracker' => self::slowTracker($variant),
             'queuedTracking' => self::active('QueuedTracking'),
             // private addresses already allowed: no link "Allow private addresses", no sentence about it
             'allowPrivate' => !Piwik::isUserIsAnonymous() && self::allowPrivate(),
@@ -208,6 +212,23 @@ final class ScreenProps
         } catch (\Throwable $e) {
             return [];
         }
+    }
+
+    /**
+     * The setting "Slow tracker from (ms)" and from how many measured requests of the last hour on their median counts,
+     * the two rules of Sentinel's check U04 (its class needs Sentinel, so the number comes from Thresholds). For everyone
+     * who reads the key figure "Tracker processing time": null on the screens without it and for anonymous visitors.
+     *
+     * @param string $variant page|matomo|site|admin
+     * @return array{ms: int, samples: int}|null
+     */
+    private static function slowTracker(string $variant): ?array
+    {
+        if (!in_array($variant, ['page', 'matomo'], true) || Piwik::isUserIsAnonymous()) {
+            return null;
+        }
+
+        return ['ms' => UptimeReport::settings()['slowTrackerMs'], 'samples' => Thresholds::SLOW_TRACKER_MIN_SAMPLES];
     }
 
     private static function timezone(int $idSite): string

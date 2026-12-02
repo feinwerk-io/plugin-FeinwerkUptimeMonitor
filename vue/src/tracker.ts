@@ -13,6 +13,8 @@ const DAY = 86400000;
 /** a value up to this many times the typical one (at least of TYPICAL_MIN ms) counts as usual */
 const USUAL_FACTOR = 3;
 const TYPICAL_MIN = 5;
+/** from so many values on the typical one is their upper quartile, below their median */
+const QUARTILE_FROM = 8;
 /** the part of the height up to the highest usual median; the rest is the band above it */
 const USUAL_SHARE = 70;
 
@@ -61,10 +63,14 @@ export function pointStart(start: number, stop: number, grain: string): number |
   return first + length / 2 < stop ? first : null;
 }
 
-/** the median (nearest rank, as the server's UptimeMath::percentile) */
-export function medianOf(values: number[]): number | null {
+/** a percentile (nearest rank, as the server's UptimeMath::percentile) */
+function percentileOf(values: number[], percent: number): number | null {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted.length ? sorted[Math.ceil(sorted.length / 2) - 1] : null;
+  return sorted.length ? sorted[Math.ceil((sorted.length * percent) / 100) - 1] : null;
+}
+
+export function medianOf(values: number[]): number | null {
+  return percentileOf(values, 50);
 }
 
 /**
@@ -80,9 +86,16 @@ export interface Scale {
   share: number;
 }
 
-/** the highest of the values that are at most USUAL_FACTOR times the typical one */
+/**
+ * The highest of the values that are at most USUAL_FACTOR times the typical one. P3 of the UI
+ * review of 5.6.0 (Peter, 2026-12-02, "go"): the typical one is the upper quartile, so a slowdown
+ * of more than a quarter of the hours is usual, its bars show how slow, and only outliers are
+ * broken. Of a few values the upper quartile is the highest one or nearly so, and one slow hour
+ * would flatten the others: there it stays the median.
+ */
 function highestUsual(values: number[]): number {
-  const limit = USUAL_FACTOR * Math.max(medianOf(values) || 0, TYPICAL_MIN);
+  const typical = percentileOf(values, values.length < QUARTILE_FROM ? 50 : 75) || 0;
+  const limit = USUAL_FACTOR * Math.max(typical, TYPICAL_MIN);
   return Math.max(0, ...values.filter((ms) => ms <= limit));
 }
 
