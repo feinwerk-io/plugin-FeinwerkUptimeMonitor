@@ -23,14 +23,15 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\CheckStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Schema;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
+use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * getResponseTimes with a grain (tracker processing time by the hour, design 2026-11-28): the hours or UTC days whose
- * middle lies in the period, one for each cell of the strip, days from the stored day rows and the running day, which
- * has none yet, by the same rule; without a grain (auto) the answer stays as it was.
+ * getResponseTimes with a grain (tracker processing time by the hour): the hours or UTC days whose middle lies in the
+ * period, one for each cell of the strip, days from the stored day rows and the running day, which has none yet, by the
+ * same rule; without a grain (auto) the answer stays as it was.
  *
  * @group FeinwerkUptimeMonitor
  */
@@ -130,7 +131,8 @@ class ResponseTimesGrainTest extends IntegrationTestCase
         $points = $this->series('2026-04-01 00:00:00', 'day', 'week', '2026-03-11');
         $this->assertSame(array_map(static fn(int $d): array => [sprintf('2026-03-%02dT00:00:00Z', $d), 100 + $d, 2 * (100 + $d), 3 * (100 + $d), 240], range(9, 15)),
             array_map(static fn(array $p): array => [$p['time'], $p['p50Ms'], $p['p95Ms'], $p['maxMs'], $p['samples']], $points));
-        $this->assertSame(['time', 'source', 'samples', 'p50Ms', 'p95Ms', 'maxMs', 'uptimePercent', 'upSamples'], array_keys($points[0]), 'the shape of every grain');
+        $this->assertSame(['time', 'source', 'samples', 'p50Ms', 'p95Ms', 'maxMs', 'uptimePercent', 'upSamples', 'slow'], array_keys($points[0]),
+            'the shape of every grain (slow for the processing time)');
     }
 
     /** Before noon UTC too: "the days that lie mostly inside the period up to now" (auto) would leave the running day out. */
@@ -459,6 +461,35 @@ class ResponseTimesGrainTest extends IntegrationTestCase
             self::api(['period' => $period, 'date' => '2099-03-14', 'grain' => $grain]), 'p50Ms');
         $this->assertSame([[40], [50], [40], [50]], [$ask('hour'), $ask('day'), $ask('timeline'), $ask('timeline', 'week')]);
         $this->assertSame([], $ask('auto'), 'without a grain up to now, as before');
+    }
+
+    /**
+     * Each hour or day of the processing time says whether it counts as slow, by the rule of the last hour's key figure
+     * (Thresholds::processingSlow()): above the setting "Slow tracker from (ms)" and from 20 measured requests on. The
+     * page counts these cells ("3 hours above 1,000 ms"); without a grain the answer stays as it was.
+     */
+    public function test_slow_eachPointOfTheProcessingTime_byTheRuleOfTheKeyFigure(): void
+    {
+        $this->hour('2026-03-14 08:00:00', 1240, null, null, 20);
+        $this->hour('2026-03-14 09:00:00', 1240, null, null, 19);
+        $this->hour('2026-03-14 10:00:00', 1000, null, null, 40);
+        $this->hour('2026-03-14 11:00:00', 1001, null, null, 40);
+        $this->hour('2026-03-14 12:00:00', 40, null, null, 40);
+        $this->hour('2026-03-14 13:00:00', null);
+        $slow = static fn(array $points): array => array_map(static fn(array $p): array => [substr($p['time'], 11, 2), $p['slow'] ?? null], $points);
+        $expected = [['08', true], ['09', false], ['10', false], ['11', true], ['12', false], ['13', false]];
+        $this->assertSame($expected, $slow(self::api(['period' => 'day', 'date' => '2026-03-14', 'grain' => 'timeline'])),
+            'from 20 requests on, above the limit; 19 requests or the limit itself are not slow; no value is not slow');
+        $this->assertSame($expected, $slow(self::api(['period' => 'day', 'date' => '2026-03-14', 'grain' => 'hour'])));
+        $this->assertArrayNotHasKey('slow', self::api(['period' => 'day', 'date' => '2026-03-14'])[0], 'without a grain as before');
+
+        $this->day('2026-03-14', 1500);
+        $this->assertSame([['00', true]], $slow(self::api(['period' => 'week', 'date' => '2026-03-14', 'grain' => 'day'])), 'a day by the same rule');
+
+        $settings = new SystemSettings();
+        $settings->slowTrackerMs->setValue(1500);
+        $settings->save();
+        $this->assertSame([['00', false]], $slow(self::api(['period' => 'week', 'date' => '2026-03-14', 'grain' => 'day'])), 'the limit of the setting');
     }
 
     public function test_api_auto_isTheDefault_andAnswersAsBefore(): void

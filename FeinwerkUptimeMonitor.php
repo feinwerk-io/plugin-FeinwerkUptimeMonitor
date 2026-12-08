@@ -106,7 +106,7 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     }
 
     /**
-     * Alerts through Feinwerk Sentinel when it is installed (Peter, 2026-11-24, "B"): U01 to U04.
+     * Alerts through Feinwerk Sentinel when it is installed: U01 to U04.
      */
     public function registerSentinelChecks(&$checks): void
     {

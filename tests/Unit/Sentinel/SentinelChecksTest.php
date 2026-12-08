@@ -151,8 +151,8 @@ class SentinelChecksTest extends TestCase
     }
 
     /**
-     * Matomo's internet features are off (Peter's 2a): no check went out, so U01 and U02 answer unknown, never down,
-     * and U03 does not judge a certificate date that no check confirmed since (the stored date stays in the state).
+     * Matomo's internet features are off: no check went out, so U01 and U02 answer unknown, never down, and U03 does
+     * not judge a certificate date that no check confirmed since (the stored date stays in the state).
      */
     public function test_internetOff_isUnknown_forU01U02U03(): void
     {

@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel;
 use Piwik\Plugins\FeinwerkSentinel\Check\CheckContext;
 use Piwik\Plugins\FeinwerkSentinel\Check\CheckResult;
 use Piwik\Plugins\FeinwerkSentinel\Check\Severity;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
 
 /**
  * U04: the tracker is slow. The median processing time of real tracking requests in the last hour (at least 20
@@ -20,7 +21,7 @@ use Piwik\Plugins\FeinwerkSentinel\Check\Severity;
  */
 final class SlowTracker extends UptimeCheck
 {
-    public const MIN_SAMPLES = 20;
+    public const MIN_SAMPLES = Thresholds::SLOW_TRACKER_MIN_SAMPLES;
 
     public function getId(): string
     {
@@ -41,12 +42,13 @@ final class SlowTracker extends UptimeCheck
     {
         $cache = $this->cache($context);
         $processing = $cache->processing();
-        $value = $processing['samples'] >= self::MIN_SAMPLES ? $processing['p50'] : $cache->endpointMedian();
+        $fromProcessing = Thresholds::enoughSamples($processing['samples']);
+        $value = $fromProcessing ? $processing['p50'] : $cache->endpointMedian();
         if ($value === null) {
             return [CheckResult::unknown('', 'no response times in the last hour')];
         }
         $threshold = $cache->slowTrackerMs();
-        if ($value <= $threshold) {
+        if (!Thresholds::aboveLimit($value, $threshold)) {
             return [CheckResult::normal('', (float) $value, (float) $threshold)];
         }
 
@@ -58,7 +60,7 @@ final class SlowTracker extends UptimeCheck
             [$value, $threshold],
             $context->now()->modify('-1 hour'),
             $context->now(),
-            ['medianMs' => $value, 'thresholdMs' => $threshold, 'measure' => $processing['samples'] >= self::MIN_SAMPLES ? 'processing' : 'endpoint']
+            ['medianMs' => $value, 'thresholdMs' => $threshold, 'measure' => $fromProcessing ? 'processing' : 'endpoint']
         )];
     }
 }

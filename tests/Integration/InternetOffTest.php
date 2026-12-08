@@ -33,8 +33,8 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Peter, 2026-11-26, "2a": Matomo's [General] enable_internet_features = 0 is honoured. No check goes out, the results
- * are not checkable with the note internet_off, the screens and getStatus say why, and
+ * Matomo's [General] enable_internet_features = 0 is honoured. No check goes out, the results are not checkable with
+ * the note internet_off, the screens and getStatus say why, and
  * [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 lets the checks run anyway.
  *
  * @group FeinwerkUptimeMonitor
@@ -246,9 +246,9 @@ class InternetOffTest extends IntegrationTestCase
     }
 
     /**
-     * Q1 (quick UI review before 5.4.0, decided under Peter's standing order): a run that sends nothing never moves an
-     * outage's end. The outage ends at its last check that found the address down, not at the minute of the run that
-     * sent nothing; getIncidents says so in `end`.
+     * Q1 (quick UI review before 5.4.0): a run that sends nothing never moves an outage's end. The outage ends at its
+     * last check that found the address down, not at the minute of the run that sent nothing; getIncidents says so in
+     * `end`.
      */
     public function test_anOpenOutage_endsAtItsLastFailingCheck_notAtTheRunThatSentNothing(): void
     {

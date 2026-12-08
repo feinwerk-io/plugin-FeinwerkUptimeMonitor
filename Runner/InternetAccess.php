@@ -13,10 +13,10 @@ use Piwik\Config;
 use Piwik\SettingsPiwik;
 
 /**
- * Whether the checks may send requests (Peter, 2026-11-26, "2a"): Matomo's [General] enable_internet_features is
- * honoured. While it is 0, no check goes out (no DNS lookup, no HTTP request, no TLS handshake), each result is not
- * checkable with the note internet_off, and the screens name the setting. A server administrator who wants the checks
- * anyway sets [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 in config/config.ini.php (config file only).
+ * Whether the checks may send requests: Matomo's [General] enable_internet_features is honoured. While it is 0, no
+ * check goes out (no DNS lookup, no HTTP request, no TLS handshake), each result is not checkable with the note
+ * internet_off, and the screens name the setting. A server administrator who wants the checks anyway sets
+ * [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 in config/config.ini.php (config file only).
  *
  * Read from Matomo's config at use time: web requests, the hourly task and the console command read the same file.
  */

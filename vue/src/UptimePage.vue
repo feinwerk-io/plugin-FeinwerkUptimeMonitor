@@ -4,33 +4,31 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Visitors > Uptime (variant "page") and the dashboard widgets "Uptime: Matomo" (variant
-  "matomo") and "Uptime: Website" (variant "site"). The page (Peter's 1a, 2a: P1 and D2): one
-  answer line for Matomo and the website with its freshness, a row of key figures, the hour
-  strips, one table with the groups Matomo and This website, the outages. The widgets (5a, P4):
-  no inner title, the state first, compact figures, a small strip, and when something is down
-  only the failing rows with a link to the page. All data through the plugin's API. While another
-  plugin adds results checked from outside (config.external active), a group with any such result
-  shows them with the server's (5.2.0 review B1: a group without any says so once, a screen without
-  any is as without that plugin). Peter, 2026-11-26, "1a, 2a, 3a": the page has a thin lane from
-  outside under the strip of each group the outside measured and one time axis (P1); the table
-  answers once and names the side only where the sides disagree, the narrow list and the widgets
-  too (P2, sides.ts); an address down only from the Matomo server while the outside reaches it is
-  amber, "not reachable from the Matomo server" (3a; it still counts as down). The widgets have one
-  strip and the lower uptime of both sides (B4); a dot and the answer combine both. A registered
-  source that is not active gives admins one muted line with the link to its settings. Follow-ups
-  (Peter, 2026-11-26, "alle wie empfohlen"): the outage list answers once (D1, outages.ts); on
-  phones both names and uptimes above a strip and its lane (D2); in the widgets a side that cannot
-  check an address adds no line (D3); "the Matomo server" in the answer, the note and the cells
-  while results from outside show (W2). UI review of 5.4.0 (Peter, "go" to P1 to P4): an answer
-  line of a group nothing can be checked in names the short reason in its detail (P1), each address
-  its own in its Response cell (P3); a past day keeps the current state in its muted Now line, and
-  the line of what cannot be checked and the internet and PHP lines show today only (P4). Polish
-  before 5.4.0: where the answer line names that reason for the whole group, its cells say only
-  "Not checkable" and keep the reason in their tooltip. The tracker's processing time (Peter,
-  2026-11-28, "a"): a row of bars under the strips, in their cells, with the one time axis; the
-  page's key figure has no sparkline (the row shows it) and, without tracking in the last hour,
-  the median of the period shown.
+  Visitors > Uptime (variant "page") and the dashboard widgets "Uptime: Matomo" (variant "matomo")
+  and "Uptime: Website" (variant "site"). The page (P1 and D2): one answer line for Matomo and the
+  website with its freshness, a row of key figures, the hour strips, one table with the groups
+  Matomo and This website, the outages. The widgets (5a, P4): no inner title, the state first,
+  compact figures, a small strip, and when something is down only the failing rows with a link to
+  the page. All data through the plugin's API. While another plugin adds results checked from
+  outside (config.external active), a group with any such result shows them with the server's (5.2.0
+  review B1: a group without any says so once, a screen without any is as without that plugin). The
+  page has a thin lane from outside under the strip of each group the outside measured and one time
+  axis (P1); the table answers once and names the side only where the sides disagree, the narrow
+  list and the widgets too (P2, sides.ts); an address down only from the Matomo server while the
+  outside reaches it is amber, "not reachable from the Matomo server" (3a; it still counts as down).
+  The widgets have one strip and the lower uptime of both sides (B4); a dot and the answer combine
+  both. A registered source that is not active gives admins one muted line with the link to its
+  settings. Follow-ups: the outage list answers once (D1, outages.ts); on phones both names and
+  uptimes above a strip and its lane (D2); in the widgets a side that cannot check an address adds
+  no line (D3); "the Matomo server" in the answer, the note and the cells while results from outside
+  show (W2). UI review of 5.4.0 (P1 to P4): an answer line of a group nothing can be checked in
+  names the short reason in its detail (P1), each address its own in its Response cell (P3); a past
+  day keeps the current state in its muted Now line, and the line of what cannot be checked and the
+  internet and PHP lines show today only (P4). Polish before 5.4.0: where the answer line names that
+  reason for the whole group, its cells say only "Not checkable" and keep the reason in their
+  tooltip. The tracker's processing time: a row of bars under the strips, in their cells, with the
+  one time axis; the page's key figure has no sparkline (the row shows it) and, without tracking in
+  the last hour, the median of the period shown.
 -->
 <template>
   <div
@@ -122,7 +120,7 @@
                 v-if="line.detail"
                 class="fwum-answer__detail"
               >{{ line.detail }}</span>
-              <!-- freshness and quiet icons (Peter, 2026-11-25: no labels) wrap as one unit -->
+              <!-- freshness and quiet icons (no labels) wrap as one unit -->
               <span
                 v-if="i === freshnessLine && (freshness || showTools)"
                 class="fwum-fresh"
@@ -177,8 +175,8 @@
           class="fwum-note"
           role="status"
         >{{ checkNote }}</p>
-        <!-- cron hints (Peter, "machen laut empfehlung"): super users on the page, today, while no
-             system cron runs the checks; the admin page has the cron line to copy -->
+        <!-- cron hints: super users on the page, today, while no system cron runs the checks;
+             the admin page has the cron line to copy -->
         <p
           v-if="cronHint"
           class="fwum-note fwum-cron-note"
@@ -186,8 +184,60 @@
           :href="cronUrl"
         >{{ cronHint.link }}</a>{{ cronHint.after }}</p>
 
+        <!-- D2: the "Uptime: Matomo" widget in a narrow column: one row per figure, like
+             Matomo's sparkline rows (the tracker first, its sparkline in front, then the value,
+             the label and the rest as one muted clause); about half the height, so the strip and
+             the addresses show -->
         <dl
-          v-if="figures.length"
+          v-if="figures.length && figureRows"
+          class="fwum-figrows"
+          :class="{ 'has-spark': rowSpark }"
+        >
+          <div
+            v-for="(figure, n) in rowFigures"
+            :key="figure.key"
+          >
+            <dt :style="{ gridRow: `${n + 1}` }">{{ rowLabel(figure) }}<span
+              v-if="figure.side"
+              class="fwum-muted"
+            >, {{ figure.side }}</span><span
+              v-if="figure.sub"
+              :class="figure.measured !== null && !measuredVisible(figure.measured)
+                ? 'fwum-sr' : 'fwum-muted'"
+            >, {{ figure.sub }}</span><span
+              v-if="figure.note"
+              class="fwum-muted"
+            >, {{ figure.note.before }}<a
+              v-if="serverConfigShown"
+              class="fwum-limit-link"
+              :href="settingsUrl"
+              :title="translate('FeinwerkUptimeMonitor_UiSettings')"
+            >{{ figure.note.limit }}</a><template
+              v-else
+            >{{ figure.note.limit }}</template>{{ figure.note.after }}</span></dt>
+            <dd
+              v-if="figure.value"
+              class="fwum-figrows__value"
+              :class="figure.level ? `is-${figure.level}` : undefined"
+              :title="figure.measured !== null ? figure.sub : undefined"
+              :style="{ gridRow: `${n + 1}` }"
+            >{{ figure.value }}</dd>
+            <dd
+              v-if="rowSpark && figure.key === 'tracker'"
+              class="fwum-figrows__spark"
+              :style="{ gridRow: `${n + 1}` }"
+            >
+              <Sparkline
+                :values="sparkValues"
+                :label="sparkLabel"
+                :width="60"
+                :height="16"
+              />
+            </dd>
+          </div>
+        </dl>
+        <dl
+          v-else-if="figures.length"
           class="fwum-figures"
         >
           <div
@@ -211,11 +261,19 @@
               :class="figure.measured !== null && !measuredVisible(figure.measured)
                 ? 'fwum-sr' : 'fwum-figures__sub'"
             >{{ figure.sub }}</dd>
-            <!-- 5.7.0, P4: why the tracker figure has the warning colour -->
+            <!-- P4: why the tracker figure has the warning colour; D3: for super users the limit
+                 is a link to its setting (never in an embed), everyone else reads it as text -->
             <dd
               v-if="figure.note"
               class="fwum-figures__sub"
-            >{{ figure.note }}</dd>
+            >{{ figure.note.before }}<a
+              v-if="serverConfigShown"
+              class="fwum-limit-link"
+              :href="settingsUrl"
+              :title="translate('FeinwerkUptimeMonitor_UiSettings')"
+            >{{ figure.note.limit }}</a><template
+              v-else
+            >{{ figure.note.limit }}</template>{{ figure.note.after }}</dd>
             <!-- the small widgets: a low line; on the page the row under the strips shows it -->
             <dd
               v-if="figure.key === 'tracker' && !isPage && sparkValues.length > 1"
@@ -245,9 +303,9 @@
             v-for="block in stripBlocks"
             :key="block.key"
           >
-            <!-- D2 (Peter, 2026-11-26, "alle wie empfohlen"): on a narrow page a group's strip
-                 and its lane from outside as a pair: both names and uptimes first, then the
-                 strip with the lane right under it; the last lane carries the time axis -->
+            <!-- D2: on a narrow page a group's strip and its lane from outside as a pair: both
+                 names and uptimes first, then the strip with the lane right under it; the last
+                 lane carries the time axis -->
             <div
               v-if="narrow && block.strips.length > 1"
               class="fwum-strips__pair"
@@ -325,7 +383,7 @@
                   >{{ strip.vantage }}</span>
                 </div>
                 <HourStrip v-bind="stripProps(strip)" />
-                <!-- D3 (Peter, 2026-11-25, "alles in 5.1.3 umsetzen"): uptime ends the strip -->
+                <!-- D3: uptime ends the strip -->
                 <div
                   v-if="strip.uptime"
                   class="fwum-strips__uptime"
@@ -354,8 +412,8 @@
               </div>
             </template>
           </template>
-          <!-- the tracker's processing time (Peter, 2026-11-28, "a"), in the cells of the strip
-               above; its time axis is the page's -->
+          <!-- the tracker's processing time, in the cells of the strip above; its time axis is
+               the page's -->
           <div
             v-if="trackerRow"
             class="fwum-strips__row fwum-strips__row--page fwum-strips__row--tracker"
@@ -380,6 +438,12 @@
               <span class="fwum-sr">{{ trackerLabel }}:</span>
               <span class="fwum-strips__figure">{{ trackerMedian }}</span>
               <span class="fwum-strips__measured">{{ trackerMedianLabel }}</span>
+              <!-- D1: how long the tracker was above the limit, in the warning colour; the bars
+                   stay neutral -->
+              <span
+                v-if="trackerSlowCells"
+                class="fwum-strips__slow"
+              >{{ trackerSlowCells }}</span>
             </div>
           </div>
           <ul
@@ -402,7 +466,7 @@
           v-if="isPage && !unmeasured"
           class="fwum-table-wrap"
         >
-          <!-- P1 (Peter, 2026-11-25): narrow, the addresses as the widgets' list -->
+          <!-- P1: narrow, the addresses as the widgets' list -->
           <div
             v-if="narrow"
             class="fwum-narrow-list"
@@ -465,7 +529,7 @@
             class="dataTable fwum-table"
             :class="{ 'fwum-table--outside': showOutside }"
           >
-            <!-- P2 (Peter's 2a): the same columns with results from outside; a cell names the side
+            <!-- P2: the same columns with results from outside; a cell names the side
                  only where the sides disagree -->
             <thead>
               <tr>
@@ -566,8 +630,7 @@
                       class="column"
                     >{{ uptimeOrNone(row.uptime) }}</td>
                   </template>
-                  <!-- D2 (Peter, 2026-11-26, "Ansonsten alle wie empfohlen umsetzen"): a row the
-                       sides disagree on keeps its values for its sub-rows below -->
+                  <!-- D2: a row the sides disagree on keeps its values for its sub-rows below -->
                   <template v-else-if="splitOf(row)">
                     <td
                       v-if="!past"
@@ -709,7 +772,7 @@
           >{{ whyText }}</p>
         </div>
 
-        <!-- Peter's 2a: Matomo's internet features are off, so no check is sent (after the
+        <!-- Matomo's internet features are off, so no check is sent (after the
              line of what cannot be checked: its reason); super users get the opt-in (config
              file only) on the page, not in the widgets -->
         <div
@@ -748,7 +811,7 @@
         </div>
 
         <!-- the website widget: its container counts with Matomo, but the alarm (U02) goes to the
-             website, so its admins see why (Peter, 2026-11-25, "go" to option a) -->
+             website, so its admins see why -->
         <p
           v-if="containerNote"
           class="fwum-note fwum-container-note"
@@ -802,7 +865,7 @@
         @close="onPanelClose"
       />
     </template>
-    <!-- the kit's card on dashboards (Peter's 7b): after the widget's whole content, the outages
+    <!-- the kit's card on dashboards: after the widget's whole content, the outages
          too, also while it loads, after a failed load and before the first check; the server sends
          it for widgets only; the page has the tip line. One place on a dashboard (L5): only the
          widget that cardPlace.ts names, decided again when a widget is minimised or restored -->
@@ -834,7 +897,7 @@ import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
 } from './sides';
-import { observeNarrow } from './narrow';
+import { observeNarrow, ROWS_PX } from './narrow';
 import { ownsDashboardCard, watchDashboardCard } from './cardPlace';
 import { INTERNET_LINE } from './configLines';
 import {
@@ -887,6 +950,13 @@ interface AnswerLine {
   link?: { text: string; href: string; after: string };
 }
 
+/** the note "above the limit of 1,000 ms": the words around the limit, and the limit */
+interface LimitNote {
+  before: string;
+  limit: string;
+  after: string;
+}
+
 interface Figure {
   key: string;
   label: string;
@@ -897,8 +967,8 @@ interface Figure {
   measured: number | null;
   /** 5.2.0 review B4: "from outside" when the uptime is that side's (the lower one) */
   side: string;
-  /** 5.7.0, P4: one more line under it ("above your limit of 1,000 ms") */
-  note?: string;
+  /** P4: one more line under it, "above the limit of 1,000 ms", around the limit (D3 links it) */
+  note?: LimitNote | null;
 }
 
 /** an uptime figure: its text and the number behind it */
@@ -923,12 +993,15 @@ interface Strip {
   targets: number;
   /**
    * the group's uptime at the end of its strip (page only, D3); muted: the higher of a group's two
-   * uptimes (Peter's answer to the UI review of 5.3.0, D1: the lower one is bold)
+   * uptimes (UI review of 5.3.0, D1: the lower one is bold)
    */
   uptime: (Uptime & { muted?: boolean }) | null;
   /** P1: the thin lane from outside under its group's strip */
   lane: boolean;
-  /** P1: it carries the time axis (with results from outside only the last one does) */
+  /**
+   * it carries the time axis: a widget's strip its own; on the page the last strip the page's one
+   * axis with its marks, unless the tracker row under the strips carries it (NIT 4, P1)
+   */
   axis: boolean;
   /** P1: the first strip of a group after the first one (set apart from the lane above) */
   next: boolean;
@@ -998,13 +1071,13 @@ const OUTSIDE_REASONS: Record<string, string> = {
   content: 'UiOutsideReasonTooLarge',
 };
 /**
- * P2 (Peter, 2026-11-25), B4: the measured share shows at the strip end and in the widgets'
- * uptime figure only below this (percent, compared rounded as shown)
+ * P2, B4: the measured share shows at the strip end and in the widgets' uptime figure only below
+ * this (percent, compared rounded as shown)
  */
 const MEASURED_SHOWN = 95;
 /**
- * A Tag Manager container is a file on the Matomo server: listed and counted with Matomo, not
- * with the website (Peter, 2026-11-25, "a)"). Its alarm stays the website's (Sentinel U02).
+ * A Tag Manager container is a file on the Matomo server: listed and counted with Matomo, not with
+ * the website. Its alarm stays the website's (Sentinel U02).
  */
 const CONTAINER = 'container';
 const ORDER = KIND_ORDER;
@@ -1045,6 +1118,8 @@ export default defineComponent({
       failed: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
       narrow: false,
+      /** narrower than ROWS_PX: the Matomo widget's figures as rows (D2) */
+      slim: false,
       /** what screen readers hear about a check: that it runs, then the new freshness */
       announce: '',
       resize: null as ResizeObserver | null,
@@ -1168,12 +1243,11 @@ export default defineComponent({
       return this.serverConfigShown && this.isPage && !this.config.inWidget;
     },
     /**
-     * Cron hints (Peter, "machen laut empfehlung"): one muted line under the answer while no system
-     * cron runs the checks, around its link to the admin page (%1$s ... %2$s). With gaps (an
-     * address of the screen without a recent check from the Matomo server) it names the missing
-     * cron as the likely reason. Super users on the page (the server sends cron there only), today
-     * only as the other current-state notes (P4), never while Matomo's internet features are off
-     * (nothing is sent; that line explains).
+     * Cron hints: one muted line under the answer while no system cron runs the checks, around its
+     * link to the admin page (%1$s ... %2$s). With gaps (an address of the screen without a recent
+     * check from the Matomo server) it names the missing cron as the likely reason. Super users on
+     * the page (the server sends cron there only), today only as the other current-state notes
+     * (P4), never while Matomo's internet features are off (nothing is sent; that line explains).
      */
     cronHint(): { before: string; link: string; after: string } | null {
       const { cron } = this.config;
@@ -1374,9 +1448,9 @@ export default defineComponent({
       return lines.sort((a, b) => SEVERITY.indexOf(a.outcome) - SEVERITY.indexOf(b.outcome));
     },
     /**
-     * B3 (Peter): on a past day or a longer period the answer states that period first, "Nov 24:
-     * no outage" (with the measured share below 95 %) or its outages; the current state follows
-     * in one muted line (lines). Null today and in the widgets (they show the current state).
+     * B3: on a past day or a longer period the answer states that period first, "Nov 24: no outage"
+     * (with the measured share below 95 %) or its outages; the current state follows in one muted
+     * line (lines). Null today and in the widgets (they show the current state).
      */
     past(): AnswerLine | null {
       if (!this.isPage || this.todaySelected) {
@@ -1688,8 +1762,7 @@ export default defineComponent({
           level: this.trackerSlow ? 'warning' : '',
           measured: null,
           side: '',
-          note: this.trackerSlow ? translate('FeinwerkUptimeMonitor_UiAboveLimit',
-            milliseconds(this.config.slowTracker?.ms ?? null, this.config.language)) : '',
+          note: this.trackerSlow ? this.limitNote : null,
         });
       } else if (this.isPage) {
         // no tracking in the last hour: the median of the period shown, named as such
@@ -1734,16 +1807,54 @@ export default defineComponent({
       return '';
     },
     /**
-     * 5.7.0, P4 (Peter, 2026-12-02, "go"): the last hour's median is above the super users' limit,
-     * by the rule of Sentinel's check U04: that limit itself is not above it, and fewer measured
-     * requests than the check takes say nothing. The period's median and the checks' response
-     * times are never measured by it.
+     * The last hour's median is above the super users' limit, as the server judges it (getStatus
+     * processing.slow, the rule of Sentinel's check U04). The period's median and the checks'
+     * response times are never measured by it.
      */
     trackerSlow(): boolean {
-      const { slowTracker } = this.config;
       const processing = this.matomo?.processing;
-      return !!slowTracker && !!processing && processing.p50Ms !== null
-        && processing.samples >= slowTracker.samples && processing.p50Ms > slowTracker.ms;
+      return !!processing && processing.slow === true && typeof processing.limitMs === 'number';
+    },
+    /** the note under a slow tracker figure, split around the limit so it can be a link (D3) */
+    limitNote(): LimitNote {
+      const mark = '\u0001';
+      const [before, after = ''] = translate('FeinwerkUptimeMonitor_UiAboveLimit', mark)
+        .split(mark);
+      const limit = milliseconds(this.matomo?.processing?.limitMs ?? null, this.config.language);
+      return { before, limit, after };
+    },
+    /**
+     * D1: how long the tracker was above the limit in the period shown, "12 hours above 1,000 ms"
+     * (days for longer periods): the row's cells whose hour or day the server judges slow
+     * (getResponseTimes slow, the rule of the key figure applied to each cell). '' when none is,
+     * for the checks' response times (the limit is the processing time's) and without the limit.
+     */
+    trackerSlowCells(): string {
+      const limit = this.matomo?.processing?.limitMs;
+      if (!this.trackerRow || !this.seriesIsProcessing || typeof limit !== 'number') {
+        return '';
+      }
+      const count = this.trackerRow.points.filter((point) => !!point && point.slow === true).length;
+      if (!count) {
+        return '';
+      }
+      const unit = this.trackerRow.timeline.grain === 'hour' ? 'Hours' : 'Days';
+      const ms = milliseconds(limit, this.config.language);
+      return keepUnits(count === 1 ? translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}One`, ms)
+        : translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}Many`, String(count), ms));
+    },
+    /** D2: the Matomo widget in a column narrower than ROWS_PX shows its figures as rows */
+    figureRows(): boolean {
+      return this.config.variant === 'matomo' && this.slim;
+    },
+    /** D2: the rows' order: the tracker first, then the uptime and the certificate */
+    rowFigures(): Figure[] {
+      return [...this.figures.filter((f) => f.key === 'tracker'),
+        ...this.figures.filter((f) => f.key !== 'tracker')];
+    },
+    /** D2: the tracker row has its sparkline in front (the rows then keep a column for it) */
+    rowSpark(): boolean {
+      return this.figures.some((f) => f.key === 'tracker') && this.sparkValues.length > 1;
     },
     sparkValues(): (number | null)[] {
       return this.series.map((p) => p.p50Ms);
@@ -1872,9 +1983,8 @@ export default defineComponent({
             first = false;
           }
         });
-        // D1 (Peter, 2026-11-26, "Ansonsten alle wie empfohlen umsetzen"): of a group's two
-        // uptimes the lower one is bold, whichever row it is on, as in the widgets and the table;
-        // the other muted; the server's bold on a tie
+        // D1: of a group's two uptimes the lower one is bold, whichever row it is on, as in the
+        // widgets and the table; the other muted; the server's bold on a tie
         const [server, lane] = out.slice(start).map((strip) => strip.uptime);
         if (server && lane) {
           const laneLower = lane.value !== server.value && lane.uptime < server.uptime;
@@ -1892,15 +2002,16 @@ export default defineComponent({
           [this.siteTimeline, this.siteOutsideTimeline], this.siteRows, this.siteUptimeRows,
           this.siteOutside);
       }
-      if (this.isPage && this.showOutside) {
-        // P1: one time axis under the last strip; each group after the first set apart
+      if (this.isPage) {
+        // the page's one time axis with its marks: under the tracker row when there is one, else
+        // under the last strip (NIT 4; P1: the last lane); with results from outside each group
+        // after the first set apart (P1)
         out.forEach((strip, i) => {
-          Object.assign(strip, { axis: i === out.length - 1, next: i > 0 && strip.first });
+          Object.assign(strip, {
+            axis: !this.trackerRow && i === out.length - 1,
+            next: this.showOutside && i > 0 && strip.first,
+          });
         });
-      }
-      if (this.trackerRow) {
-        // one time axis, under the last row
-        out.forEach((strip) => Object.assign(strip, { axis: false }));
       }
       return out;
     },
@@ -2100,10 +2211,11 @@ export default defineComponent({
   mounted() {
     this.load();
     // the page and the widgets follow their own width, not the screen's: Matomo's default dashboard
-    // has three columns, about 370 px each (Peter, 2026-11-25: the big widget looked broken there)
+    // has three columns, about 370 px each (the big widget looked broken there)
     if (this.$el instanceof HTMLElement) {
-      this.resize = observeNarrow(this.$el, (narrow) => {
+      this.resize = observeNarrow(this.$el, (narrow, width) => {
         this.narrow = narrow;
+        this.slim = width < ROWS_PX;
       });
       this.cardHere = ownsDashboardCard(this.$el);
       // a widget minimised or restored, added or removed: every widget decides again, so the
@@ -2652,9 +2764,8 @@ export default defineComponent({
         ? `${outside.text}, ${translate('FeinwerkUptimeMonitor_UiFromOutside')}` : outside.text;
     },
     /**
-     * D2 (Peter, 2026-11-26, "Ansonsten alle wie empfohlen umsetzen"): the sides of a table row
-     * they disagree on, in order, for its sub-rows (sides.ts split, the narrow list's rule); null
-     * where one line says it all
+     * D2: the sides of a table row they disagree on, in order, for its sub-rows (sides.ts split,
+     * the narrow list's rule); null where one line says it all
      */
     splitOf(row: Row): Side[] | null {
       return this.showOutside && row.outside ? split(row.server, row.outside, !!this.past) : null;
@@ -2696,6 +2807,11 @@ export default defineComponent({
     asideOf(row: Row): string {
       return aside(row.server, row.outside);
     },
+    /** D2: a figure's label in its row: the tracker's short name before its clause */
+    rowLabel(figure: Figure): string {
+      return figure.key === 'tracker' && figure.value
+        ? translate('FeinwerkUptimeMonitor_UiTrackerRow') : figure.label;
+    },
     /** one strip's HourStrip (a row, or a pair's strip on a narrow page: D2) */
     stripProps(strip: Strip): Record<string, unknown> {
       return {
@@ -2709,6 +2825,9 @@ export default defineComponent({
         small: !this.isPage,
         lane: strip.lane,
         axis: strip.axis,
+        // the page's axis has the tracker row's marks, every second one on a narrow page (NIT 4)
+        marks: this.isPage,
+        narrow: this.narrow,
         now: this.tick,
         end: strip.timeline.end || '',
       };

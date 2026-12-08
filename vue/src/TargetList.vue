@@ -4,27 +4,26 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The compact address list of the dashboard widgets and of the uptime page when it is narrow
-  (P1): the address first; response, uptime and certificate follow as one unit that moves to
-  the next line as a whole (B2), each value with its name for screen readers and the
-  certificate with its name ("Certificate 41 days"). Without the certificate when the group
-  names it once. A past day (D1): the dot follows that day's uptime, no response time. While
-  results checked from outside come in (outside), the rules of the page's table (P2, sides.ts): one
-  line of values when both sides say the same; where they disagree, one line per side, the side
-  that sets the dot first, each named, and the certificate on a line of its own. An address down
-  only from the Matomo server while the outside reaches it is amber (3a). Follow-ups (Peter,
-  2026-11-26, "alle wie empfohlen"): in the widgets a side that cannot check the address adds no
-  line (D3: the other side's values, the outside's named); screen readers hear the outside's value
-  of an agreeing line (W5). Review fixes before 5.3.0: a side line holds its values as one unit
-  that moves under the side's name as a whole (UI review B1); an outside without a current result
-  adds no words, in the widgets no line (L8 NIT 3); a container too large to read names no side
-  (L2); the widgets on a past day list the lower uptime first (L4, byUptime). UI review of 5.4.0,
-  P3 (Peter, "go"): an address the server cannot check names its own short reason ("Not
-  checkable: needs PHP intl"), also on a side line; where the group's answer line names it for all
-  of the group, "Not checkable" with the reason in the tooltip (polish before 5.4.0); with results
-  from outside where the count line names it, "Not checkable from the Matomo server" in one line
-  and "Not checkable" on a side line (quick UI review before 5.4.0, L1). A past day's address
-  without measurements says "Not measured" (R1).
+  The compact address list of the dashboard widgets and of the uptime page when it is narrow (P1):
+  the address first; response, uptime and certificate follow as one unit that moves to the next line
+  as a whole (B2), each value with its name for screen readers and the certificate with its name
+  ("Certificate 41 days"). Without the certificate when the group names it once. A past day (D1):
+  the dot follows that day's uptime, no response time. While results checked from outside come in
+  (outside), the rules of the page's table (P2, sides.ts): one line of values when both sides say
+  the same; where they disagree, one line per side, the side that sets the dot first, each named,
+  and the certificate on a line of its own. An address down only from the Matomo server while the
+  outside reaches it is amber (3a). Follow-ups: in the widgets a side that cannot check the address
+  adds no line (D3: the other side's values, the outside's named); screen readers hear the outside's
+  value of an agreeing line (W5). Review fixes before 5.3.0: a side line holds its values as one
+  unit that moves under the side's name as a whole (UI review B1); an outside without a current
+  result adds no words, in the widgets no line (L8 NIT 3); a container too large to read names no
+  side (L2); the widgets on a past day list the lower uptime first (L4, byUptime). UI review of
+  5.4.0, P3: an address the server cannot check names its own short reason ("Not checkable: needs
+  PHP intl"), also on a side line; where the group's answer line names it for all of the group, "Not
+  checkable" with the reason in the tooltip (polish before 5.4.0); with results from outside where
+  the count line names it, "Not checkable from the Matomo server" in one line and "Not checkable" on
+  a side line (quick UI review before 5.4.0, L1). A past day's address without measurements says
+  "Not measured" (R1).
 -->
 <template>
   <ul
@@ -50,6 +49,7 @@
       <span
         v-if="!sidesOf(row)"
         class="fwum-targets__values"
+        :class="{ 'fwum-targets__values--cert': showCert && row.cert }"
       >
         <span
           v-if="!past"

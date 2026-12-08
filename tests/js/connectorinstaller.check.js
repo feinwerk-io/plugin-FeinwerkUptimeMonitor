@@ -1,6 +1,6 @@
-// Browser check of javascripts/connectorinstaller.js: every Feinwerk plugin ships it and Matomo merges all copies. Loaded
-// once or twice, a click on the install button navigates exactly once, the button shows its progress label, and a second
-// click does nothing (release review 2026-11-24: without the version guard, the second copy cancelled the navigation).
+// Browser check of javascripts/connectorinstaller.js: every Feinwerk plugin ships it and Matomo merges all copies.
+// Loaded once or twice, a click on the install button navigates exactly once, the button shows its progress label, and
+// a second click does nothing (release review: without the version guard, the second copy cancelled the navigation).
 // Run it with tests/js/run-connectorinstaller-check.sh. Exit 1 on a failure.
 const { chromium } = require(process.env.FW_SANDBOX_PLAYWRIGHT);
 
@@ -19,10 +19,16 @@ function check(name, actual, expected) {
 }
 
 (async () => {
-    const args = process.env.FW_BROWSER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
-    const browser = await chromium.launch({ executablePath: process.env.FW_BROWSER_CHROME, args });
+    // Chrome's sandbox on (house rule, devtools docs/browser.md): Playwright's default chromiumSandbox false would add
+    // --no-sandbox itself; only the runner's emergency root mode sets FW_BROWSER_NO_SANDBOX=1
+    const NO_SANDBOX = process.env.FW_BROWSER_NO_SANDBOX === '1';
+    const browser = await chromium.launch({
+        executablePath: process.env.FW_BROWSER_CHROME,
+        chromiumSandbox: !NO_SANDBOX,
+        args: NO_SANDBOX ? ['--no-sandbox'] : [],
+    });
     try {
-        // Peter, 2026-11-24: many active plugins carry the kit, in different versions; one click must stay one action.
+        // many active plugins carry the kit, in different versions; one click must stay one action.
         // 'cur' = this file (version 3), 'v2' = version 2 (0338553), 'v1' = version 1 (18443c5), 'v0' = the unguarded copy
         // of fe32b50 (one such copy is tolerated; two of them, or one next to v1, cancel each other whatever else loads),
         // 'v4' = a future version (this file with VERSION 4, same rules)

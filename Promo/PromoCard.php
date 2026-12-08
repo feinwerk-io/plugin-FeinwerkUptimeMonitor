@@ -10,12 +10,12 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Promo;
 
 /**
- * The kit's card in the dashboard widgets "Uptime: Matomo" and "Uptime: Website" (Peter, 2026-11-24, 7b: the footer
- * plus the card in the dashboard widgets; the kit's single-card form, Page Filter Report docs/footer.md "The card in
- * dashboard widgets"; copied from Live Dashboard). The card shows the tip line's message of the day: its title as the
- * bold name, its sentence and a short link. Its id ends in "-card", so hiding the card never hides the line of the same
- * message and the other way round (localStorage fwpromo:<id>:dismissed, javascripts/promocard.js). Markup in
- * vue/src/PromoCard.vue, styles in stylesheets/promocard.css. Pure.
+ * The kit's card in the dashboard widgets "Uptime: Matomo" and "Uptime: Website" (the footer plus the card in the
+ * dashboard widgets; the kit's single-card form, Page Filter Report docs/footer.md "The card in dashboard widgets";
+ * copied from Live Dashboard). The card shows the tip line's message of the day: its title as the bold name, its
+ * sentence and a short link. Its id ends in "-card", so hiding the card never hides the line of the same message and
+ * the other way round (localStorage fwpromo:<id>:dismissed, javascripts/promocard.js). Markup in vue/src/PromoCard.vue,
+ * styles in stylesheets/promocard.css. Pure.
  */
 final class PromoCard
 {
@@ -27,8 +27,8 @@ final class PromoCard
 
     /**
      * The dashboard's one card is a pausable place shared by all Feinwerk plugins (kit promocard.js 5, Page Filter
-     * Report 2b6e3f5; Peter, 2026-11-24: "Ein × blendet alles 30 Tage aus"): an x empties the place "card" for 30 days,
-     * the closed card itself stays away 90 days. Demo mode keeps the plain hiding for the browser session (0 and 0).
+     * Report 2b6e3f5): an x empties the place "card" for 30 days, the closed card itself stays away 90 days. Demo mode
+     * keeps the plain hiding for the browser session (0 and 0).
      */
     public const PAUSE_PLACE = 'card';
     public const PAUSE_DAYS = 30;

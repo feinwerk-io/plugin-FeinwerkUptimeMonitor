@@ -12,9 +12,9 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\tests\Unit\Promo;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The Feinwerk logo in banners (Peter, 2026-11-13: "in die banner, wo möglich bitte generell noch das feinwerk-logo
- * unterbringen"; docs/promotions.md): one shared partial, nothing loaded, no font dependency, hidden from screen readers,
- * in the banner, the boxes and the section tile, never in the one-line footer, the tip line or the dashboard card.
+ * The Feinwerk logo in banners (docs/promotions.md): one shared partial, nothing loaded, no font dependency, hidden
+ * from screen readers, in the banner, the boxes and the section tile, never in the one-line footer, the tip line or the
+ * dashboard card.
  */
 class FeinwerkLogoTest extends TestCase
 {
@@ -31,8 +31,8 @@ class FeinwerkLogoTest extends TestCase
     }
 
     /**
-     * Peter, 2026-11-17: "feinwerk logo immer dabei": at the start of the tip line; the feedback row stays without. This
-     * plugin has only the tip line (no banner, box or card); its screens render the Vue copy of the line.
+     * The logo starts the tip line; the feedback row stays without. This plugin has only the tip line (no banner, box
+     * or card); its screens render the Vue copy of the line.
      */
     public function test_the_tip_line_shows_it_the_feedback_row_does_not(): void
     {

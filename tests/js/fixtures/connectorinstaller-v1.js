@@ -2,8 +2,7 @@
  * Feinwerk kit: the connector installer page. One click only: the button turns into a progress label and ignores
  * further clicks while Matomo downloads and activates the connector (a plain link otherwise starts a second run).
  * Every Feinwerk plugin ships this file and Matomo merges all copies: window.fwciKit lets only the first copy bind,
- * otherwise the second handler saw the first one's aria-disabled and cancelled the navigation (release review
- * 2026-11-24).
+ * otherwise the second handler saw the first one's aria-disabled and cancelled the navigation (release review).
  */
 (function ($) {
     'use strict';

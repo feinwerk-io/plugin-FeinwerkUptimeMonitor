@@ -80,7 +80,12 @@ class API extends \Piwik\Plugin\API
      *               ok|warning|critical|expired}|null (the server's certificate, else the one from outside under the
      *               same condition; not the server's stored date while its latest result sent nothing, note
      *               php_disabled, internet_off or needs_intl: no check confirms it)}, processing:
-     *               {samples: int, p50Ms: int|null, p95Ms: int|null, maxMs: int|null, from: ISO time, to: ISO time}|null,
+     *               {samples: int, p50Ms: int|null, p95Ms: int|null, maxMs: int|null, from: ISO time, to: ISO time,
+     *               limitMs: int (the super users' setting "Slow tracker from (ms)"), slow: bool (p50Ms is above limitMs and
+     *               at least 20 requests were measured; false with fewer. The rule of the screens' warning colour;
+     *               Sentinel's check U04 uses it too, but with fewer than 20 requests it judges the median response
+     *               time of the tracker endpoint's checks in the last hour instead, so U04 can fire while slow is
+     *               false)}|null,
      *               disabledPhpFunctions: list of string (super users only, empty for everyone else: the PHP functions
      *               the latest check run needed and did not find, as PHP's function_exists said, e.g. ["curl_exec",
      *               "curl_multi_exec"]; hosts disable them in php.ini under disable_functions. While not empty, the
@@ -272,9 +277,14 @@ class API extends \Piwik\Plugin\API
      *               than 90 days at the update: not weighted). samples and maxMs are those of every request counted. With
      *               a grain other than auto each point also has
      *               upSamples: int (how many of the samples found the target reachable: p50Ms, p95Ms and maxMs come from
-     *               these; for processing every request measured). A point with samples, p50Ms null and uptimePercent
-     *               below 100: no check of that hour or day reached the target. Empty for Matomo's own targets before the
-     *               first check run
+     *               these; for processing every request measured), and for targetKey processing slow: bool (that hour or
+     *               day counts as slow: p50Ms is above the setting "Slow tracker from (ms)", getStatus processing.limitMs,
+     *               and at least 20 requests were measured, the rule of getStatus processing.slow applied to each
+     *               point. Every hour and day, past ones too, is judged by the value the setting has now, when the API
+     *               is called; an earlier value of the setting is not kept. Visitors > Uptime counts these cells under
+     *               the row, "3 hours above 1,000 ms"). A point with samples,
+     *               p50Ms null and uptimePercent below 100: no check of that hour or day reached the target. Empty for
+     *               Matomo's own targets before the first check run
      */
     public function getResponseTimes($idSite, $period, $date, $targetKey, $source = 'all', $timezoneOf = 0, $grain = 'auto')
     {

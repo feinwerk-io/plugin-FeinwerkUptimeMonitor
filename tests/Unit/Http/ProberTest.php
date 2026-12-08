@@ -259,7 +259,7 @@ class ProberTest extends TestCase
         $this->assertSame(Outcome::DNS, $response->error, 'a slow resolver is no slow website');
     }
 
-    /** Regression (demo, 2026-11-24): the login page of a Matomo with many plugins is larger than MAX_BODY. */
+    /** Regression (demo): the login page of a Matomo with many plugins is larger than MAX_BODY. */
     public function test_largeLoginPage_isReadToTheEnd_forTheInterface(): void
     {
         $url = 'http://127.0.0.1:' . HttpFixtureServer::port() . '/big-login';
@@ -463,7 +463,7 @@ class ProberTest extends TestCase
 
     /**
      * The headers the classifier reads come with the answer (lower-case names), from the final answer only; an empty
-     * matomo.php with Matomo's tracker header is up, without it unexpected content (a customer's host, 2026-11-26).
+     * matomo.php with Matomo's tracker header is up, without it unexpected content (a customer's host).
      */
     public function test_trackerHeaders_comeWithTheAnswer(): void
     {
@@ -563,8 +563,8 @@ class ProberTest extends TestCase
     }
 
     /**
-     * [General] enable_internet_features = 0 (Peter's 2a): no lookup, no request, every check ends as internet_off,
-     * also where the PHP functions are missing (the switch decides first).
+     * [General] enable_internet_features = 0: no lookup, no request, every check ends as internet_off, also where the
+     * PHP functions are missing (the switch decides first).
      */
     public function test_internetOff_sendsNothing_andLooksNothingUp(): void
     {

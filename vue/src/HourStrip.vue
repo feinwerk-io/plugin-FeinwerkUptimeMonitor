@@ -4,19 +4,19 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The hour strip (Peter's D2): one cell per hour of a day, or per day of a longer period, from
-  API getTimeline, with a fixed axis for the whole period (D1). Green up, amber partly up, red
-  down, grey not measured; cells after now are empty outlines behind a thin "now" mark. One tab
-  stop per strip: the arrow keys, Home and End move between the cells up to now, and the focused
-  or hovered cell shows its tooltip (time in the website's timezone, uptime, measured share).
-  Screen readers read each cell's text from the list, "not yet" for the cells after now. The
-  small strip of the widgets has a small axis too (L11). P1 (Peter, 2026-11-26, "1a"): with results
-  from outside the page draws a group's strip from outside as a thin lane under it (lane), the same
-  cells, and only the last strip of the page carries the time axis (axis). Review of the 5.4.0
-  fixes: the last cell lasts up to the API's end (a Sunday of 23 or 25 hours at a week's end), and
-  on a fall-back day the hour that repeats names its zone ("2:00 AM GMT+2", "2:00 AM GMT+1").
-  TrackerStrip.vue puts its bars into the same cells (slot cell, with its own texts and list name)
-  and its axis has time marks between the ends (StripAxis.vue).
+  The hour strip: one cell per hour of a day, or per day of a longer period, from API getTimeline,
+  with a fixed axis for the whole period (D1). Green up, amber partly up, red down, grey not
+  measured; cells after now are empty outlines behind a thin "now" mark. One tab stop per strip: the
+  arrow keys, Home and End move between the cells up to now, and the focused or hovered cell shows
+  its tooltip (time in the website's timezone, uptime, measured share). Screen readers read each
+  cell's text from the list, "not yet" for the cells after now. The small strip of the widgets has a
+  small axis too (L11). P1: with results from outside the page draws a group's strip from outside as
+  a thin lane under it (lane), the same cells, and only the last strip of the page carries the time
+  axis (axis). Review of the 5.4.0 fixes: the last cell lasts up to the API's end (a Sunday of 23 or
+  25 hours at a week's end), and on a fall-back day the hour that repeats names its zone ("2:00 AM
+  GMT+2", "2:00 AM GMT+1"). TrackerStrip.vue puts its bars into the same cells (slot cell, with its
+  own texts and list name) and its axis has time marks between the ends (StripAxis.vue); without a
+  tracker row the page's last strip carries that axis with its marks.
 -->
 <template>
   <div
@@ -101,7 +101,7 @@ export default defineComponent({
     /** the translation key of a cell's text without a value instead of "not measured" */
     noneText: { type: String, default: 'FeinwerkUptimeMonitor_UiStripCellNone' },
     language: { type: String, default: '' },
-    /** the website's timezone (Peter's 6a) */
+    /** the website's timezone */
     timezone: { type: String, default: '' },
     /** the checked addresses a cell sums up: the denominator of the measured share */
     targets: { type: Number, default: 1 },
@@ -110,7 +110,7 @@ export default defineComponent({
     lane: { type: Boolean, default: false },
     /** P1: draw the time axis (with results from outside only the page's last strip does) */
     axis: { type: Boolean, default: true },
-    /** 5.7.0, P2: the axis has time marks between its ends (the tracker row's) */
+    /** the axis has time marks between its ends: the page's one axis (StripAxis.vue) */
     marks: { type: Boolean, default: false },
     /** a narrow page: every second mark */
     narrow: { type: Boolean, default: false },

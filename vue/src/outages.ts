@@ -168,11 +168,11 @@ export interface OutageRow {
  * with a part inside it count (one that only touches it is left out); today every loaded outage
  * shows. Newest first.
  *
- * Follow-up D1 (Peter, 2026-11-26, "alle wie empfohlen"): the list answers once, as the day's
- * answer counts the outages: the side does not split a row. A row seen from both sides says so
- * (source both), also when the outside saw fewer of its addresses (it checks fewer, or one of them
- * went down only for the server): like its addresses, causes and length, the side is the row's,
- * not each address's. Without results from outside every outage is the server's, as before.
+ * Follow-up D1: the list answers once, as the day's answer counts the outages: the side does not
+ * split a row. A row seen from both sides says so (source both), also when the outside saw fewer of
+ * its addresses (it checks fewer, or one of them went down only for the server): like its
+ * addresses, causes and length, the side is the row's, not each address's. Without results from
+ * outside every outage is the server's, as before.
  */
 export function outageRows(incidents: Incident[], past: boolean): OutageRow[] {
   const ms = (iso: string) => new Date(iso).getTime();

@@ -39,7 +39,7 @@ class PluginMetadataTest extends TestCase
 
         $this->assertSame(self::PLUGIN, $plugin['name']);
         $this->assertSame('GPL v3+', $plugin['license']);
-        // listed on the Matomo Marketplace: the store page with campaign parameters (Peter, 2026-11-17, house docs
+        // listed on the Matomo Marketplace: the store page with campaign parameters (house docs
         // marketplace-listings.md); the author block keeps https://feinwerk.io
         $this->assertSame('https://plugins.feinwerk.io/en/plugins/FeinwerkUptimeMonitor?mtm_campaign=matomo-marketplace&mtm_source=FeinwerkUptimeMonitor', $plugin['homepage']);
         $this->assertSame('insights', $plugin['category']);

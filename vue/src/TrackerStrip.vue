@@ -4,18 +4,18 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The tracker's processing time under the hour strips (Peter, 2026-11-28, "a"): the strip's own
-  cells (HourStrip), in each one bar as high as the median of its hour or day, with a thin mark at
-  the 95 % value, on one scale (tracker.ts). A bar above the usual ones goes on above a gap. The
-  highest median is written above its bar. Tooltip, keyboard and screen readers are HourStrip's;
-  each text names the span the value stands for: in a zone with half hours the UTC hour, with days
-  that are not UTC days the UTC day. Without tracking in the period the page passes the tracker
-  endpoint's response times of the checks (checks); an hour in which none of them reached it says so
-  (failed), for it was measured. UI review of 5.6.0: in a dense row (a year: cells of less than one
-  pixel on phones) the bars lie together in one layer, which has the opacity once; in cells of their
-  own, neighbours that share a pixel added up to stripes (L7). Its tooltip opens under the axis, so
-  it never covers the strips it is compared with (B1, uptime.less).
-  The page's one time axis is this row's, with time marks between its ends (5.7.0, P2).
+  The tracker's processing time under the hour strips: the strip's own cells (HourStrip), in each
+  one bar as high as the median of its hour or day, with a thin mark at the 95 % value, on one scale
+  (tracker.ts). A bar above the usual ones goes on above a gap. The highest median is written above
+  its bar. Tooltip, keyboard and screen readers are HourStrip's; each text names the span the value
+  stands for: in a zone with half hours the UTC hour, with days that are not UTC days the UTC day.
+  Without tracking in the period the page passes the tracker endpoint's response times of the checks
+  (checks); an hour in which none of them reached it says so (failed), for it was measured. UI
+  review of 5.6.0: in a dense row (a year: cells of less than one pixel on phones) the bars lie
+  together in one layer, which has the opacity once; in cells of their own, neighbours that share a
+  pixel added up to stripes (L7). Its tooltip opens under the axis, so it never covers the strips it
+  is compared with (B1, uptime.less). The page's one time axis is this row's, with time marks
+  between its ends (5.7.0, P2).
 -->
 <template>
   <HourStrip

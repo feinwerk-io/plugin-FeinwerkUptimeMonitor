@@ -237,10 +237,9 @@ class DisabledFunctionsTest extends IntegrationTestCase
     }
 
     /**
-     * Q1 (quick UI review before 5.4.0, decided under Peter's standing order): a run that sends nothing because the
-     * server's PHP has no way to send requests ends an open outage, as while Matomo's internet features are off, at its
-     * last check that found the address down: never open for as long as the functions stay disabled, never at the
-     * minute of the run that sent nothing.
+     * Q1 (quick UI review before 5.4.0): a run that sends nothing because the server's PHP has no way to send requests
+     * ends an open outage, as while Matomo's internet features are off, at its last check that found the address down:
+     * never open for as long as the functions stay disabled, never at the minute of the run that sent nothing.
      */
     public function test_anOpenOutage_endsAtItsLastFailingCheck_whenNothingCanBeSent(): void
     {

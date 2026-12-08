@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.8.0
+
+- Visitors > Uptime: under the median of the tracker's processing time a line in the warning colour says how long the
+  tracker was slow in the period shown, for example "12 hours above 1,000 ms" for a day or "3 days above 1,000 ms" for a
+  week, month or year. An hour or day counts when its median is above the setting "Slow tracker from (ms)" and at least
+  20 tracking requests were measured in it. The API method `getResponseTimes` names this for each hour or day (`slow`).
+- The widget "Uptime: Matomo" in a narrow dashboard column (below about 400 pixels) shows its key figures as short rows,
+  like Matomo's sparkline rows; the figures take about a third less height, so the strip and the addresses start higher
+  up.
+- For super users the limit named under a slow tracker figure links to the setting "Slow tracker from (ms)".
+- Visitors > Uptime without the tracker's row (for example for anonymous visitors): the times between the two ends of
+  the time axis are named under the last strip, as under the tracker's row.
+- The note under a slow tracker figure says "above the limit of 1,000 ms" instead of "above your limit": the limit is a
+  setting that most readers did not set themselves. The API method `getStatus` names the limit (`processing.limitMs`)
+  and whether the last hour counts as slow (`processing.slow`); the key figure and Feinwerk Sentinel's check of the
+  tracker use the same rule.
+- The time axis on phones and in narrow columns: four days keep all four labels; a long period names no month right
+  before the end label of the same month ("Dec" next to "Dec 31"); the two ends of a week sit under their days like the
+  days between them.
+- The panel "Check targets" says when its addresses could not be loaded, with "Try again", and offers the form to add
+  an address only once the list has loaded. Deleting an address asks with "Cancel" first and focused, so Enter never
+  deletes by accident; the question is in the normal text colour, and the address field is as high as its buttons.
+- A status text in a narrow dashboard column wraps at its spaces, never inside a word or a number. When a status and
+  the figures beside it do not fit in one line, the figures move to the next line, so nothing is cut off.
+
 ## 5.7.0
 
 - Visitors > Uptime: the time axis under the tracker's processing time names times between its two ends: 6, 12 and 18

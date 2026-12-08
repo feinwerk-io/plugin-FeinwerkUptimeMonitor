@@ -98,8 +98,8 @@
     margin: 2px 0 0; padding-left: 18px; line-height: 1.5;
     .fwum-fresh > .fwum-muted { font-size: inherit; }
   }
-  // check now and edit check targets: quiet icons after "checked 3 minutes ago" (Peter, 2026-11-25); the freshness
-  // and the icons wrap as one unit, never the icons alone
+  // check now and edit check targets: quiet icons after "checked 3 minutes ago"; the freshness and the icons wrap as
+  // one unit, never the icons alone
   .fwum-fresh { display: inline-block; white-space: nowrap; }
   .fwum-tools { margin-left: 4px; }
   .fwum-tool {
@@ -155,10 +155,32 @@
     dd.is-warning { color: var(--fwum-warn); }
     dd.is-critical, dd.is-expired { color: var(--fwum-down); }
   }
+  // D2: the "Uptime: Matomo" widget in a narrow column (below 400 px of its own width, vue/src/narrow.ts ROWS_PX): one
+  // row per figure like Matomo's sparkline rows, the tracker's sparkline first, then the value and the label with the
+  // rest as one muted clause. Each row's parts sit in its own grid row (set on the element), so a row without a
+  // sparkline or a value keeps the columns
+  .fwum-figrows {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 2px; align-items: baseline;
+    margin: 2px 0 8px; line-height: 1.35;
+    > div { display: contents; }
+    dt { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+    dd { margin: 0; }
+    .fwum-figrows__value { grid-column: 1; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .fwum-figrows__value.is-warning { color: var(--fwum-warn); }
+    .fwum-figrows__value.is-critical, .fwum-figrows__value.is-expired { color: var(--fwum-down); }
+    // on the row's first line, also when its words wrap in a narrow column
+    .fwum-figrows__spark { align-self: start; padding-top: 2px; line-height: 0; }
+    &.has-spark {
+      grid-template-columns: auto auto minmax(0, 1fr);
+      .fwum-figrows__spark { grid-column: 1; }
+      .fwum-figrows__value { grid-column: 2; }
+      dt { grid-column: 3; }
+    }
+  }
   .fwum-sparkline { max-width: 100%; }
   .fwum-sparkline__line { fill: none; stroke: ~"var(--theme-color-brand, #3450a3)"; stroke-width: 1.5; }
 
-  // the hour strips (Peter's D2), one per group
+  // the hour strips, one per group
   .fwum-strips { margin: 4px 0 16px; }
   .fwum-strips__row { display: flex; align-items: flex-start; gap: 4px 12px; margin-bottom: 6px; }
   .fwum-strips__name {
@@ -180,7 +202,7 @@
     .fwum-strips__measured { white-space: nowrap; }
     // start and end apart: less.php 3 (Matomo 5) would compute "2 / -1" as -2
     .fwum-legend { grid-column-start: 2; grid-column-end: -1; margin-left: 0; }
-    // P1 (Peter's 1a): a group's lane from outside right under its strip, its label and uptime smaller and level
+    // P1: a group's lane from outside right under its strip, its label and uptime smaller and level
     // with it; the next group set apart, so the two sides of a group read as one
     .fwum-strips__row--lane > * { margin-top: -6px; }
     .fwum-strips__row--lane > .fwum-strip { margin-top: -1px; }
@@ -191,7 +213,7 @@
     padding-top: 0; line-height: 1.25;
     .fwum-strips__figure { font-size: 1em; }
   }
-  // D1 (Peter's answer to the UI review of 5.3.0): of a group's two uptimes the higher one is muted, the lower bold.
+  // D1 (UI review of 5.3.0): of a group's two uptimes the higher one is muted, the lower bold.
   // QB1 (quick UI review before 5.3.0): the muted figure is a span, the bold one a strong (Morpheus makes every strong
   // bold with !important)
   .fwum-strips__uptime.fwum-strips__uptime--muted .fwum-strips__figure { font-weight: normal; color: var(--fwum-muted); }
@@ -200,6 +222,8 @@
     .fwum-strips__figure { display: block; font-size: 1.1em; font-weight: bold; font-variant-numeric: tabular-nums; }
   }
   .fwum-strips__measured { display: block; font-size: 0.8em; color: var(--fwum-muted); text-wrap: balance; }
+  // D1: under the tracker row's median, how long it was above the limit; the bars stay neutral
+  .fwum-strips__slow { display: block; font-size: 0.8em; color: var(--fwum-warn); text-wrap: balance; }
   // P1: the narrow address list under its group headings, like the table's group rows (L2)
   .fwum-narrow-list { margin: 4px 0 0; }
   .fwum-group-head {
@@ -249,9 +273,9 @@
     }
     .fwum-strips--page .fwum-strips__row--next { margin-top: 10px; > * { margin-top: 0; } }
     .fwum-strips__uptime { padding-top: 0; .fwum-strips__figure { display: inline; } }
-    // D2 (Peter, 2026-11-26, "alle wie empfohlen"): a strip and its lane from outside as a pair (vue/src/UptimePage.vue
-    // renders it on a narrow page only): both names and uptimes first, each on one line as above a single strip, then
-    // the strip with the lane right under it; the last lane carries the time axis
+    // D2: a strip and its lane from outside as a pair (vue/src/UptimePage.vue renders it on a narrow page only): both
+    // names and uptimes first, each on one line as above a single strip, then the strip with the lane right under it;
+    // the last lane carries the time axis
     .fwum-strips--page .fwum-strips__pair { margin-bottom: 6px; }
     .fwum-strips--page .fwum-strips__pair--next { margin-top: 10px; }
     .fwum-strips--page .fwum-strips__head {
@@ -304,9 +328,9 @@
     display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.8em; color: var(--fwum-muted);
     font-variant-numeric: tabular-nums;
   }
-  // 5.7.0, P2: the tracker row's axis has time marks between its ends, each over the middle of its cell; the ones that do
-  // not fit (vue/src/axis.ts measures them) keep their place, unseen
-  .fwum-strip--bars .fwum-strip__axis { position: relative; span { white-space: nowrap; } }
+  // the page's one axis (under the tracker row, else under the last strip) has time marks between its ends, each over
+  // the middle of its cell; the ones that do not fit (vue/src/axis.ts measures them) keep their place, unseen
+  .fwum-strip__axis--marks { position: relative; span { white-space: nowrap; } }
   .fwum-strip__mark { position: absolute; top: 0; transform: translateX(-50%); &.is-out { visibility: hidden; } }
   .fwum-strip--small .fwum-strip__cells { height: 12px; gap: 1px; }
   .fwum-strip--small .fwum-strip__cells.is-dense { gap: 0; }
@@ -318,8 +342,8 @@
   .fwum-strip--lane .fwum-strip__cell { border-radius: 1px; }
   .fwum-strip--lane .fwum-strip__cell.is-next::before { top: -2px; bottom: -2px; }
 
-  // the tracker's processing time under the strips (Peter, 2026-11-28, "a"): the strips' cells with a bar in each. Text
-  // colours, no status colour: the row says how fast, not whether something failed. Above the cells the highest median
+  // the tracker's processing time under the strips: the strips' cells with a bar in each. Text colours, no status
+  // colour: the row says how fast, not whether something failed. Above the cells the highest median
   .fwum-strip--bars {
     .fwum-strip__cells { height: 44px; box-shadow: inset 0 -1px 0 @fwum-border; }
     .fwum-strip__cell, .fwum-strip__cell.is-future {
@@ -351,14 +375,18 @@
     .fwum-bars__bar { border-radius: 0; opacity: 1; }
   }
   // the row's end: the median, what it is in two short lines under it (on phones in one)
-  .fwum-strips__row--tracker .fwum-strips__uptime .fwum-strips__measured { max-width: 9em; margin-left: auto; white-space: normal; }
+  .fwum-strips__row--tracker .fwum-strips__uptime {
+    .fwum-strips__measured, .fwum-strips__slow { max-width: 9em; margin-left: auto; white-space: normal; }
+  }
   .fwum-narrow({
     // a long name ("tiempo de respuesta de las comprobaciones") wraps, the figure keeps its room
     .fwum-strips--page .fwum-strips__row--tracker {
       grid-template-columns: minmax(min-content, 1fr) auto;
       .fwum-strips__name { white-space: normal; overflow-wrap: break-word; }
       .fwum-strips__figure { display: block; }
-      .fwum-strips__uptime .fwum-strips__measured { display: block; max-width: none; margin-left: 0; }
+      .fwum-strips__uptime .fwum-strips__measured, .fwum-strips__uptime .fwum-strips__slow {
+        display: block; max-width: none; margin-left: 0;
+      }
     }
   });
 
@@ -384,8 +412,8 @@
     tr.fwum-group-empty td { color: @fwum-text-light; }
     tr.fwum-group-empty .fwum-icon-button { margin-left: 8px; }
     tr.is-down td.fwum-targets__text { color: var(--fwum-down); }
-    // P2 (Peter's 2a): with results from outside a value is one line, or two where the sides disagree: each line
-    // in its own colour (a failure red, 3a amber), the other side's muted under it
+    // P2: with results from outside a value is one line, or two where the sides disagree: each line in its own colour
+    // (a failure red, 3a amber), the other side's muted under it
     &.fwum-table--outside {
       tr.is-down td.fwum-targets__text { color: inherit; }
       .fwum-line { display: block; }
@@ -397,7 +425,7 @@
     }
     td.fwum-targets__cert.is-warning { color: var(--fwum-warn); }
     td.fwum-targets__cert.is-critical, td.fwum-targets__cert.is-expired { color: var(--fwum-down); }
-    // D2 (Peter's answer to the UI review of 5.3.0): a row the sides disagree on and its sub-rows read as one block:
+    // D2 (UI review of 5.3.0): a row the sides disagree on and its sub-rows read as one block:
     // no lines between them, the sides' names indented under the address (past its dot), smaller and muted
     // (Matomo draws each row's line with !important: table.dataTable tr:not(.subDataTableContainer) td)
     tr.fwum-row--split td, tr.fwum-subrow:not(.fwum-subrow--last) td { border-bottom-color: transparent !important; }
@@ -447,13 +475,24 @@
     // an address wraps at its <wbr> after dots and slashes; a word breaks only when it alone is too wide
     .fwum-targets__label { font-weight: 600; min-width: 0; overflow-wrap: break-word; }
     // B2: response, uptime and certificate as one unit on the right: beside a short address, or as a whole on the
-    // next line; a long state text ("No recent check (last: ...)") wraps inside the unit, the numbers never
+    // next line. A unit wider than the row wraps between its values, each line at the right edge ("HTTP status 503"
+    // with its own certificate in a quarter column): a state text that does not fit beside the numbers takes its own
+    // line ("No recent check (last: ...)" wraps there at its spaces) and the numbers follow on the next; a number never
+    // breaks
     .fwum-targets__values {
-      display: flex; align-items: baseline; justify-content: flex-end; gap: 0 8px; margin-left: auto; min-width: 0;
-      max-width: 100%;
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 8px; margin-left: auto;
+      min-width: 0; max-width: 100%;
     }
-    .fwum-targets__text { min-width: 0; text-align: right; overflow-wrap: break-word; }
+    // a value wraps at its spaces, never inside a word or a number ("HTTP status 503" in a quarter column)
+    .fwum-targets__text { min-width: auto; text-align: right; overflow-wrap: normal; }
     .fwum-targets__uptime, .fwum-targets__cert { flex: none; white-space: nowrap; }
+    // a state text with only the uptime beside it takes the room left of the uptime and wraps there, so a stale row
+    // keeps two lines ("No recent check (last: ...)" beside "100 %"); only a text whose longest word does not fit
+    // beside the uptime takes its own line. With a certificate in the unit the rule above stays: the text takes its
+    // own line and the numbers follow together
+    .fwum-targets__values:not(.fwum-targets__values--side):not(.fwum-targets__values--cert) > .fwum-targets__text {
+      flex: 1 1 0;
+    }
     .fwum-targets__text, .fwum-targets__uptime { color: @fwum-text-light; font-variant-numeric: tabular-nums; }
     .fwum-targets__cert { color: var(--fwum-muted); }
     .fwum-targets__cert.is-warning { color: var(--fwum-warn); }
@@ -461,7 +500,7 @@
     li.is-down .fwum-targets__text { color: var(--fwum-down); }
     // results checked from outside: one line per side, right-aligned, each named; the colour follows the side
     // the side's name first, the values at the right edge, the uptimes in one column (they compare line by line)
-    .fwum-targets__values--side { flex: 1 0 100%; flex-wrap: wrap; }
+    .fwum-targets__values--side { flex: 1 0 100%; flex-wrap: wrap; row-gap: 0; }
     .fwum-targets__from {
       order: -1; margin-right: auto; font-size: 0.85em; color: var(--fwum-muted); white-space: nowrap;
     }
@@ -620,7 +659,6 @@
   .fwum-edit-list__edit, .fwum-edit-list__confirm {
     display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px;
   }
-  .fwum-edit-list__confirm { color: var(--fwum-down, #c62828); }
 }
 .fwum-input, .fwum-select {
   flex: 1; min-width: 160px; padding: 4px 6px; color: @fwum-text; background: @fwum-bg;

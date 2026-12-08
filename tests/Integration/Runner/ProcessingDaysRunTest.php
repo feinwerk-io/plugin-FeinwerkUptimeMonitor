@@ -24,8 +24,8 @@ use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * When the runs store the processing time's day values (Peter, 2026-11-29, 1b): once, after the day has ended, from all its
- * samples; after the update also those of the days whose hours the first run rolls up anew.
+ * When the runs store the processing time's day values: once, after the day has ended, from all its samples; after the
+ * update also those of the days whose hours the first run rolls up anew.
  *
  * @group FeinwerkUptimeMonitor
  */

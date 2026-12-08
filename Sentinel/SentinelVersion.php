@@ -36,7 +36,7 @@ final class SentinelVersion
         }
     }
 
-    /** the first Sentinel with its own settings page, tab "Whole instance" (Sentinel session, 2026-11-25) */
+    /** the first Sentinel with its own settings page, tab "Whole instance" */
     public const INSTANCE_TAB = '5.4.0';
 
     /**

@@ -14,7 +14,6 @@ use Piwik\Container\StaticContainer;
 use Piwik\Piwik;
 use Piwik\Plugin\Manager;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
-use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoLine;
@@ -47,10 +46,10 @@ final class ScreenProps
         return [
             'idSite' => $idSite,
             'siteName' => self::siteName($idSite),
-            // times on the screens follow the website's timezone (Peter's 6a); Matomo's names, also "UTC+2"
+            // times on the screens follow the website's timezone; Matomo's names, also "UTC+2"
             'timezone' => self::timezone($idSite),
-            // the admin page's status rows (Peter's 3a): whether a system cron runs the checks, and how often; the
-            // page's cron hint under the answer (Peter, "machen laut empfehlung"): super users on the page itself only
+            // the admin page's status rows: whether a system cron runs the checks, and how often; the page's cron hint
+            // under the answer: super users on the page itself only
             'cron' => $variant === 'admin' || ($ownPage && Piwik::hasUserSuperUserAccess()) ? self::cron() : null,
             // the admin page: the PHP functions the latest check run missed, the reason for its "not checkable"
             'disabledPhpFunctions' => $variant === 'admin' ? self::disabledPhpFunctions() : null,
@@ -58,7 +57,7 @@ final class ScreenProps
             'curlMissing' => $variant === 'admin' ? self::curlMissing() : null,
             // the admin page: how the checks are sent (robustness part 2), a neutral line unless curl_multi
             'transport' => $variant === 'admin' ? self::transport() : null,
-            // Matomo's internet features are off without the opt-in (Peter's 2a): no check goes out, every screen says why
+            // Matomo's internet features are off without the opt-in: no check goes out, every screen says why
             'internetOff' => self::internetOff(),
             // the admin page: Matomo's own addresses answer only after the redirect to https (audit D2)
             'httpsRedirect' => $variant === 'admin' ? self::httpsRedirect() : null,
@@ -70,8 +69,6 @@ final class ScreenProps
             // anonymous visitors of a public dashboard see the website only, not Matomo's own health
             'isAnonymous' => Piwik::isUserIsAnonymous(),
             'language' => self::language(),
-            // the tracker figure's warning colour (5.7.0, P4): the limit of the super users and the least measured requests
-            'slowTracker' => self::slowTracker($variant),
             'queuedTracking' => self::active('QueuedTracking'),
             // private addresses already allowed: no link "Allow private addresses", no sentence about it
             'allowPrivate' => !Piwik::isUserIsAnonymous() && self::allowPrivate(),
@@ -93,7 +90,7 @@ final class ScreenProps
             'feedback' => $ownPage ? self::feedback() : null,
             // the kit's tip line below it, same place (docs/promotions.md, footer variant A)
             'promo' => $ownPage ? self::promo($idSite) : null,
-            // the kit's card in every widget on a dashboard (Peter, 2026-11-24, 7b); never in Widgetize embeds
+            // the kit's card in every widget on a dashboard; never in Widgetize embeds
             'promoCard' => !$embedded && ($onDashboard || $variant !== 'page') && $variant !== 'admin'
                 ? self::promoCard($idSite) : null,
         ];
@@ -212,23 +209,6 @@ final class ScreenProps
         } catch (\Throwable $e) {
             return [];
         }
-    }
-
-    /**
-     * The setting "Slow tracker from (ms)" and from how many measured requests of the last hour on their median counts,
-     * the two rules of Sentinel's check U04 (its class needs Sentinel, so the number comes from Thresholds). For everyone
-     * who reads the key figure "Tracker processing time": null on the screens without it and for anonymous visitors.
-     *
-     * @param string $variant page|matomo|site|admin
-     * @return array{ms: int, samples: int}|null
-     */
-    private static function slowTracker(string $variant): ?array
-    {
-        if (!in_array($variant, ['page', 'matomo'], true) || Piwik::isUserIsAnonymous()) {
-            return null;
-        }
-
-        return ['ms' => UptimeReport::settings()['slowTrackerMs'], 'samples' => Thresholds::SLOW_TRACKER_MIN_SAMPLES];
     }
 
     private static function timezone(int $idSite): string

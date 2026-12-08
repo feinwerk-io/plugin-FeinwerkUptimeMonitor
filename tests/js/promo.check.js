@@ -43,8 +43,14 @@ const compact = (page) => page.evaluate(() => Array.from(document.querySelectorA
     .map((e) => e.classList.contains('fwpromo-line--compact')));
 
 (async () => {
-    const args = process.env.FW_BROWSER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
-    const browser = await chromium.launch({ executablePath: process.env.FW_BROWSER_CHROME, args });
+    // Chrome's sandbox on (house rule, devtools docs/browser.md): Playwright's default chromiumSandbox false would add
+    // --no-sandbox itself; only the runner's emergency root mode sets FW_BROWSER_NO_SANDBOX=1
+    const NO_SANDBOX = process.env.FW_BROWSER_NO_SANDBOX === '1';
+    const browser = await chromium.launch({
+        executablePath: process.env.FW_BROWSER_CHROME,
+        chromiumSandbox: !NO_SANDBOX,
+        args: NO_SANDBOX ? ['--no-sandbox'] : [],
+    });
     try {
         for (const order of [[3], [2, 3], [3, 2]]) {
             const label = 'order ' + order.join(' then ') + ': ';
@@ -86,7 +92,7 @@ const compact = (page) => page.evaluate(() => Array.from(document.querySelectorA
             await context.close();
 
             // version 4 (also when version 2 came first): too short for the sentence, it goes entirely, the link stays
-            // whole (Peter, 2026-11-23: "Compact: logo, link, x"); 232 px = a dashboard column at 768 px
+            // whole (compact: logo, link, x); 232 px = a dashboard column at 768 px
             if (order.indexOf(3) !== -1) {
                 context = await browser.newContext();
                 p = await open(context, page(232, line('n', false)), order);
@@ -141,8 +147,8 @@ const compact = (page) => page.evaluate(() => Array.from(document.querySelectorA
             check('order old 3 then 4: x hides the line without an error', [await shown(p), errors], [[], []]);
             await context.close();
         }
-        // Peter, 2026-11-24: many active plugins carry the kit, in different versions. 20 copies of versions 2, old 3
-        // and 4 behave like one: one line, x hides it without an error and keeps it away
+        // many active plugins carry the kit, in different versions. 20 copies of versions 2, old 3 and 4 behave like
+        // one: one line, x hides it without an error and keeps it away
         {
             const many = Array.from({ length: 20 }, (_, i) => [2, 'old3', 3][i % 3]);
             const context = await browser.newContext();
@@ -157,8 +163,8 @@ const compact = (page) => page.evaluate(() => Array.from(document.querySelectorA
                 [[], [], ['fwpromo:m:dismissed']]);
             await context.close();
         }
-        // version 5 (Conversions API's UI review 2026-11-24): on a phone the compact line keeps no cut sentence, also next
-        // to the released version 4 in either order and among 20 mixed copies; nothing after the x: the control before it
+        // version 5 (Conversions API's UI review): on a phone the compact line keeps no cut sentence, also next to the
+        // released version 4 in either order and among 20 mixed copies; nothing after the x: the control before it
         const many = Array.from({ length: 20 }, (_, i) => [2, 'old3', 'old4', 3][i % 4]);
         for (const order of [[3], ['old4', 3], [3, 'old4'], [2, 3], ['old3', 3], many]) {
             const label = (order.length > 4 ? '20 copies (2, old 3, old 4, 5)' : 'order ' + order.join(' then ')) + ': ';
@@ -200,9 +206,9 @@ const compact = (page) => page.evaluate(() => Array.from(document.querySelectorA
                 await context.close();
             }
         }
-        // version 6 (Campaign Manager's UI review 2026-11-25; Peter: "Kurzer Linktext"): every tip link of every language
-        // (lang/*.json) keeps the line inside its place on a phone; the connector link takes its short form there and keeps
-        // the full one on a wide line; also next to the released versions 4 and 5 and among 20 mixed copies
+        // version 6 (Campaign Manager's UI review: a short link text): every tip link of every language (lang/*.json)
+        // keeps the line inside its place on a phone; the connector link takes its short form there and keeps the full
+        // one on a wide line; also next to the released versions 4 and 5 and among 20 mixed copies
         const PAIRS = [['PromoCampaignsText', 'PromoCampaignsLink'], ['PromoCampaignsInstallText', 'PromoCampaignsInstallLink'],
             ['PromoCampaignsInstallText', 'PromoCampaignsStoreLink'], ['PromoCampaignsOpenText', 'PromoCampaignsOpenLink'],
             ['PromoHostingText', 'PromoHostingLink'], ['PromoCapiText', 'PromoCapiLink'], ['PromoSentinelText', 'PromoSentinelLink'],

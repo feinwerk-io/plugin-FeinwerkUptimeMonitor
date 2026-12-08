@@ -4,36 +4,34 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Administration > Diagnostic > Uptime Monitor (super users), spec 10: every website in one
-  list, Matomo's own targets, the cron line for checks every minute, the alert status. The last
-  check reads "3 minutes ago" (it follows the clock), its hover the time in the row's own
-  timezone with the zone named, since the rows' timezones differ (L3). Websites that cannot be
-  checked from this server fold into one line below the table (Peter's 3a, D4), like the uptime
-  page's line for addresses; "Show" brings their rows back, pencil included. Narrower than a
-  phone (B5) the table becomes stacked rows: name and pencil, the status, then certificate and
-  last check, muted and named. While another plugin adds results checked from outside, the status
-  rows name it (delivering, with the time of its latest results, or not active) with the link to
-  its settings; without such a plugin nothing about it shows. While it delivers, the table
-  combines both sides (API getSitesOverview), so only websites no side can check are folded (named
-  "from the Matomo server", follow-up W2, unless the outside said it cannot check them either,
-  5.2.0 review B3), and a
-  status names the side of a one-sided failure (Peter's 3a, 2026-11-26: only from the Matomo
-  server while the outside reaches it is amber). P4 (UI review 5.2.0): the row for the checks from
-  outside comes right under the cron row and says when it sends alerts itself; Sentinel's row
-  follows when Sentinel sends alerts, never "No alerts" while that plugin sends them. 5.3.1: when
-  the server's PHP disables functions the checks need, one line above the table names them with
-  a hint for the server administrator; the fold then has no "Why?" and no "Allow private
-  addresses", which are not the reason. The same while Matomo's internet features are off (Peter's
-  2a, with the opt-in), and a hint when Matomo's own addresses answer only after the redirect to
-  https (audit D2). Robustness part 2: a neutral row when the checks go out one after the other
-  through curl_exec or through PHP's streams (no curl). UI review of 5.4.0 (Peter, "go" to P1 to
-  P4): those server rows are one list with the dividers of "Checks and alerts", and each line for
-  config/config.ini.php is a chip with Copy, as the cron line (P2); the line alone, never a
-  section header, which would replace the section already in the file; the tracker address field
-  is named and linked as the settings page names it (L6); while Matomo's internet features are off
-  the cron row is neutral and says the checks send nothing (L8), and the target panel says so too
-  (L9). Quick UI review before 5.4.0, L3: each chip's Copy is named with its line and says
-  "Copied" in a polite region (CopyChip.vue).
+  Administration > Diagnostic > Uptime Monitor (super users), spec 10: every website in one list,
+  Matomo's own targets, the cron line for checks every minute, the alert status. The last check
+  reads "3 minutes ago" (it follows the clock), its hover the time in the row's own timezone with
+  the zone named, since the rows' timezones differ (L3). Websites that cannot be checked from this
+  server fold into one line below the table (D4), like the uptime page's line for addresses; "Show"
+  brings their rows back, pencil included. Narrower than a phone (B5) the table becomes stacked
+  rows: name and pencil, the status, then certificate and last check, muted and named. While another
+  plugin adds results checked from outside, the status rows name it (delivering, with the time of
+  its latest results, or not active) with the link to its settings; without such a plugin nothing
+  about it shows. While it delivers, the table combines both sides (API getSitesOverview), so only
+  websites no side can check are folded (named "from the Matomo server", follow-up W2, unless the
+  outside said it cannot check them either, 5.2.0 review B3), and a status names the side of a
+  one-sided failure (only from the Matomo server while the outside reaches it is amber). P4 (UI
+  review 5.2.0): the row for the checks from outside comes right under the cron row and says when it
+  sends alerts itself; Sentinel's row follows when Sentinel sends alerts, never "No alerts" while
+  that plugin sends them. 5.3.1: when the server's PHP disables functions the checks need, one line
+  above the table names them with a hint for the server administrator; the fold then has no "Why?"
+  and no "Allow private addresses", which are not the reason. The same while Matomo's internet
+  features are off (with the opt-in), and a hint when Matomo's own addresses answer only after the
+  redirect to https (audit D2). Robustness part 2: a neutral row when the checks go out one after
+  the other through curl_exec or through PHP's streams (no curl). UI review of 5.4.0 (P1 to P4):
+  those server rows are one list with the dividers of "Checks and alerts", and each line for
+  config/config.ini.php is a chip with Copy, as the cron line (P2); the line alone, never a section
+  header, which would replace the section already in the file; the tracker address field is named
+  and linked as the settings page names it (L6); while Matomo's internet features are off the cron
+  row is neutral and says the checks send nothing (L8), and the target panel says so too (L9). Quick
+  UI review before 5.4.0, L3: each chip's Copy is named with its line and says "Copied" in a polite
+  region (CopyChip.vue).
 -->
 <template>
   <div
@@ -66,7 +64,7 @@
               : 'FeinwerkUptimeMonitor_UiAdminPhpDisabledHint') }}</p>
           </div>
         </li>
-        <!-- Peter's 2a: Matomo's internet features are off: no check is sent; the opt-in -->
+        <!-- Matomo's internet features are off: no check is sent; the opt-in -->
         <li
           v-if="config.internetOff"
           class="fwum-admin__internet is-warn"
@@ -308,7 +306,7 @@
       >{{ translate('FeinwerkUptimeMonitor_UiFirstCheck') }}</p>
     </ContentBlock>
 
-    <!-- Peter's 3a (P2): status rows like Diagnostic > System Check -->
+    <!-- P2: status rows like Diagnostic > System Check -->
     <ContentBlock :content-title="translate('FeinwerkUptimeMonitor_UiChecksAndAlerts')">
       <ul class="fwum-checks">
         <!-- UI review of 5.4.0, L8: no green tick while the checks send nothing -->
@@ -373,7 +371,7 @@
           <div v-if="alertsOk">
             <template v-if="config.sentinel === 'active'">
               <p>{{ translate('FeinwerkUptimeMonitor_UiSentinelActive') }}</p>
-              <!-- P3 (Peter, 2026-11-25): the link on the words that name Sentinel's settings -->
+              <!-- P3: the link on the words that name Sentinel's settings -->
               <p class="fwum-muted">{{ sentinelFacts.before }}<a
                 v-if="config.sentinelSettings && sentinelFacts.link"
                 :href="config.sentinelSettings"
@@ -390,7 +388,7 @@
             </p>
           </div>
           <div v-else>
-            <!-- the link to Feinwerk Sentinel is no promotion (Peter, 2026-11-24, 3a) -->
+            <!-- the link to Feinwerk Sentinel is no promotion -->
             <p>
               {{ translate(sentinelKey) }}
               <a

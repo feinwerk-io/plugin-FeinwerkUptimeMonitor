@@ -20,7 +20,7 @@ use Piwik\Settings\Plugin\SystemSetting;
  */
 class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
 {
-    /** the heading: the name with spaces, the same in every language, never translated (house rule 2026-10-20) */
+    /** the heading: the name with spaces, the same in every language, never translated */
     public const TITLE = 'Feinwerk Uptime Monitor';
 
     public const DEFAULT_SLOW_TRACKER_MS = Thresholds::DEFAULT_SLOW_TRACKER_MS;

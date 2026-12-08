@@ -52,14 +52,17 @@
         >{{ translate('FeinwerkUptimeMonitor_UiLoading') }}</p>
         <div
           v-else-if="loadFailed"
-          class="fwum-inline-error"
+          class="fwum-panel__failed"
           role="alert"
         >
-          {{ translate('FeinwerkUptimeMonitor_UiLoadFailed') }}
+          <p class="fwum-inline-error">
+            {{ translate('FeinwerkUptimeMonitor_UiTargetsLoadFailed') }}
+          </p>
           <button
+            ref="retry"
             type="button"
             class="btn btn-outline"
-            @click="load"
+            @click="retry"
           >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
         </div>
         <p
@@ -68,7 +71,7 @@
           role="alert"
         >{{ error }}</p>
 
-        <!-- Peter's 4a (P3): what was found comes first, adopted with one click -->
+        <!-- P3: what was found comes first, adopted with one click -->
         <section
           v-if="suggestions.length"
           class="fwum-suggestions"
@@ -192,18 +195,19 @@
               <span>{{ translate(
                 'FeinwerkUptimeMonitor_UiRemoveConfirm', target.url || '',
               ) }}</span>
+              <!-- the safe choice first and with the focus: Enter never deletes by accident -->
               <button
                 type="button"
                 class="btn btn-outline btn-small"
                 data-fwum-focus="confirm"
-                :disabled="busy"
-                @click="remove(target)"
-              >{{ translate('FeinwerkUptimeMonitor_UiDelete') }}</button>
+                @click="cancel(target.targetKey)"
+              >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button>
               <button
                 type="button"
                 class="btn btn-outline btn-small"
-                @click="cancel(target.targetKey)"
-              >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button>
+                :disabled="busy"
+                @click="remove(target)"
+              >{{ translate('FeinwerkUptimeMonitor_UiDelete') }}</button>
             </div>
             <p
               v-if="error && errorAt === target.targetKey"
@@ -213,8 +217,9 @@
           </li>
         </ul>
 
+        <!-- adding needs the list: not while it loads or could not be loaded -->
         <form
-          v-if="idSite > 0"
+          v-if="idSite > 0 && !loading && !loadFailed"
           class="fwum-add"
           @submit.prevent="add"
         >
@@ -334,16 +339,39 @@ export default defineComponent({
   },
   methods: {
     translate,
-    load(): void {
+    /** Loads the list, also after every change; resolves with whether it came. */
+    load(): Promise<boolean> {
       this.loadFailed = false;
-      api.targets(this.idSite).then((answer) => {
+      return api.targets(this.idSite).then((answer) => {
         this.targets = answer.targets.filter((t) => t.kind !== 'processing');
         this.suggestions = answer.suggestions;
+        return true;
       }).catch(() => {
         this.loadFailed = true;
+        return false;
       }).finally(() => {
         this.loading = false;
         this.restoreFocus();
+      });
+    },
+    /**
+     * "Try again": the loading line instead of the failure, and no add form, until the list is
+     * there; the focus waits on the panel, then goes to the list's first switch, or back to "Try
+     * again" when it failed again.
+     */
+    retry(): void {
+      const panel = this.$refs.panel as HTMLElement;
+      panel.focus();
+      this.loading = true;
+      this.load().then((loaded) => {
+        this.$nextTick(() => {
+          const next = loaded
+            ? panel.querySelector<HTMLElement>('[data-fwum-focus="toggle"]')
+            : this.$refs.retry as HTMLElement | undefined;
+          if (next) {
+            next.focus();
+          }
+        });
       });
     },
     /** Moves the focus to a control of a target's row, or to the panel when that row is gone. */

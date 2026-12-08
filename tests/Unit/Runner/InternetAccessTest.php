@@ -13,8 +13,8 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
 
 /**
- * Peter's 2a: Matomo's [General] enable_internet_features is honoured; [FeinwerkUptimeMonitor]
- * checkWithInternetFeaturesOff = 1 lets the checks run anyway.
+ * Matomo's [General] enable_internet_features is honoured; [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1
+ * lets the checks run anyway.
  *
  * @group FeinwerkUptimeMonitor
  */

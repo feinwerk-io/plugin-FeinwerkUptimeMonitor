@@ -161,6 +161,37 @@ class ApiTest extends IntegrationTestCase
         $this->assertSame('curl_multi', $status['transport'], 'every curl function here');
     }
 
+    /**
+     * The tracker figure's limit and verdict come from the server (Thresholds::processingSlow()): an API client reads
+     * what the screens show in the warning colour, from 20 measured requests of the last hour on.
+     */
+    public function test_getStatus_processing_namesTheLimitAndWhetherItIsSlow(): void
+    {
+        $samples = static function (int $count, int $ms): void {
+            Db::query('TRUNCATE TABLE ' . Schema::table(Schema::SAMPLE));
+            for ($i = 0; $i < $count; $i++) {
+                Db::query('INSERT INTO ' . Schema::table(Schema::SAMPLE) . ' (sampled_at, ms, is_bulk) VALUES (?, ?, 0)',
+                    [gmdate('Y-m-d H:i:s', time() - 60 - $i), $ms]);
+            }
+        };
+        $processing = static fn(): array => self::api('getStatus', ['idSite' => 0])['processing'];
+
+        $samples(20, 1240);
+        $this->assertSame([20, 1240, 1000, true], array_values(array_intersect_key($processing(),
+            array_flip(['samples', 'p50Ms', 'limitMs', 'slow']))));
+        $samples(19, 1240);
+        $this->assertFalse($processing()['slow'], '19 requests say nothing');
+        $samples(20, 1000);
+        $this->assertFalse($processing()['slow'], 'the limit itself is not above it');
+
+        $settings = new SystemSettings();
+        $settings->slowTrackerMs->setValue(250);
+        $settings->save();
+        $samples(20, 300);
+        FakeAccess::clearAccess(false, [], [1], 'viewer');
+        $this->assertSame([250, true], [$processing()['limitMs'], $processing()['slow']], 'a viewer reads the setting too');
+    }
+
     /** Review L8 #9: anonymous visitors of a public dashboard read their website, never Matomo's own health. */
     public function test_anonymous_seesTheWebsiteButNotMatomoItself(): void
     {
@@ -619,10 +650,10 @@ class ApiTest extends IntegrationTestCase
     }
 
     /**
-     * Peter's 3a (2026-11-26) and the admin overview naming the side of a one-sided failure: of the addresses counted
-     * down, how many only the Matomo server finds down while a current result from outside reaches them
-     * (downFromServerOnly: the screens show them in amber, "Not reachable from the Matomo server"), and how many only
-     * the outside finds down (downFromOutsideOnly). Down stays down: the counts only say where it failed.
+     * The admin overview naming the side of a one-sided failure: of the addresses counted down, how many only the
+     * Matomo server finds down while a current result from outside reaches them (downFromServerOnly: the screens show
+     * them in amber, "Not reachable from the Matomo server"), and how many only the outside finds down
+     * (downFromOutsideOnly). Down stays down: the counts only say where it failed.
      */
     public function test_getSitesOverview_withOutside_namesTheSideOfAOneSidedFailure(): void
     {
@@ -996,7 +1027,7 @@ class ApiTest extends IntegrationTestCase
         $this->assertSame('UTC', $row['timezone']);
     }
 
-    /** Peter, 2026-11-25, "a)": a Tag Manager container counts with Matomo, served by the Matomo server. */
+    /** A Tag Manager container counts with Matomo, served by the Matomo server. */
     public function test_getSitesOverview_countsContainersWithMatomo(): void
     {
         $targets = new TargetStore();
@@ -1020,7 +1051,7 @@ class ApiTest extends IntegrationTestCase
         $this->assertSame([], $rows[1]['containersDown']);
     }
 
-    /** Peter, 2026-11-25, "a)": the strips as the screens group them, the container in Matomo's. */
+    /** The strips as the screens group them, the container in Matomo's. */
     public function test_getTimeline_groups_containerInMatomosStrip(): void
     {
         $targets = new TargetStore();
@@ -1056,7 +1087,7 @@ class ApiTest extends IntegrationTestCase
         $cell(['idSite' => 1, 'group' => 'matomo']);
     }
 
-    /** Peter's D2: the hour strip. Hours for a day, local days for a week; up, partial, down and nothing measured. */
+    /** The hour strip: hours for a day, local days for a week; up, partial, down and nothing measured. */
     public function test_getTimeline_hoursForADay_daysForAWeek(): void
     {
         $row = fn(string $hour, int $measured, int $up): array => ['idtarget' => $this->web, 'hour' => $hour,

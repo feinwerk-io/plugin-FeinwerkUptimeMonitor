@@ -17,7 +17,7 @@ use Twig\TwigFilter;
 /**
  * The tip line template rendered with Twig itself (not a string search): a link inside Matomo (the connector in the
  * instance's own Marketplace, external = false) opens in the same tab. `|default(true)` turned false into true, because
- * Twig's default filter also replaces empty values (found by Live Dashboard, 2026-11-19).
+ * Twig's default filter also replaces empty values (found by Live Dashboard).
  */
 class PromoTemplateTest extends TestCase
 {
@@ -83,5 +83,5 @@ class PromoTemplateTest extends TestCase
         self::assertStringNotContainsString('data-fwpromo-demo', $html);
     }
 
-    // the kit's context box (_promoBox.twig) is not part of this plugin: Peter defined no boxes for it (promotions 7b)
+    // the kit's context box (_promoBox.twig) is not part of this plugin: it shows no boxes
 }

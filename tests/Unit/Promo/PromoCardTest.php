@@ -14,8 +14,8 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoCard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoLine;
 
 /**
- * Where the board shows its promotion and the card in its dashboard widgets (Peter, 2026-11-19: the tip line under the
- * board page, the card in the dashboard widgets; the kit's single-card form).
+ * Where the board shows its promotion and the card in its dashboard widgets (the tip line under the board page, the
+ * card in the dashboard widgets; the kit's single-card form).
  *
  * @group Plugins
  * @group FeinwerkUptimeMonitor

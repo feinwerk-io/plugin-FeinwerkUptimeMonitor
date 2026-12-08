@@ -12,9 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /**
- * At least English, German, French, Spanish and Italian (Peter, 2026-11-19: "bitte alle Plugins mindestens in
- * französisch, spanisch, italienisch, deutsch, englisch ausliefern"): every language file holds the keys of en.json in
- * its order (alphabetical), with the same placeholders, without en or em dashes and without URLs.
+ * At least English, German, French, Spanish and Italian: every language file holds the keys of en.json in its order
+ * (alphabetical), with the same placeholders, without en or em dashes and without URLs.
  *
  * @group FeinwerkUptimeMonitor
  */

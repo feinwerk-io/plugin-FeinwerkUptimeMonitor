@@ -19,10 +19,10 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Regressions from Campaign Score's review of the connector installer (2026-11-19; test shape from Conversions API):
- * the page opens without a website in the request (it ran setGeneralVariablesView(), which needs idSite), follows
- * Matomo's frame rule for admin pages, the click action sends a super user to the admin home when there is nothing to
- * offer, and it stops when Matomo's password check sends the user to its page.
+ * Regressions from Campaign Score's review of the connector installer (test shape from Conversions API): the page opens
+ * without a website in the request (it ran setGeneralVariablesView(), which needs idSite), follows Matomo's frame rule
+ * for admin pages, the click action sends a super user to the admin home when there is nothing to offer, and it stops
+ * when Matomo's password check sends the user to its page.
  *
  * @group FeinwerkUptimeMonitor
  */
@@ -112,7 +112,7 @@ class ConnectorInstallerControllerTest extends IntegrationTestCase
     }
 
     /**
-     * Regression (Auth SAML, 2026-11-23): right after Matomo's password step the old nonce can fail Matomo's referrer
+     * Regression (Auth SAML): right after Matomo's password step the old nonce can fail Matomo's referrer
      * check. Nothing is installed; the page comes back with a fresh button and a note instead of an error page.
      */
     public function test_a_stale_click_brings_the_page_back_with_a_fresh_button(): void

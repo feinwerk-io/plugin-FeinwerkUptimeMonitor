@@ -70,7 +70,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     the day follows. Below it are the key figures: the tracker's processing time and the soonest certificate expiry
     (with its host when that host has all of them). The processing time has the warning colour when the last hour's median
     is above the setting "Slow tracker from (ms)" and rests on at least 20 measured requests, the least that Sentinel's
-    check "Slow tracker" needs to take the processing time too.
+    check "Slow tracker" needs to take the processing time too. The note under it then names the limit; for super users
+    the limit is a link to that setting.
   - **The hour strips,** one for Matomo and one for the website: every hour of the day (every day of longer periods) as
     reachable, partly reachable, not reachable or not measured, with the uptime at its end (and the measured share when
     less than 95 % of the time was measured). A period without any measurement is one line, and before the first
@@ -78,10 +79,16 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   - **The tracker's processing time** under the strips, in the same columns (users who may see Matomo's own part): one
     bar per hour, or per day of longer periods, as high as the median of the tracking requests measured in it, a thin
     line that 95 % of them stayed below, the highest median in milliseconds above its bar and at the row's end the
-    median of the hours or days shown. Point at or tap a bar, or move to it with the arrow keys, for its time span,
+    median of the hours or days shown. When the tracker was slow in the period shown, a line in the warning colour under
+    that median says for how long: in hours for a day or a range of two days ("12 hours above 1,000 ms"), in days for
+    longer periods ("3 days above 1,000 ms"). An hour or day counts when its median is above the setting "Slow tracker from (ms)" and at least 20
+    tracking requests were measured in it; past hours and days are judged by the current value of the setting. Point at
+    or tap a bar, or move to it with the arrow keys, for its time span,
     median, 95 % value, maximum and number of requests. A bar far above the others continues above a small gap instead
-    of flattening them; when more than a quarter of the hours or days are that slow, the bars show how slow. The time axis
-    under the row names the hours, days or months between its two ends, on phones every second of them. Days are UTC days. The single tracking requests measured are kept for two days; the days before
+    of flattening them; when more than a quarter of the hours or days shown are that slow (more than half while fewer than
+    eight are shown), the bars show how slow. The time axis
+    under the row (on a page without the row, under the last strip) names the hours, days or months between its two
+    ends, on phones every second of them. Days are UTC days. The single tracking requests measured are kept for two days; the days before
     the update to version 5.6.0, except the last ones before it, have an approximation from their hours instead, and so
     has a day that began more than two days before the first check run ever. Without tracking requests in the period the
     row shows the response times of the tracker endpoint's checks and says so.
@@ -96,7 +103,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   Times follow the website's timezone. Admins of the website change the check targets with **Edit check targets** and
   check at once with **Check now** (once a minute).
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
-  first and, when something is down, only what failed, with a link to the uptime page.
+  first and, when something is down, only what failed, with a link to the uptime page. In a narrow dashboard column
+  (below about 400 pixels) "Uptime: Matomo" shows its key figures as short rows, like Matomo's sparkline rows.
 - **Administration > Diagnostic > Uptime Monitor** (super users): all websites in one list (on phones one block per
   website), Matomo first, the soonest certificate in the warning or critical colour as on the uptime page, and checks
   and alerts as status rows: whether a system cron runs the checks (else the cron line to copy) and whether alerts go
@@ -238,7 +246,9 @@ part inside the requested period (`startInPeriod`, `durationInPeriodSeconds`): a
 of `getSitesOverview` the level of its soonest certificate (`certificateLevel`: ok, warning, critical or expired).
 `getStatus` says for each address whether the Matomo server never checks it (`serverRefuses`, for example a private
 address while private addresses are not allowed in the settings): such an address is not checkable from the moment it
-is set. For super users it also names the PHP functions the latest check run did not find (`disabledPhpFunctions`, for
+is set. With `idSite=0` its `processing` names the last hour's processing time of tracking requests together with the
+setting "Slow tracker from (ms)" (`limitMs`) and whether the screens show it in the warning colour (`slow`: the median
+above the limit, from 20 measured requests on). For super users it also names the PHP functions the latest check run did not find (`disabledPhpFunctions`, for
 example `curl_exec` on a server whose php.ini lists it under `disable_functions`): until they are allowed again, the
 addresses with the note `php_disabled` cannot be checked. `transport` names for super users how the server's PHP sends
 the checks: `curl_multi` (side by side), `curl_exec` (one after the other, where `curl_multi_exec` is disabled),
@@ -254,7 +264,10 @@ the note `internet_off`. For super users `cron` says whether a system cron runs 
 hour or day with a check or a tracking request, with its median, 95 % value, maximum and number of measurements, and
 how many of its checks succeeded (`upSamples`). With `targetKey=processing` it is the tracker's processing time of real
 tracking requests; a day's median and 95 % value are those of all its measured requests, or an approximation for the
-days named under Usage.
+days named under Usage. Each of these hours or days also says whether it counts as slow (`slow`: its median above the
+setting "Slow tracker from (ms)", from 20 measured requests on, the rule of `getStatus`; past hours and days too are
+judged by the setting's current value, an earlier value is not kept); Visitors > Uptime counts them under the tracker's
+row ("3 hours above 1,000 ms").
 
 | Method | Example |
 |---|---|

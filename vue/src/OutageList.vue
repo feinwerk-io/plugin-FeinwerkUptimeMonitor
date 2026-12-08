@@ -4,15 +4,14 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The outages of the period, newest first: a table, and on a narrow page (phones, a narrow
-  dashboard column) a list like the addresses' (B1): start and duration on the first line,
-  what on the second, the cause on the third, each value with its name for screen readers.
-  Final review D1: outages of one group at the same time are one row naming its addresses; on a
-  past day or a longer period a row's duration is its part inside it ("30 min of 1 h"). With
-  results from outside (follow-up D1, Peter, 2026-11-26): one row also when both sides saw it
-  (outages.ts outageRows). D3 (Peter, 2026-11-26, "Ansonsten alle wie empfohlen umsetzen"): the
-  table has no column for the side either; like the narrow list it follows the cause in muted words
-  ("no connection, from the Matomo server", "..., from the Matomo server and from outside").
+  The outages of the period, newest first: a table, and on a narrow page (phones, a narrow dashboard
+  column) a list like the addresses' (B1): start and duration on the first line, what on the second,
+  the cause on the third, each value with its name for screen readers. Final review D1: outages of
+  one group at the same time are one row naming its addresses; on a past day or a longer period a
+  row's duration is its part inside it ("30 min of 1 h"). With results from outside (follow-up D1):
+  one row also when both sides saw it (outages.ts outageRows). D3: the table has no column for the
+  side either; like the narrow list it follows the cause in muted words ("no connection, from the
+  Matomo server", "..., from the Matomo server and from outside").
 -->
 <template>
   <div class="fwum-outages">
@@ -161,7 +160,7 @@ export default defineComponent({
     /** a past day or a longer period: durations are the part inside it */
     past: { type: Boolean, default: false },
     language: { type: String, default: '' },
-    /** the website's timezone (Peter's 6a) */
+    /** the website's timezone */
     timezone: { type: String, default: '' },
     /** the rows of the period that were loaded (the list shows the first ones) */
     total: { type: Number, default: 0 },

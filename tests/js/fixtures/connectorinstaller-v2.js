@@ -2,9 +2,7 @@
  * Feinwerk kit: the connector installer page. One click only: the button turns into a progress label and ignores
  * further clicks while Matomo downloads and activates the connector (a plain link otherwise starts a second run).
  *
- * Every Feinwerk plugin ships this file, in different versions, and Matomo merges all copies (Peter, 2026-11-24: "Es kann
- * generell viele gleichzeitig aktive plugins geben, die den Kit tragen. Das muss funktionieren, selbst wenn das der fall
- * ist."). So one click is one action, whatever the number and versions of the copies:
+ * Every Feinwerk plugin ships this file, in different versions, and Matomo merges all copies. So one click is one action, whatever the number and versions of the copies:
  * - window.fwciKit: a copy binds only when no equal or newer copy did;
  * - a capture listener notes on the click whether the button was already busy before any copy's handler ran
  *   (fwciWasBusy); the decision uses that, never the attribute an earlier handler of the same click just set (version 1

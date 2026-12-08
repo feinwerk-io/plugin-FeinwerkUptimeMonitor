@@ -47,6 +47,10 @@ export interface Processing {
   maxMs: number | null;
   from: string;
   to: string;
+  /** the super users' setting "Slow tracker from (ms)" */
+  limitMs?: number;
+  /** p50Ms is above limitMs from 20 measured requests on (the server's rule, as Sentinel's U04) */
+  slow?: boolean;
 }
 
 export interface Status {
@@ -81,6 +85,11 @@ export interface SeriesPoint {
   uptimePercent: number | null;
   /** with a grain: how many of the samples the values come from (the checks that succeeded) */
   upSamples?: number;
+  /**
+   * with a grain, the processing time only: the server judges this hour or day slow (its median
+   * above the limit "Slow tracker from (ms)", from 20 measured requests on)
+   */
+  slow?: boolean;
 }
 
 /** One cell of the hour strip (API getTimeline): an hour, or a day for longer periods. */
@@ -123,7 +132,7 @@ export interface AddressRow {
    * outside reaches it (3a)
    */
   tone: string;
-  /** Peter's 3a: down only from the Matomo server while the outside reaches it now */
+  /** down only from the Matomo server while the outside reaches it now */
   serverOnlyDown: boolean;
   /**
    * its response in a few words, as one line shows it (with results from outside, P2: the first
@@ -289,12 +298,6 @@ export interface ScreenConfig {
   internetOff?: boolean;
   /** admin page: Matomo's own addresses answer only after the redirect to https (https_redirect) */
   httpsRedirect?: boolean | null;
-  /**
-   * 5.7.0, P4: the super users' setting "Slow tracker from (ms)" and the least measured requests of
-   * the last hour it takes (both as Sentinel's check U04); null on screens without the figure and
-   * for anonymous viewers
-   */
-  slowTracker?: { ms: number; samples: number } | null;
   /** anonymous viewers get no data about Matomo itself (API idSite 0) */
   isAnonymous?: boolean;
   /** the kit's tip line (Promo\PromoLine::current()): admins only, never embedded */

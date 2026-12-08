@@ -21,8 +21,8 @@ const PAGE = '<!doctype html><html><body>'
     + '<section data-fwpromo-id="b2" data-fwpromo-days="30"><button type="button" data-fwpromo-close>x</button></section>'
     + '</div></div></body></html>';
 const SINGLE = '<!doctype html><html><body><div class="matomo-widget" id="w">' + card('s1-card') + '</div></body></html>';
-// pausable places (version 5, Peter 2026-11-24: "Ein × blendet alles 30 Tage aus", for Page Filter Report "Ja, Kachel
-// und Karten"): any x empties the place for 30 days, the closed item stays away 90 days, then the next one shows
+// pausable places (version 5): any x empties the place for 30 days, the closed item stays away 90 days, then the next
+// one shows
 const card90 = (id) => card(id).replace('data-fwpromo-days="30"', 'data-fwpromo-days="90"');
 const PAUSE_PAGE = '<!doctype html><html><body><a id="start" href="#">start</a>'
     + '<div id="dashboardWidgetsArea"><div class="matomo-widget" id="report"><table></table>'
@@ -75,8 +75,14 @@ const close = async (page, id) => {
 };
 
 (async () => {
-    const args = process.env.FW_BROWSER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
-    const browser = await chromium.launch({ executablePath: process.env.FW_BROWSER_CHROME, args });
+    // Chrome's sandbox on (house rule, devtools docs/browser.md): Playwright's default chromiumSandbox false would add
+    // --no-sandbox itself; only the runner's emergency root mode sets FW_BROWSER_NO_SANDBOX=1
+    const NO_SANDBOX = process.env.FW_BROWSER_NO_SANDBOX === '1';
+    const browser = await chromium.launch({
+        executablePath: process.env.FW_BROWSER_CHROME,
+        chromiumSandbox: !NO_SANDBOX,
+        args: NO_SANDBOX ? ['--no-sandbox'] : [],
+    });
     try {
         for (const order of [[2], [1, 2], [2, 1]]) {
             const label = 'order ' + order.join(' then ') + ': ';
@@ -154,8 +160,8 @@ const close = async (page, id) => {
                 await page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName)), 'BUTTON');
             await context.close();
         }
-        // Peter, 2026-11-24: many active plugins carry the kit, in different versions. 20 copies of versions 1, old 3
-        // and 4 behave like one: the same cards, each x hides one card, no error
+        // many active plugins carry the kit, in different versions. 20 copies of versions 1, old 3 and 4 behave like
+        // one: the same cards, each x hides one card, no error
         {
             const many = Array.from({ length: 20 }, (_, i) => [1, 'old3', 2][i % 3]);
             const { page, context } = await open(browser, PAGE, many);

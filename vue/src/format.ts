@@ -172,7 +172,7 @@ function formatIn(
   return dateFormat(language, zoned).format(new Date(iso));
 }
 
-/** Date and time in the website's timezone (Peter's 6a, like Matomo's reports). */
+/** Date and time in the website's timezone (like Matomo's reports). */
 export function dateTime(iso: string, language: string, timezone = ''): string {
   return formatIn(iso, language, timezone, { dateStyle: 'medium', timeStyle: 'short' }, true);
 }
@@ -451,14 +451,13 @@ export function statusOf(c: StatusCounts): { outcome: string; text: string } {
 }
 
 /**
- * statusOf naming the side of a one-sided failure (Peter, 2026-11-26, 3a): when every address
- * counted down fails only from the Matomo server while the outside reaches it, amber and "not
- * reachable from the Matomo server" (visitors still reach it; it stays down); when every one fails
- * only from outside, "... from outside" in statusOf's colour. Else, and without results from
- * outside (both counts 0), statusOf. side: FromServer or FromOutside when it names one (the
- * admin page's container line names the same side). Follow-up W2 (Peter, 2026-11-26): while
- * results from outside show (twoSided), "Not checkable from the Matomo server", the server's name
- * of the cells and status rows, instead of "from this server".
+ * statusOf naming the side of a one-sided failure: when every address counted down fails only from
+ * the Matomo server while the outside reaches it, amber and "not reachable from the Matomo server"
+ * (visitors still reach it; it stays down); when every one fails only from outside, "... from
+ * outside" in statusOf's colour. Else, and without results from outside (both counts 0), statusOf.
+ * side: FromServer or FromOutside when it names one (the admin page's container line names the same
+ * side). Follow-up W2: while results from outside show (twoSided), "Not checkable from the Matomo
+ * server", the server's name of the cells and status rows, instead of "from this server".
  *
  * @param fromServerOnly how many of the down ones only the Matomo server finds down (the latest
  *        result from outside reaches them, sides.ts aloneDown)

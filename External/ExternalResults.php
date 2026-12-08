@@ -26,7 +26,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\ContainerSource;
  * outages with their exact start and end, and the latest state per target, always with source `external`. The free
  * plugin itself never calls the outside service. A shared interface: change only with VERSION and an announcement.
  *
- * VERSION 2 (2026-11-26): targets(); writeHours() also recomputes the day rows of the past days it wrote; sources()
+ * VERSION 2: targets(); writeHours() also recomputes the day rows of the past days it wrote; sources()
  * gives every entry the same keys, with settingsUrl, alerts (whether the source itself sends alerts for outages;
  * false when the entry does not say) and resultsAt (when its latest results arrived; null when the entry does not
  * say); the event EVENT_TARGETS_CHANGED; endOutages() (also forgets the latest state from outside of those targets,

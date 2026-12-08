@@ -1,12 +1,13 @@
 // Behaviour checks of the uptime page's Vue app as built (vue/dist/FeinwerkUptimeMonitor.umd.js), mounted with Matomo's
-// Vue and a stand-in for CoreHome (translate from lang/en.json, the URL, AjaxHelper answering from fixtures): the answer
+// Vue and a stand-in for CoreHome (translate from lang/en.json, or de or fr, the URL, AjaxHelper answering from fixtures): the answer
 // for a past day and for now (5.1.5 review D1, D2), outage totals inside a period (F1), a day without measurements (D4),
 // the certificate figure (D3), the reasons for what cannot be checked (item 7), the dashboard card's one place and the
 // card itself (items 4, 5, 6 of the code review), results checked from outside next to the server's (B10), and the
 // admin overview's fold line and alert row with results checked from outside (F2, alert row). The clock is
 // pinned to NOW. Run it with tests/js/run-uptimepage-check.sh,
-// which puts Vue, the bundle, the English texts and the kit's promocard.js in as VUE, UMD, EN and KIT and starts it
-// through the devtools' browser runner (fw_browser_run). Exit 1 on a failure.
+// which puts Vue, the bundle, the English texts, the kit's promocard.js, the German and French texts and the compiled
+// uptime.less in as VUE, UMD, EN, KIT, LANGS and CSS and starts it through the devtools' browser runner (fw_browser_run).
+// Only the checks that measure a layout put CSS on their page. Exit 1 on a failure.
 const { chromium } = require(process.env.FW_SANDBOX_PLAYWRIGHT);
 
 const ORIGIN = 'http://fwum.test/';
@@ -21,10 +22,16 @@ function check(name, actual, expected) {
     console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ': ' + JSON.stringify(actual) + ' != ' + JSON.stringify(expected)));
 }
 
-/** Runs in the page before the bundle: CoreHome, the API fixtures, mount() and summary(). */
-function pageSetup(en, nowIso) {
+/**
+ * Runs in the page before the bundle: CoreHome, the API fixtures, mount() and summary(). The texts are English unless a
+ * scenario names another language of the plugin's (texts: 'de' or 'fr'); config.language sets only dates and numbers.
+ */
+function pageSetup(en, nowIso, others) {
     const NOW_MS = Date.parse(nowIso);
-    const texts = JSON.parse(en).FeinwerkUptimeMonitor;
+    const english = JSON.parse(en).FeinwerkUptimeMonitor;
+    const byLanguage = { en: english };
+    Object.keys(others || {}).forEach((language) => { byLanguage[language] = JSON.parse(others[language]).FeinwerkUptimeMonitor; });
+    let texts = english;
     const parsed = { value: { period: 'day', date: 'today' } };
 
     function translate(key, ...args) {
@@ -137,6 +144,16 @@ function pageSetup(en, nowIso) {
     function answer(scenario, params) {
         const method = params.method.replace('FeinwerkUptimeMonitor.', '');
         const id = Number(params.idSite);
+        // UI review of 5.8.0, B3: the target panel's list answers in the turns the scenario names ('fail', or 'hold' until
+        // the check calls fwumRelease()), then at once
+        if (method === 'getTargets' && (scenario.targetsTurns || []).length) {
+            const turn = scenario.targetsTurns.shift();
+            if (turn === 'fail') {
+                return Promise.reject(new Error('Something went wrong'));
+            }
+            const list = JSON.parse(JSON.stringify(scenario.targets || { targets: [], suggestions: [] }));
+            return new Promise((resolve) => { window.fwumRelease = () => resolve(list); });
+        }
         if ((scenario.fail || []).includes(method)) {
             return Promise.reject(new Error('Something went wrong'));
         }
@@ -216,6 +233,7 @@ function pageSetup(en, nowIso) {
     window.fwumAllRequests = [];
     window.fwumMount = function (scenario, element) {
         window.fwumScenario = scenario;
+        texts = byLanguage[scenario.texts || 'en'];
         window.fwumRequests = [];
         window.fwumSeriesRequests = [];
         window.fwumAllRequests = [];
@@ -296,6 +314,15 @@ function pageSetup(en, nowIso) {
         copy.querySelectorAll('.fwum-sr, .fwum-outages__narrow').forEach((e) => e.remove());
         return clean(copy);
     };
+    /** the text as seen, as one run of text (no space added between elements): "Tracker, median of the last hour" */
+    const flat = (node) => {
+        if (!node) {
+            return null;
+        }
+        const copy = node.cloneNode(true);
+        copy.querySelectorAll('.fwum-sr').forEach((e) => e.remove());
+        return copy.textContent.replace(/\s+/g, ' ').trim();
+    };
     window.fwumAdminSummary = function (root) {
         // the status rows by their role (P4 puts the row from outside right under the cron row)
         const alert = root.querySelector('.fwum-checks > li.fwum-checks__alerts');
@@ -367,8 +394,8 @@ function pageSetup(en, nowIso) {
             // as seen: the texts for screen readers apart (follow-up W5 gives agreeing rows one, cellAsides)
             rows: table ? Array.from(table.querySelectorAll('tbody tr:not(.fwum-group-row):not(.fwum-group-empty):not(.fwum-subrow)'))
                 .map((tr) => [tr.className.replace(/ ?fwum-row--split/, '')].concat(Array.from(tr.children).map(shown))) : null,
-            // Peter's answer to the 5.3.0 UI review, D2: a row the sides disagree on, then one sub-row per side (the side's
-            // name, its plain values; the tone of its response)
+            // D2 of the 5.3.0 UI review: a row the sides disagree on, then one sub-row per side (the side's name, its
+            // plain values; the tone of its response)
             subRows: table ? Array.from(table.querySelectorAll('tbody tr.fwum-subrow')).map((tr) => Array.from(tr.children).map(shown)) : null,
             subTones: table ? Array.from(table.querySelectorAll('tbody tr.fwum-subrow td.fwum-targets__text')).map((td) => {
                 const line = td.querySelector('.fwum-line'); return line ? Array.from(line.classList).filter((c) => c !== 'fwum-line').join(' ') : null; }) : null,
@@ -391,8 +418,8 @@ function pageSetup(en, nowIso) {
             allRequests: window.fwumAllRequests.slice(),
             formatters: window.fwumFormatters,
             hasMore: !!root.querySelector('.fwum-more'),
-            // tracker processing time by the hour (design 2026-11-28): the row under the strips, its bars (height of the
-            // median, of a bar above the usual ones its two pieces; the 95 % mark's place), the rest as read
+            // tracker processing time by the hour: the row under the strips, its bars (height of the median, of a bar
+            // above the usual ones its two pieces; the 95 % mark's place), the rest as read
             seriesRequests: window.fwumSeriesRequests.slice(),
             sparks: root.querySelectorAll('.fwum-figures__spark').length,
             sparkSizes: Array.from(root.querySelectorAll('.fwum-figures__spark svg')).map((e) => [e.getAttribute('width'), e.getAttribute('height')]),
@@ -429,6 +456,9 @@ function pageSetup(en, nowIso) {
                     dense: row.querySelector('.fwum-strip__cells').classList.contains('is-dense'),
                     max: max ? [clean(max), max.style.left, max.getAttribute('aria-hidden')] : null,
                     end: end ? [clean(end.querySelector('.fwum-sr')), clean(end.querySelector('.fwum-strips__figure')), clean(end.querySelector('.fwum-strips__measured'))] : null,
+                    // D1 (quick UI review of 5.7.0): how long the tracker was above the limit, a line of the row's end
+                    slow: end && end.querySelector('.fwum-strips__slow') ? clean(end.querySelector('.fwum-strips__slow')) : null,
+                    endParts: end ? Array.from(end.children).map((c) => c.className) : null,
                     axis: Array.from(row.querySelectorAll('.fwum-strip__axis span:not(.is-out)')).map(clean),
                     axisHidden: row.querySelector('.fwum-strip__axis') ? row.querySelector('.fwum-strip__axis').getAttribute('aria-hidden') : null,
                     axisPlaces: Array.from(row.querySelectorAll('.fwum-strip__axis span:not(.is-out)')).map((e) => e.style.left),
@@ -476,8 +506,11 @@ function pageSetup(en, nowIso) {
             // L9 (UI review of 5.4.0): the target panel's notice while Matomo's internet features are off
             panelNotice: clean(document.querySelector('.fwum-panel__notice')),
             panelOpen: !!document.querySelector('.fwum-panel'),
-            // cron hints (Peter, "machen laut empfehlung"): the muted line under the answer for super users, its link, the
-            // element right before it, and whether it reads as a warning
+            // W5: the list could not be loaded: what the panel says, and whether it offers to add
+            panelFailed: clean(document.querySelector('.fwum-panel__failed p')),
+            panelAdd: !!document.querySelector('.fwum-panel .fwum-add'),
+            // cron hints: the muted line under the answer for super users, its link, the element right before it, and
+            // whether it reads as a warning
             cronNote: (() => { const p = root.querySelector('.fwum-cron-note'); return p ? p.textContent.replace(/\s+/g, ' ').trim() : null; })(),
             cronLink: (() => { const a = root.querySelector('.fwum-cron-note a'); return a ? [a.textContent.trim(), a.getAttribute('href')] : null; })(),
             cronPlace: (() => { const p = root.querySelector('.fwum-cron-note'); return p ? [p.tagName, p.className,
@@ -524,9 +557,9 @@ function pageSetup(en, nowIso) {
                     .filter((c) => c !== 'fwum-line').join(' '))) : null,
             listClasses: Array.from(root.querySelectorAll('ul.fwum-targets:not(.fwum-outages__list) li')).map((li) => li.className),
             containerNote: clean(root.querySelector('.fwum-container-note')),
-            // follow-ups (Peter, 2026-11-26, "alle wie empfohlen"): W5 what screen readers hear in a Response cell
-            // besides its lines; D2 the strips as laid out (a row, or a pair: names and uptimes, then strip and lane);
-            // W3 the outage list's "ongoing"; W7, W8 raw texts with their no-break spaces
+            // follow-ups: W5 what screen readers hear in a Response cell besides its lines; D2 the strips as laid out
+            // (a row, or a pair: names and uptimes, then strip and lane); W3 the outage list's "ongoing"; W7, W8 raw
+            // texts with their no-break spaces
             cellAsides: table ? Array.from(table.querySelectorAll('tbody tr:not(.fwum-subrow) td.fwum-targets__text')).map((td) => {
                 const sr = td.querySelector('.fwum-sr'); return sr ? clean(sr) : null; }) : null,
             stripLayout: Array.from(root.querySelectorAll('.fwum-strips > :not(.fwum-legend)')).map((el) => (
@@ -540,12 +573,24 @@ function pageSetup(en, nowIso) {
             lanesRaw: Array.from(root.querySelectorAll('.fwum-strips__vantage')).map((e) => e.textContent.trim()),
             listRaw: Array.from(root.querySelectorAll('ul.fwum-targets:not(.fwum-outages__list) li')).map((li) => li.textContent),
             outageSourcesRaw: Array.from(root.querySelectorAll('table.fwum-outages__table tbody tr')).map((tr) => tr.lastElementChild.textContent.trim()),
-            // D3 (Peter's answer to the 5.3.0 UI review): the outage table's headings and its causes as read
+            // D3 of the 5.3.0 UI review: the outage table's headings and its causes as read
             outageHeads: Array.from(root.querySelectorAll('table.fwum-outages__table thead th')).map(clean),
             outageCausesRaw: Array.from(root.querySelectorAll('table.fwum-outages__table tbody tr')).map((tr) => tr.children[3].textContent.replace(/\s+/g, ' ').trim()),
             // UI review of 5.3.0, B1: the parts of each side line of the narrow list (the values one unit beside the name)
             sideUnits: Array.from(root.querySelectorAll('.fwum-targets__values--side')).map((v) => Array.from(v.children)
                 .map((c) => c.className.split(' ')[0])),
+            // quick UI review of 5.7.0: D3 the limit as a link to the settings; D2 the narrow Matomo widget's figures as
+            // rows (value, label and the muted clause as seen, the clause with what screen readers hear too, a sparkline);
+            // NIT 4 which strips carry an axis, and its classes
+            limitLinks: Array.from(root.querySelectorAll('a.fwum-limit-link')).map((a) => [clean(a), a.getAttribute('href'), a.getAttribute('title')]),
+            figureRows: Array.from(root.querySelectorAll('dl.fwum-figrows > div')).map((d) => [flat(d.querySelector('.fwum-figrows__value')),
+                flat(d.querySelector('dt')), !!d.querySelector('.fwum-figrows__spark svg')]),
+            figureRowsHeard: Array.from(root.querySelectorAll('dl.fwum-figrows > div > dt')).map((dt) => dt.textContent.replace(/\s+/g, ' ').trim()),
+            figureRowsSpark: (() => { const dl = root.querySelector('dl.fwum-figrows'); return dl ? dl.classList.contains('has-spark') : null; })(),
+            figureRowValueClasses: Array.from(root.querySelectorAll('dl.fwum-figrows .fwum-figrows__value')).map((e) => e.className),
+            figureRowSparkSizes: Array.from(root.querySelectorAll('dl.fwum-figrows .fwum-figrows__spark svg')).map((e) => [e.getAttribute('width'), e.getAttribute('height')]),
+            axisStrips: Array.from(root.querySelectorAll('.fwum-strips .fwum-strip')).map((e) => !!e.querySelector('.fwum-strip__axis')),
+            axisClasses: Array.from(root.querySelectorAll('.fwum-strip__axis')).map((e) => e.className),
         };
     };
 }
@@ -614,7 +659,8 @@ async function open(browser, kit) {
     await page.goto(ORIGIN);
     await page.addStyleTag({ content: '.fwum-strip__axis { font: 11px sans-serif; } .fwum-strip__axis span { white-space: nowrap; }' }); // as uptime.less: widths decide what fits
     await page.addScriptTag({ content: VUE });
-    await page.addScriptTag({ content: '(' + pageSetup.toString() + ')(' + JSON.stringify(EN) + ', ' + JSON.stringify(NOW) + ');' });
+    await page.addScriptTag({ content: '(' + pageSetup.toString() + ')(' + JSON.stringify(EN) + ', ' + JSON.stringify(NOW) + ', '
+        + JSON.stringify(LANGS) + ');' });
     await page.addScriptTag({ content: UMD });
     if (kit) {
         await page.addScriptTag({ content: KIT });
@@ -638,6 +684,24 @@ async function mounted(browser, data, after) {
                     button.click();
                 }
                 await new Promise((r) => requestAnimationFrame(() => r()));
+            }
+            // quick UI review of 5.7.0, B2: the trash icon in the target panel opens its confirm row
+            if (after === 'panelDelete') {
+                const pencil = root.querySelector('.fwum-tool[aria-label="Edit check targets"]');
+                if (pencil) {
+                    pencil.click();
+                }
+                await new Promise((r) => setTimeout(r, 50));
+                const trash = document.querySelector('.fwum-panel button[aria-label^="Remove: "]');
+                if (trash) {
+                    trash.click();
+                }
+                await new Promise((r) => setTimeout(r, 50));
+                const row = document.querySelector('.fwum-edit-list__confirm');
+                return Object.assign(window.fwumSummary(root), {
+                    confirmButtons: row ? Array.from(row.querySelectorAll('button')).map((b) => b.textContent.trim()) : null,
+                    focused: document.activeElement ? document.activeElement.textContent.trim() : null,
+                });
             }
             // quick UI review before 5.4.0, L2 and L3: the page's chip copies on plain HTTP the textarea way
             if (after === 'copy') {
@@ -861,17 +925,17 @@ async function outsideResults(browser) {
     check('B10 without a source: the page as before', [s.heads, s.outsideNote, s.strips], [['Address', 'Response', 'Uptime', 'Certificate'], null, ['Matomo', 'This website']]);
 
     s = await mounted(browser, behindRouter());
-    // P2 (Peter's 2a): the table answers once, with the columns of the page without results from outside
+    // P2: the table answers once, with the columns of the page without results from outside
     check('P2 active: one header row, as without a source', s.heads, ['Address', 'Response', 'Uptime', 'Certificate']);
     check('P2 active: the group rows span every column', s.colspans, ['4', '4']);
-    // D2 (Peter's answer to the UI review of 5.3.0): the row, then a sub-row per side, its name first, plain values
+    // D2 of the UI review of 5.3.0: the row, then a sub-row per side, its name first, plain values
     check('P2, D2 active: the sides disagree: the answering side first, each named once', [s.rows[3], s.subRows],
         [['is-up', 'www.example.com', '', '', '41 days'], [['Outside', '118 ms', '99.5%', ''], ['Matomo server', 'Not checkable', '', '']]]);
     check('P2 active: the sides agree: one value, no side', s.rows[0], ['is-up', 'Interface', '120 ms', '100%', '63 days']);
     check('P2 active: the tooltip names both sides', s.cellTitles[0], 'Checked from the Matomo server: 120\u00a0ms\nChecked from outside: 118\u00a0ms');
     check('B10 active: reachable from outside is an answer', s.lines[0], { cls: 'is-up', muted: false, text: 'Everything reachable checked 5 minutes ago' });
     check('B10 active: no note about what this server cannot check', s.nc, null);
-    // P1 (Peter's 1a): each group named once, its thin lane from outside under its strip
+    // P1: each group named once, its thin lane from outside under its strip
     check('P1 active: a lane from outside under each group\'s strip', s.strips, ['Matomo', 'from outside', 'This website', 'from outside']);
     check('B10 active: no line about paused checks', s.outsideNote, null);
 
@@ -1095,11 +1159,11 @@ async function review520(browser) {
 }
 
 /**
- * Next release (Peter, 2026-11-26, verbatim "1a, 2a, 3a"): P1 one strip per group with a thin lane from outside and one
- * time axis; P2 the table answers once and names the side only where the sides disagree, the narrow list and the
- * widgets too; 3a an address down only from the Matomo server while the outside reaches it reads amber "Not reachable
- * from the Matomo server", down from outside stays red; P3 the past day's minutes seen only from outside; review of the
- * 5.2.0 fixes NIT 2. Without a source of results from outside nothing changes.
+ * Next release: P1 one strip per group with a thin lane from outside and one time axis; P2 the table answers once and
+ * names the side only where the sides disagree, the narrow list and the widgets too; 3a an address down only from the
+ * Matomo server while the outside reaches it reads amber "Not reachable from the Matomo server", down from outside
+ * stays red; P3 the past day's minutes seen only from outside; review of the 5.2.0 fixes NIT 2. Without a source of
+ * results from outside nothing changes.
  */
 async function nextRelease(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -1114,9 +1178,10 @@ async function nextRelease(browser) {
         outsideMeasured: true, config: { external: ACTIVE },
     }, extra));
 
-    // P1: without a source the page keeps each strip's own axis and no lane
+    // P1: without a source the page has no lane; NIT 4 (L8 review of 5.7.0): one axis, under the last strip
     let s = await mounted(browser, scenario({ config: { external: null } }));
-    check('P1 without a source: each strip with its axis, no lane', [s.axes, s.lanes, s.strips], [2, 0, ['Matomo', 'This website']]);
+    check('P1 without a source: no lane, one axis under the last strip (NIT 4)', [s.axes, s.axisStrips, s.lanes, s.strips],
+        [1, [false, true], 0, ['Matomo', 'This website']]);
     s = await mounted(browser, both());
     check('P1 each group named once, a thin lane from outside under its strip', s.strips, ['Matomo', 'from outside', 'This website', 'from outside']);
     check('P1 two lanes and one time axis', [s.lanes, s.axes], [2, 1]);
@@ -1214,12 +1279,12 @@ async function nextRelease(browser) {
 }
 
 /**
- * Follow-ups (Peter, 2026-11-26, verbatim "alle wie empfohlen"): D1 the outage list answers once (an outage of a group
- * seen from both sides is one row, "Checked from: Both", as the answer counts it); D2 phones: both names and uptimes
- * above each strip pair, the axis right under the last lane; D3 widgets: a side that cannot check an address adds no
- * line; W2 "the Matomo server" in the answer line, the note and the admin fold while results from outside show; W3
- * "ongoing" of an outage only the Matomo server sees stays red; W5 the outside's value of an agreeing row for screen
- * readers; W8 "Matomo server" never breaks inside. Without a source nothing changes.
+ * Follow-ups: D1 the outage list answers once (an outage of a group seen from both sides is one row, "Checked from:
+ * Both", as the answer counts it); D2 phones: both names and uptimes above each strip pair, the axis right under the
+ * last lane; D3 widgets: a side that cannot check an address adds no line; W2 "the Matomo server" in the answer line,
+ * the note and the admin fold while results from outside show; W3 "ongoing" of an outage only the Matomo server sees
+ * stays red; W5 the outside's value of an agreeing row for screen readers; W8 "Matomo server" never breaks inside.
+ * Without a source nothing changes.
  */
 async function followUps(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -1263,7 +1328,7 @@ async function followUps(browser) {
     s = await mounted(browser, scenario({ date: DAY, config: { external: null }, incidents: [local('08:00', '09:00'), outside('08:30', '09:30')] }));
     check('D1 without a source: the rows as before', s.outages, [['Nov 25, 2026, 8:00 AM', '1 h', 'www.example.com', 'no answer within 10 seconds']]);
 
-    // W3 (Peter's 6a): an outage only the Matomo server sees (3a) keeps its side and its red "ongoing"; W8 the name whole
+    // W3: an outage only the Matomo server sees (3a) keeps its side and its red "ongoing"; W8 the name whole
     const serverOnly = (extra) => scenario(Object.assign({
         status: { 0: matomoBoth(), 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { days: 41, outside: 'up' }),
             target(CONTAINER, 'container', CONTAINER_URL, 'down', { days: 63, error: 'http_status', httpStatus: 403, outside: 'up' })] },
@@ -1291,7 +1356,8 @@ async function followUps(browser) {
     check('D2 narrow: a group without results from outside keeps its row, with the axis', [s.stripLayout, s.axes],
         [[['Matomo 100%', 'from outside 100%', 'strip', 'lane'], 'row'], 1]);
     s = await mounted(browser, scenario({ width: 390, config: { external: null } }));
-    check('D2 narrow without a source: each strip its row and axis, as before', [s.stripLayout, s.axes, s.strips], [['row', 'row'], 2, ['Matomo', 'This website']]);
+    check('D2 narrow without a source: each strip its row, one axis under the last (NIT 4 of the L8 review of 5.7.0)', [s.stripLayout, s.axes, s.axisStrips, s.strips],
+        [['row', 'row'], 1, [false, true], ['Matomo', 'This website']]);
 
     // D3 widgets: a side that cannot check the address adds no line (a green widget stays one line per address)
     const privateOutside = (extra) => scenario(Object.assign({
@@ -1341,12 +1407,11 @@ async function followUps(browser) {
 }
 
 /**
- * Review fixes before 5.3.0 (Peter's standing order, verbatim "alle offenen punkte umsetzen"). L8 blocker: 3a never
- * shows a real outage as amber: amber only when the outside's "up" is newer than the start of the server's failure (its
- * open outage, else its failing check) and no outage seen from outside is open for the address; the cause names a side
- * by the same rule. NIT 2 the answer lines worst first by their own colour; NIT 3 an outside without a current result
- * adds no words; NIT 4 P3 per address; UI review B1 the side lines' values one unit; L2, L3, L4. Without a source nothing
- * changes.
+ * Review fixes before 5.3.0. L8 blocker: 3a never shows a real outage as amber: amber only when the outside's "up" is
+ * newer than the start of the server's failure (its open outage, else its failing check) and no outage seen from
+ * outside is open for the address; the cause names a side by the same rule. NIT 2 the answer lines worst first by their
+ * own colour; NIT 3 an outside without a current result adds no words; NIT 4 P3 per address; UI review B1 the side
+ * lines' values one unit; L2, L3, L4. Without a source nothing changes.
  */
 async function review530(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -1511,10 +1576,10 @@ async function review530(browser) {
 }
 
 /**
- * Peter's answer to the three design proposals of the UI review before 5.3.0, verbatim "Ansonsten alle wie empfohlen
- * umsetzen": D1 the lower of a group's two uptimes at the end of its strips is the bold one; D2 a table row the sides
- * disagree on gets one indented sub-row per side (its name, its plain values); D3 the outage table without the "Checked
- * from" column, the side after the cause in muted words. Without a source nothing changes.
+ * The three design proposals of the UI review before 5.3.0: D1 the lower of a group's two uptimes at the end of its
+ * strips is the bold one; D2 a table row the sides disagree on gets one indented sub-row per side (its name, its plain
+ * values); D3 the outage table without the "Checked from" column, the side after the cause in muted words. Without a
+ * source nothing changes.
  */
 async function design530(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -1587,11 +1652,11 @@ async function design530(browser) {
 }
 
 /**
- * The last findings before 5.3.0 (Peter's standing order, verbatim "alle offenen punkte umsetzen"): the review of the
- * 5.3.0 fixes (SHOULD 1: the other side's outage counts as open while it ended at or after the failing side's latest
- * failing check; SHOULD 2: the other side's result counts only beyond the margin, external.sidesMargin, 120 s by default)
- * and the quick UI review (QB1 the muted uptime in normal weight under Morpheus's bold strong; QL1 the side named once;
- * QL2 an uncounted "up" muted; QL4 the address for screen readers in a sub-row).
+ * The last findings before 5.3.0: the review of the 5.3.0 fixes (SHOULD 1: the other side's outage counts as open while
+ * it ended at or after the failing side's latest failing check; SHOULD 2: the other side's result counts only beyond
+ * the margin, external.sidesMargin, 120 s by default) and the quick UI review (QB1 the muted uptime in normal weight
+ * under Morpheus's bold strong; QL1 the side named once; QL2 an uncounted "up" muted; QL4 the address for screen
+ * readers in a sub-row).
  */
 async function final530(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -1960,11 +2025,15 @@ async function figuresAndReasons(browser) {
     let s = await mounted(browser, scenario({ width: 300, status: shop, config: { variant: 'site' } }));
     check('D3: the shared certificate names its host', s.figures.find((f) => f[0] === 'Certificate'),
         ['Certificate', '41 days', 'www.example.com']);
-    // Matomo's widget for a viewer without Matomo's URLs: no host to name, none exposed
-    s = await mounted(browser, scenario({ width: 300, status: { 0: matomoTargets(false), 1: [] },
+    // Matomo's widget for a viewer without Matomo's URLs: no host to name, none exposed (from 400 px on its figures, below
+    // them its rows: D2 of the quick UI review of 5.7.0)
+    s = await mounted(browser, scenario({ width: 420, status: { 0: matomoTargets(false), 1: [] },
         config: { variant: 'matomo', isSuperUser: false, isAdmin: false } }));
     check('D3: Matomo\'s certificate without its URLs names nothing', s.figures.find((f) => f[0] === 'Certificate'),
         ['Certificate', '63 days']);
+    s = await mounted(browser, scenario({ width: 300, status: { 0: matomoTargets(false), 1: [] },
+        config: { variant: 'matomo', isSuperUser: false, isAdmin: false } }));
+    check('D3: ... in its narrow rows neither', s.figureRows.find((f) => f[0] === '63 days'), ['63 days', 'Certificate', false]);
     // the page with differing certificates: the soonest one's address
     s = await mounted(browser, scenario({}));
     check('D3: differing certificates: the soonest one\'s address', s.figures.find((f) => f[0] === 'Certificate'),
@@ -2014,7 +2083,7 @@ async function robustness1(browser) {
     check('php_disabled next to an unreachable one: Why? and the link for that one', [s.whyButton, s.allowPrivateLink, s.why.indexOf('firewall') > 0],
         [true, true, true]);
 
-    // Matomo's internet features are off (Peter's 2a): the page says so, naming the setting; super users get the opt-in
+    // Matomo's internet features are off: the page says so, naming the setting; super users get the opt-in
     const off = { 0: ['ui', 'tracker', 'js'].map((k) => target(k, k, MATOMO_URL + k, 'not_checkable', { error: null, note: 'internet_off' })),
         1: [target(WEB, 'web', 'https://www.example.com/', 'not_checkable', { error: null, note: 'internet_off' })] };
     // UI review of 5.4.0, L1 (one voice for the server administrator) and L2 (the other way, what the opt-in allows,
@@ -2125,12 +2194,12 @@ async function robustness1(browser) {
 }
 
 /**
- * UI review of 5.4.0, the four design proposals (Peter, verbatim: "go", to "P1 to P4, recommendation a each") and the
- * clear text items: P1 the short cause in the answer line's detail slot, P3 each address's own cause in its Response
- * cell, P4 a past day keeps the current state inside the muted Now line, P2 the admin page's server rows in one list with
- * the config lines as chips with Copy; L1 one voice for the server administrator, L6 the tracker address field named and
- * linked, L8 the cron row while nothing is sent, L9 the target panel says why it finds nothing. The guards first: a
- * normal instance without these states reads as before.
+ * UI review of 5.4.0, the four design proposals P1 to P4 and the clear text items: P1 the short cause in the answer
+ * line's detail slot, P3 each address's own cause in its Response cell, P4 a past day keeps the current state inside
+ * the muted Now line, P2 the admin page's server rows in one list with the config lines as chips with Copy; L1 one
+ * voice for the server administrator, L6 the tracker address field named and linked, L8 the cron row while nothing is
+ * sent, L9 the target panel says why it finds nothing. The guards first: a normal instance without these states reads
+ * as before.
  */
 async function design540(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null, alerts: false };
@@ -2308,6 +2377,17 @@ async function design540(browser) {
     check('L9 the panel, a website admin: the neutral line', [s.panelOpen, s.panelNotice], [true, 'The checks are switched off on this Matomo server.']);
     s = await mounted(browser, scenario({}), 'panel');
     check('L9 guard: internet on, no notice in the panel', [s.panelOpen, s.panelNotice], [true, null]);
+    // B2 (quick UI review of 5.7.0): the delete confirm puts Cancel first and gives it the focus
+    s = await mounted(browser, scenario({ targets: { targets: [{ targetKey: 'web:1', kind: 'web', url: 'https://shop.example/',
+        urlSource: 'manual', enabled: true, lastCheckedAt: null }], suggestions: [] } }), 'panelDelete');
+    check('B2 the delete confirm: Cancel first and focused, Enter never deletes', [s.confirmButtons, s.focused],
+        [['Cancel', 'Remove'], 'Cancel']);
+    // W5 (quick UI review of 5.7.0): the panel's list could not be loaded: it says so of the addresses, and nothing is added
+    // to a list nobody saw
+    s = await mounted(browser, scenario({ fail: ['getTargets'] }), 'panel');
+    check('W5 the panel\'s list failed: named, no add form', [s.panelFailed, s.panelAdd], ['The addresses could not be loaded.', false]);
+    s = await mounted(browser, scenario({}), 'panel');
+    check('W5 guard: the list loaded, the add form is there', [s.panelFailed, s.panelAdd], [null, true]);
 
     // P2, L6, L8: the admin page
     const site = (idSite, name, counts) => Object.assign({ idSite, name, timezone: 'UTC', targets: 1, off: 0, up: 0, down: 0,
@@ -2367,7 +2447,8 @@ async function fixes540(browser) {
     check('NIT 3 Berlin, 25 October: 25 cells, the two 2:00 AM named by their zone', s.stripTexts.map((cells) => [cells.length].concat(cells.slice(1, 5))),
         Array(2).fill([25, '1:00 AM: uptime 100%, measured 100% of the time', '2:00 AM GMT+2: uptime 100%, measured 100% of the time',
             '2:00 AM GMT+1: uptime 100%, measured 100% of the time', '3:00 AM: uptime 100%, measured 100% of the time']));
-    check('NIT 3 Berlin, 25 October: the axis as before', s.stripAxes, Array(2).fill(['12:00 AM', '11:00 PM']));
+    // NIT 4 (L8 review of 5.7.0): one axis with the marks under the last strip; on the 25 hour day 6, 12 and 18 o'clock once
+    check('NIT 3 Berlin, 25 October: one axis, its marks at the local hours', s.stripAxes, [['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM']]);
     s = await mounted(browser, scenario({ date: '2026-03-29', config: BERLIN, cellsAt: { grain: 'hour', end: '2026-03-29T22:00:00Z',
         starts: hours('2026-03-28T23:00:00Z', 23) } }));
     check('NIT 3 guard Berlin, 29 March: 23 cells, no zone named', s.stripTexts.map((cells) => [cells.length].concat(cells.slice(1, 3))),
@@ -2379,10 +2460,9 @@ async function fixes540(browser) {
 }
 
 /**
- * Last fixes before 5.4.0 (quick UI review, /root/fw-docs/uptimemonitor/ui-review-540-quick.md): R1 a past day's address
- * without measurements, Q1 an outage of one failed check that the checks stopping ended there, L1 the server's cause
- * once with results from outside, L2 the page's opt-in line as the admin page's chip, L3 each Copy named and "Copied"
- * announced, L4 the wording.
+ * Last fixes before 5.4.0 (quick UI review): R1 a past day's address without measurements, Q1 an outage of one failed
+ * check that the checks stopping ended there, L1 the server's cause once with results from outside, L2 the page's
+ * opt-in line as the admin page's chip, L3 each Copy named and "Copied" announced, L4 the wording.
  */
 async function final540(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null, alerts: false };
@@ -2550,8 +2630,8 @@ const BIG = 'widgetFeinwerkUptimeMonitorgetUptimePageforceView1';
 const PRO = 'widgetFeinwerkUptimeMonitorProgetOutsideChecks';
 
 async function cronHints(browser) {
-    // Peter, "machen laut empfehlung": super users read one muted line under the answer while no system cron runs the
-    // checks, with the link to Administration > Diagnostic > Uptime Monitor, where the cron line is to copy
+    // super users read one muted line under the answer while no system cron runs the checks, with the link to
+    // Administration > Diagnostic > Uptime Monitor, where the cron line is to copy
     const NO_CRON = { cron: { active: false, intervalSeconds: null } };
     const HINT = 'The checks run at most hourly. For the server administrator: set up a cron for checks every minute.';
     const STALE = 'Some addresses have no recent check, likely because no cron runs the checks every minute. For the server administrator:'
@@ -2604,8 +2684,8 @@ async function cronHints(browser) {
 }
 
 /**
- * Tracker processing time by the hour (design docs/superpowers/specs/2026-11-28-tracker-processing-hours-design.md, Peter's
- * "a"): the row under the strips, its grid, its scale, its texts, the key figure, and what stays as it was.
+ * Tracker processing time by the hour: the row under the strips, its grid, its scale, its texts, the key figure, and
+ * what stays as it was.
  */
 async function trackerHours(browser) {
     const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
@@ -2863,8 +2943,8 @@ async function trackerHours(browser) {
     check('tracker row: the checks by the day', s.tracker && [s.tracker.label, s.tracker.texts[0]], ['Tracker endpoint response time per day (median)',
         'Nov 23: median 20 ms, 95% up to 40 ms, maximum 40 ms, 12 checks']);
     s = await mounted(browser, day({ processing: null, series: {} }));
-    check('tracker figure: nothing at all: no figure, no row, the strips as before', [s.figures.map((f) => f[0]), s.tracker, s.axes, s.legend.length],
-        [['Certificate'], null, 2, 4]);
+    check('tracker figure: nothing at all: no figure, no row, the strips with one axis under the last (NIT 4 of the L8 review of 5.7.0)',
+        [s.figures.map((f) => f[0]), s.tracker, s.axes, s.axisStrips, s.legend.length], [['Certificate'], null, 1, [false, true], 4]);
     s = await mounted(browser, day({ processing: null, series: { processing: hourly(TODAY, [null, null]) } }));
     check('tracker row: only bulk requests in the period: no row', [s.tracker, s.seriesRequests.map((r) => r.targetKey)], [null, ['processing', 'tracker']]);
 
@@ -2907,8 +2987,9 @@ async function trackerHours(browser) {
     check('tracker row, results from outside, narrow: after both pairs, the axis under it', [s.stripLayout.map((x) => (Array.isArray(x) ? x.slice(-2) : x)), s.axes],
         [[['strip', 'lane'], ['strip', 'lane'], 'row'], 1]);
 
-    // the small widgets as before: their figure, sparkline and requests
-    const widget = (extra, config) => day(Object.assign({ width: 380, config: Object.assign({ variant: 'matomo' }, config) }, extra));
+    // the small widgets as before: their figure, sparkline and requests (from 400 px on; below it the Matomo widget's
+    // figures are rows, D2 of the quick UI review of 5.7.0)
+    const widget = (extra, config) => day(Object.assign({ width: 420, config: Object.assign({ variant: 'matomo' }, config) }, extra));
     s = await mounted(browser, widget({}));
     check('small widget: figure and sparkline as before', [s.figures.filter((f) => f[0].indexOf('Tracker') === 0), s.sparks, s.sparkSizes, s.tracker, s.legend],
         [[['Tracker processing time', '43 ms', 'median of the last hour']], 1, [['120', '14']], null, []]);
@@ -2920,6 +3001,12 @@ async function trackerHours(browser) {
     check('small widget: the checks\' response times as before, no queued note', [s.figures.filter((f) => f[0].indexOf('Tracker') === 0), s.sparks,
         s.seriesRequests.map((r) => [r.targetKey, 'grain' in r]), s.notes.includes(QUEUED)],
     [[['Tracker endpoint response time per hour (median)']], 1, [['processing', false], ['tracker', false]], false]);
+    s = await mounted(browser, widget({ width: 380 }));
+    check('small widget, narrow (D2): the same request, the figure as a row with its sparkline', [s.seriesRequests, s.figureRows[0]],
+        [[{ idSite: 0, period: 'day', date: 'today', targetKey: 'processing', timezoneOf: 1 }], ['43 ms', 'Tracker, median of the last hour', true]]);
+    s = await mounted(browser, widget({ width: 380, processing: null, series: CHECKS }, { queuedTracking: true }));
+    check('small widget, narrow (D2): the checks\' response times as a row without a value, no queued note',
+        [s.figureRows[0], s.notes.includes(QUEUED)], [[null, 'Tracker endpoint response time per hour (median)', true], false]);
     s = await mounted(browser, day({ width: 380, config: { variant: 'site' } }));
     check('small widget of the website: no series request, as before', [s.seriesRequests, s.tracker], [[], null]);
 }
@@ -2989,7 +3076,7 @@ async function listLimit(browser) {
         ['getIncidents', 'getResponseTimes', 'getSitesOverview', 'getStatus', 'getTargets', 'getTimeline', 'getUptime'].map((m) => [m, ['-1']]));
 }
 
-/** UI review of 5.6.0 (full), 2026-11-29: L1, L3, L4, L6, L7, L11 (B1, L8 and the look of L7 are styles: the sandbox shots). */
+/** UI review of 5.6.0 (full): L1, L3, L4, L6, L7, L11 (B1, L8 and the look of L7 are styles: the sandbox shots). */
 async function review560(browser) {
     const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
     const startsOf = (from, count, step) => Array.from({ length: count }, (x, i) => iso(Date.parse(from) + i * step));
@@ -3011,8 +3098,11 @@ async function review560(browser) {
     s = await mounted(browser, scenario({ processing: null, series: CHECKS }));
     check('L1 no tracking in the period (a successful answer): the checks\' response times as before', [s.tracker && s.tracker.name, tracker(s)],
         ['Tracker response time of the checks', [['Tracker endpoint response time', '20 ms', 'median of the hours shown']]]);
+    s = await mounted(browser, scenario({ width: 420, config: { variant: 'matomo' }, processing: null, series: CHECKS, failSeries: ['processing'] }));
+    check('L1 the small widget: no figure of the checks either', [tracker(s), s.sparks, s.figures.length > 0], [[], 0, true]);
     s = await mounted(browser, scenario({ width: 380, config: { variant: 'matomo' }, processing: null, series: CHECKS, failSeries: ['processing'] }));
-    check('L1 the small widget: no figure of the checks either', [tracker(s), s.sparks], [[], 0]);
+    check('L1 the small widget, narrow (D2 of the quick UI review of 5.7.0): no row of the checks either, no sparkline',
+        [s.figureRows.filter((r) => r[1].indexOf('Tracker') === 0), s.figureRowsSpark, s.figureRows.length > 0], [[], false, true]);
 
     // L3: the cron hint's link leads to the cron row of the admin page, below its list, with the focus; only with that hash
     const row = (idSite) => ({ idSite, name: idSite ? 'Website ' + idSite : 'Matomo', timezone: 'UTC', targets: 1, off: 0, up: 1, down: 0, notCheckable: 0,
@@ -3116,7 +3206,7 @@ async function review560(browser) {
 
 /**
  * 5.7.0: P2 time marks on the one axis under the tracker row, P3 the broken bar only for outliers, P4 the tracker figure in
- * the warning colour (UI review of 5.6.0, section 5; Peter, 2026-12-02, "go"), and the house rule on buttons.
+ * the warning colour (UI review of 5.6.0, section 5), and the house rule on buttons.
  */
 async function release570(browser) {
     const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -3145,8 +3235,11 @@ async function release570(browser) {
     check('P2 a day in German: 24 hours', await axis(day(TODAY, 24, { date: 'today', config: { language: 'de' } })), ['00:00', '06:00', '12:00', '18:00', '23:00']);
     check('P2 a day in French', await axis(day(TODAY, 24, { date: 'today', config: { language: 'fr' } })), ['00:00', '06:00', '12:00', '18:00', '23:00']);
     check('P2 a day at 390 px: every second label', await axis(day(TODAY, 24, { date: 'today', width: 390 })), ['12:00 AM', '12:00 PM', '11:00 PM']);
+    // NIT 4 (L8 review of 5.7.0): without a tracker row the last strip carries the page's one axis with the same marks; it
+    // used to give each strip its own axis with two labels
     s = await mounted(browser, scenario({ processing: null }));
-    check('P2 guard: the strips\' own axes keep their two labels', s.stripAxes, Array(2).fill(['12:00 AM', '11:00 PM']));
+    check('NIT 4: without a tracker row one axis, under the last strip, with the marks (no longer two labels per strip)', [s.axisStrips, s.stripAxes],
+        [[false, true], [['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM']]]);
     s = await mounted(browser, scenario(day(TODAY, 24, { date: 'today', width: 380, config: { variant: 'matomo' } })));
     check('P2 guard: the small widget keeps its two labels', s.stripAxes, [['12:00 AM', '11:00 PM']]);
 
@@ -3170,6 +3263,16 @@ async function release570(browser) {
     const week = (extra) => axis(Object.assign({ period: 'week', date: '2026-11-26', cellsAt: { grain: 'day', end: '2026-11-30T00:00:00Z',
         starts: starts('2026-11-23T00:00:00Z', 7, DAY) }, series: series('2026-11-23T00:00:00Z', [40, 41, 42], DAY) }, extra));
     check('P2 a week: each day', await week({}), ['Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27', 'Nov 28', 'Nov 29']);
+    // W4 (quick UI review of 5.7.0): when every day has its label, the ends sit under their cells like the days between
+    {
+        const placed = await mounted(browser, scenario({ processing: null, period: 'week', date: '2026-11-26', cellsAt: { grain: 'day', end: '2026-11-30T00:00:00Z',
+            starts: starts('2026-11-23T00:00:00Z', 7, DAY) }, series: series('2026-11-23T00:00:00Z', [40, 41, 42], DAY) }));
+        const ends = placed.tracker ? [placed.tracker.axisPlaces[0], placed.tracker.axisPlaces[placed.tracker.axisPlaces.length - 1]] : null;
+        check('W4 a week: the first day moves in, the last moves in from the end', ends && [/^\d+(\.\d+)?px$/.test(ends[0]) && parseFloat(ends[0]) > 0,
+            /^-\d+(\.\d+)?px$/.test(ends[1])], [true, true]);
+        const month = await mounted(browser, scenario(days('2026-11-01T00:00:00Z', 30, { period: 'month', processing: null })));
+        check('W4 guard: a month keeps its ends flush', month.tracker && [month.tracker.axisPlaces[0], month.tracker.axisPlaces[month.tracker.axisPlaces.length - 1]], ['', '']);
+    }
     check('P2 a week at 390 px: every second day', await week({ width: 390 }), ['Nov 23', 'Nov 25', 'Nov 27', 'Nov 29']);
     check('P2 a week in Berlin with a clock change: its own days', await week({ date: '2026-10-19', config: { timezone: 'Europe/Berlin' }, cellsAt: { grain: 'day',
         end: '2026-10-25T23:00:00Z', starts: starts('2026-10-18T22:00:00Z', 7, DAY) }, series: series('2026-10-19T00:00:00Z', [40, 41, 42], DAY) }),
@@ -3179,14 +3282,17 @@ async function release570(browser) {
     check('P2 a month of 28 days', await axis(days('2026-02-01T00:00:00Z', 28, { period: 'month' })), ['Feb 1', 'Feb 8', 'Feb 15', 'Feb 22', 'Feb 28']);
     check('P2 a month at 390 px: every second label', await axis(days('2026-11-01T00:00:00Z', 30, { period: 'month', width: 390 })), ['Nov 1', 'Nov 15', 'Nov 30']);
     check('P2 a month in German', await axis(days('2026-11-01T00:00:00Z', 30, { period: 'month', config: { language: 'de' } })), ['1. Nov.', '8. Nov.', '15. Nov.', '22. Nov.', '30. Nov.']);
-    const MONTHS = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    check('P2 a year: the months between its two ends', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year' })), ['Jan 1'].concat(MONTHS, ['Dec 31']));
+    // W3 (quick UI review of 5.7.0): no "Dec" right before "Dec 31"
+    const MONTHS = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
+    check('P2 a year: the months between its two ends, the end\'s month not twice', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year' })), ['Jan 1'].concat(MONTHS, ['Dec 31']));
     s = await mounted(browser, scenario(days('2026-01-01T00:00:00Z', 365, { period: 'year', processing: null })));
     check('P2 a year: a month stands at its first day', s.tracker && s.tracker.axisPlaces.slice(0, 3), ['', '8.63%', '16.3%']);
-    check('P2 a year at 390 px: every second month', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', width: 390 })),
-        ['Jan 1', 'Mar', 'May', 'Jul', 'Sep', 'Nov', 'Dec 31']);
+    check('P2 a year at 390 px: every second month, none right before the end', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', width: 390 })),
+        ['Jan 1', 'Mar', 'May', 'Jul', 'Sep', 'Dec 31']);
     check('P2 a year in French', await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', config: { language: 'fr' } })),
-        ['1 janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.', '31 déc.']);
+        ['1 janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', '31 déc.']);
+    check('W3 a range ending on the 15th: the end names its month, no mark for it', await axis(days('2026-07-16T00:00:00Z', 153, { period: 'range', date: '2026-07-16,2026-12-15' })),
+        ['Jul 16', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec 15']);
     check('P2 a year in UTC days, seen from Los Angeles: the months of the UTC days', (await axis(days('2026-01-01T00:00:00Z', 365, { period: 'year', date: '2026-11-26',
         config: { timezone: 'America/Los_Angeles' } }))).slice(0, 2), ['Jan 1', 'Feb']);
     check('P2 a range of two days by the hour: its days with their date, the hours between alone', await axis(day('2026-11-25T00:00:00Z', 48, { period: 'range', date: '2026-11-25,2026-11-26',
@@ -3195,15 +3301,28 @@ async function release570(browser) {
         config: { language: 'de' } })), ['25. Nov., 00:00', '26. Nov., 00:00', '26. Nov., 23:00']);
     check('P2 a range of three days at 390 px: three labels stay three', await axis(days('2026-11-24T00:00:00Z', 3, { period: 'range', date: '2026-11-24,2026-11-26', width: 390 })),
         ['Nov 24', 'Nov 25', 'Nov 26']);
+    // NIT 3 (L8 review of 5.7.0): four days on a narrow page kept only their ends
+    check('NIT 3 a range of four days at 390 px: the days between stay', await axis(days('2026-11-23T00:00:00Z', 4, { period: 'range', date: '2026-11-23,2026-11-26', width: 390 })),
+        ['Nov 23', 'Nov 24', 'Nov 25', 'Nov 26']);
+    check('NIT 3 ... five days at 390 px: every second', await axis(days('2026-11-22T00:00:00Z', 5, { period: 'range', date: '2026-11-22,2026-11-26', width: 390 })),
+        ['Nov 22', 'Nov 24', 'Nov 26']);
     check('P2 a range of 14 days: each day', (await axis(days('2026-11-13T00:00:00Z', 14, { period: 'range', date: '2026-11-13,2026-11-26' }))).length, 14);
     check('P2 ... at 390 px: every second day, none right before the last', await axis(days('2026-11-13T00:00:00Z', 14, { period: 'range', date: '2026-11-13,2026-11-26',
         width: 390 })), ['Nov 13', 'Nov 15', 'Nov 17', 'Nov 19', 'Nov 21', 'Nov 23', 'Nov 26']);
     check('P2 a range of 15 days: every seventh', await axis(days('2026-11-12T00:00:00Z', 15, { period: 'range', date: '2026-11-12,2026-11-26' })), ['Nov 12', 'Nov 19', 'Nov 26']);
     check('P2 62 days: every seventh', await axis(days('2026-09-26T00:00:00Z', 62, { period: 'range', date: '2026-09-26,2026-11-26' })),
         ['Sep 26', 'Oct 3', 'Oct 10', 'Oct 17', 'Oct 24', 'Oct 31', 'Nov 7', 'Nov 14', 'Nov 21', 'Nov 26']);
-    check('P2 63 days: the months', await axis(days('2026-09-25T00:00:00Z', 63, { period: 'range', date: '2026-09-25,2026-11-26' })), ['Sep 25', 'Oct', 'Nov', 'Nov 26']);
+    check('P2 63 days: the months (the end names its own)', await axis(days('2026-09-25T00:00:00Z', 63, { period: 'range', date: '2026-09-25,2026-11-26' })), ['Sep 25', 'Oct', 'Nov 26']);
     check('P2 across the new year: January names its year', await axis(days('2025-10-15T00:00:00Z', 120, { period: 'range', date: '2025-10-15,2026-02-11' })),
-        ['Oct 15', 'Nov', 'Dec', 'Jan 2026', 'Feb', 'Feb 11']);
+        ['Oct 15', 'Nov', 'Dec', 'Jan 2026', 'Feb 11']);
+    // SHOULD 1 (L8 review of 5.8.0): a range across the new year that ends in January keeps the mark that names the year (the
+    // end label names none); only a mark without its year makes way for the end label's month
+    check('SHOULD 1 across the new year, ending in January: January keeps its year', await axis(days('2025-10-23T00:00:00Z', 90, { period: 'range',
+        date: '2025-10-23,2026-01-20' })), ['Oct 23', 'Nov', 'Dec', 'Jan 2026', 'Jan 20']);
+    check('SHOULD 1 ... in German', await axis(days('2025-10-23T00:00:00Z', 90, { period: 'range', date: '2025-10-23,2026-01-20', config: { language: 'de' } })),
+        ['23. Okt.', 'Nov', 'Dez', 'Jan. 2026', '20. Jan.']);
+    check('SHOULD 1 ... three whole months ending on Jan 31', await axis(days('2025-11-01T00:00:00Z', 92, { period: 'range', date: '2025-11-01,2026-01-31' })),
+        ['Nov 1', 'Dec', 'Jan 2026', 'Jan 31']);
     // never over each other: the labels of a narrow column, a window that gets narrow
     check('P2 a column of 120 px: only the two ends fit', await week({ width: 120 }), ['Nov 23', 'Nov 29']);
     {
@@ -3255,34 +3374,37 @@ async function release570(browser) {
     b = heights(await bars([40, 41, 42, 43, 44, 45, 46, 2000], (v) => v));
     check('P3 eight values, one slow hour does not flatten the others', [b[6], b[7]], ['70%', 'calc(70% - 2px), 30%@70%']);
 
-    // P4: the key figure in the warning colour above the super users' limit, with one line that says so
-    const LIMIT = { slowTracker: { ms: 1000, samples: 20 } };
-    const hour = (p50, samples) => ({ samples: samples === undefined ? 31 : samples, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, from: '2026-11-26T09:00:00Z', to: NOW });
+    // P4: the key figure in the warning colour when the server judges the last hour slow (getStatus processing.slow, the
+    // rule of Sentinel's U04: from 20 requests on, above the limit; its boundaries are PHP's tests), with one line that
+    // names the limit
+    const hour = (p50, slow, limitMs) => ({ samples: 31, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, from: '2026-11-26T09:00:00Z', to: NOW,
+        limitMs: limitMs === undefined ? 1000 : limitMs, slow });
     const figure = async (extra) => {
-        const found = await mounted(browser, scenario(Object.assign({ config: LIMIT, series: { processing: series(TODAY, [40, 42, 41], HOUR).processing } }, extra)));
+        const found = await mounted(browser, scenario(Object.assign({ series: { processing: series(TODAY, [40, 42, 41], HOUR).processing } }, extra)));
         const at = found.figures.findIndex((f) => f[0].indexOf('Tracker') === 0);
         return at < 0 ? null : [found.figures[at].slice(1), found.figureClasses[at]];
     };
-    const NOT = [['43 ms', 'median of the last hour'], ''];
-    check('P4 above the limit: amber, and it says so', await figure({ processing: hour(1240) }), [['1,240 ms', 'median of the last hour', 'above your limit of 1,000 ms'], 'is-warning']);
-    check('P4 below the limit', await figure({ processing: hour(43) }), NOT);
-    check('P4 exactly the limit is not above it, as the alert', await figure({ processing: hour(1000) }), [['1,000 ms', 'median of the last hour'], '']);
-    check('P4 one millisecond more is', (await figure({ processing: hour(1001) }))[1], 'is-warning');
-    check('P4 too few requests (19): no warning, as the alert', await figure({ processing: hour(1240, 19) }), [['1,240 ms', 'median of the last hour'], '']);
-    check('P4 the alert\'s minimum (20) is enough', (await figure({ processing: hour(1240, 20) }))[1], 'is-warning');
-    check('P4 no setting (an older server part, anonymous viewers)', [await figure({ processing: hour(1240), config: {} }), await figure({ processing: hour(1240), config: { slowTracker: null } })],
+    check('P4 slow: amber, and it names the limit (B1: no "your", most readers did not set it)', await figure({ processing: hour(1240, true) }),
+        [['1,240 ms', 'median of the last hour', 'above the limit of 1,000 ms'], 'is-warning']);
+    check('P4 not slow', await figure({ processing: hour(43, false) }), [['43 ms', 'median of the last hour'], '']);
+    check('P4 the server\'s verdict counts, not the page\'s arithmetic (too few requests)', await figure({ processing: hour(1240, false) }),
+        [['1,240 ms', 'median of the last hour'], '']);
+    const older = hour(1240, true);
+    delete older.slow;
+    delete older.limitMs;
+    const noLimit = hour(1240, true);
+    delete noLimit.limitMs;
+    check('P4 an older server part (no verdict, no limit) stays neutral', [await figure({ processing: older }), await figure({ processing: noLimit })],
         Array(2).fill([['1,240 ms', 'median of the last hour'], '']));
-    check('P4 the limit in the page\'s language', (await figure({ processing: hour(50000), config: { language: 'de', slowTracker: { ms: 12000, samples: 20 } } }))[0][2], 'above your limit of 12.000 ms');
-    check('P4 another limit', [(await figure({ processing: hour(300), config: { slowTracker: { ms: 250, samples: 20 } } }))[1], (await figure({ processing: hour(1240), config: { slowTracker: { ms: 5000, samples: 20 } } }))[1]],
-        ['is-warning', '']);
+    check('P4 the limit in the page\'s language', (await figure({ processing: hour(50000, true, 12000), config: { language: 'de' } }))[0][2], 'above the limit of 12.000 ms');
     check('P4 no tracking in the last hour: the period\'s median stays neutral', await figure({ processing: null, series: { processing: series(TODAY, [4000, 4200, 4100], HOUR).processing } }),
         [['4,100 ms', 'median of the hours shown'], '']);
     check('P4 the checks\' response times stay neutral', await figure({ processing: null, series: { processing: [], tracker: series(TODAY, [4000, 4200, 4100], HOUR).processing } }),
         [['4,100 ms', 'median of the hours shown'], '']);
-    check('P4 a past day: the figure is the last hour\'s there too', (await figure({ date: '2026-11-25', processing: hour(1240) }))[1], 'is-warning');
-    check('P4 the Matomo widget has the same figure', await figure({ processing: hour(1240), width: 380, config: Object.assign({ variant: 'matomo' }, LIMIT) }),
-        [['1,240 ms', 'median of the last hour', 'above your limit of 1,000 ms'], 'is-warning']);
-    s = await mounted(browser, scenario({ config: LIMIT, processing: hour(1240), series: { processing: series(TODAY, [40, 42, 2400], HOUR).processing } }));
+    check('P4 a past day: the figure is the last hour\'s there too', (await figure({ date: '2026-11-25', processing: hour(1240, true) }))[1], 'is-warning');
+    check('P4 the Matomo widget has the same figure', await figure({ processing: hour(1240, true), width: 420, config: { variant: 'matomo' } }),
+        [['1,240 ms', 'median of the last hour', 'above the limit of 1,000 ms'], 'is-warning']);
+    s = await mounted(browser, scenario({ processing: hour(1240, true), series: { processing: series(TODAY, [40, 42, 2400], HOUR).processing } }));
     check('P4 the bars and the row\'s end stay neutral', [s.stripUptimes[2], s.tracker && s.tracker.states.slice(0, 3)], [['42 ms', true], ['none', 'none', 'none']]);
 
     // house rule: secondary actions are outlined buttons
@@ -3294,6 +3416,332 @@ async function release570(browser) {
     check('buttons: Try again is outlined', s.buttons, [['Try again', 'btn btn-outline']]);
     s = await mounted(browser, scenario({ status: { 0: [], 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { unchecked: true })] } }));
     check('buttons: before the first check one filled, the other outlined', s.buttons, [['Check now', 'btn'], ['Edit check targets', 'btn btn-outline fwum-icon-button']]);
+}
+
+/**
+ * Quick UI review of 5.7.0, approved: D1 how long the tracker was above the limit (a line under the row's median), D2 the
+ * narrow "Uptime: Matomo" widget's figures as rows like Matomo's sparkline rows, D3 the limit as a link to the settings
+ * for super users; NIT 4 of the L8 review of 5.7.0: without a tracker row the last strip carries the page's one axis with
+ * its marks.
+ */
+async function design570(browser) {
+    const ACTIVE = { active: true, name: 'Outside checks', reachedAt: '2026-11-26T09:58:00Z', settingsUrl: null };
+    const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+    const starts = (from, count, step) => Array.from({ length: count }, (x, i) => iso(Date.parse(from) + i * step));
+    const HOUR = 3600000;
+    const DAY = 86400000;
+    const TODAY = '2026-11-26T00:00:00Z';
+    const SETTINGS = '?module=CoreAdminHome&action=generalSettings#/FeinwerkUptimeMonitor';
+    const SETTINGS_TITLE = 'Settings (tracker address, private addresses, thresholds)';
+    /** the last hour as getStatus sends it: the limit and the server's verdict */
+    const hour = (p50, slow, limitMs) => ({ samples: 31, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, from: '2026-11-26T09:00:00Z', to: NOW,
+        limitMs: limitMs === undefined ? 1000 : limitMs, slow });
+    /**
+     * points of consecutive hours or days as getResponseTimes with a grain sends them for processing: [p50, samples, slow]
+     * each, the server's verdict per point (Thresholds::processingSlow(), from 20 requests on and above the limit)
+     */
+    const flagged = (from, step, values) => values.map(([p50, samples, slow], i) => ({ time: iso(Date.parse(from) + i * step), source: 'local',
+        samples, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, uptimePercent: null, upSamples: samples, slow }));
+    const FAST = [40, 30, false];
+    const SLOW = [1500, 30, true];
+    // three slow hours; an hour as slow with 19 requests and one exactly at the limit, which the server does not count
+    const DAY_HOURS = [FAST, FAST, SLOW, [1600, 30, true], [1700, 30, true], [1500, 19, false], [1000, 40, false], FAST, FAST, FAST];
+    const today = (values, extra) => scenario(Object.assign({ processing: hour(43, false), series: { processing: flagged(TODAY, HOUR, values) } }, extra));
+    const week = (values, extra) => scenario(Object.assign({ period: 'week', date: '2026-11-26', processing: hour(43, false),
+        cellsAt: { grain: 'day', days: 'utc', end: '2026-11-30T00:00:00Z', starts: starts('2026-11-23T00:00:00Z', 7, DAY) },
+        series: { processing: flagged('2026-11-23T00:00:00Z', DAY, values) } }, extra));
+
+    // D1: the row's end says how long the tracker was above the limit, under the median
+    let s = await mounted(browser, today(DAY_HOURS));
+    check('D1 a day: the hours the server judges slow, under the median', s.tracker && [s.tracker.end, s.tracker.slow],
+        [['Tracker processing time:', '40 ms', 'median of the hours shown'], '3 hours above 1,000 ms']);
+    check('D1 ... a line of its own in the row\'s end, after the median\'s words', s.tracker && s.tracker.endParts,
+        ['fwum-sr', 'fwum-strips__figure', 'fwum-strips__measured', 'fwum-strips__slow']);
+    check('D1 ... the bars stay neutral', s.tracker && s.tracker.states.slice(0, 10), Array(10).fill('none'));
+    s = await mounted(browser, today([FAST, SLOW, FAST]));
+    check('D1 one hour: singular', s.tracker && s.tracker.slow, '1 hour above 1,000 ms');
+    s = await mounted(browser, today([FAST, [1500, 19, false], [1000, 40, false], FAST]));
+    check('D1 no hour the server judges slow (19 requests, exactly the limit): no line', s.tracker && [s.tracker.slow, s.tracker.endParts.length], [null, 3]);
+    s = await mounted(browser, today([FAST, [1500, 30], FAST]));
+    check('D1 a point without the server\'s verdict (an older server) counts as not slow', s.tracker && s.tracker.slow, null);
+    s = await mounted(browser, today(DAY_HOURS, { processing: hour(43, false, 2000) }));
+    check('D1 the limit as the setting says, in the page\'s numbers', s.tracker && s.tracker.slow, '3 hours above 2,000 ms');
+    const noLimit = hour(43, false);
+    delete noLimit.limitMs;
+    s = await mounted(browser, today(DAY_HOURS, { processing: noLimit }));
+    check('D1 without the limit (an older server): no line', s.tracker && s.tracker.slow, null);
+    s = await mounted(browser, today(DAY_HOURS, { processing: hour(43, false), config: { isSuperUser: false, isAdmin: false } }));
+    check('D1 viewers read it too, as the figure\'s limit', s.tracker && s.tracker.slow, '3 hours above 1,000 ms');
+    s = await mounted(browser, week([FAST, SLOW, [1400, 200, true], FAST]));
+    check('D1 a week: the days', s.tracker && s.tracker.slow, '2 days above 1,000 ms');
+    s = await mounted(browser, week([FAST, SLOW, FAST]));
+    check('D1 one day: singular', s.tracker && s.tracker.slow, '1 day above 1,000 ms');
+    s = await mounted(browser, scenario({ period: 'range', date: '2026-11-25,2026-11-26', processing: hour(43, false),
+        cellsAt: { grain: 'hour', end: '2026-11-27T00:00:00Z', starts: starts('2026-11-25T00:00:00Z', 48, HOUR) },
+        series: { processing: flagged('2026-11-25T00:00:00Z', HOUR, [FAST, SLOW, FAST, SLOW, FAST]) } }));
+    check('D1 two days by the hour: hours', s.tracker && s.tracker.slow, '2 hours above 1,000 ms');
+    s = await mounted(browser, scenario({ processing: hour(43, false), series: { processing: [], tracker: flagged(TODAY, HOUR, [SLOW, SLOW, FAST]) } }));
+    check('D1 the checks\' response times: no line (the limit is the processing time\'s)', s.tracker && [s.tracker.name, s.tracker.slow],
+        ['Tracker response time of the checks', null]);
+    s = await mounted(browser, today(DAY_HOURS, { width: 390 }));
+    check('D1 narrow: the same line', s.tracker && s.tracker.slow, '3 hours above 1,000 ms');
+
+    // D3: for super users the limit in the slow note links to the setting; everyone else reads it as text
+    const slowNote = (config, extra) => scenario(Object.assign({ processing: hour(1240, true), series: { processing: flagged(TODAY, HOUR, [FAST, FAST]) },
+        config }, extra));
+    const noteOf = (found) => { const f = found.figures.find((x) => x[0].indexOf('Tracker') === 0); return f ? f[f.length - 1] : null; };
+    s = await mounted(browser, slowNote({}));
+    check('D3 super user: the limit links to the setting, the note reads as before', [s.limitLinks, noteOf(s)],
+        [[['1,000 ms', SETTINGS, SETTINGS_TITLE]], 'above the limit of 1,000 ms']);
+    for (const [who, config] of [['website administrator', { isSuperUser: false, isAdmin: true }], ['viewer', { isSuperUser: false, isAdmin: false }],
+        ['super user, embedded', { embedded: true }]]) {
+        s = await mounted(browser, slowNote(config));
+        check('D3 ' + who + ': plain text', [s.limitLinks, noteOf(s)], [[], 'above the limit of 1,000 ms']);
+    }
+    s = await mounted(browser, slowNote({ variant: 'matomo' }, { width: 420 }));
+    check('D3 the Matomo widget, super user: the link too', s.limitLinks, [['1,000 ms', SETTINGS, SETTINGS_TITLE]]);
+    s = await mounted(browser, today(DAY_HOURS, { processing: hour(43, false) }));
+    check('D3 the D1 line names the limit as text, also for super users', [s.tracker && s.tracker.slow, s.limitLinks], ['3 hours above 1,000 ms', []]);
+
+    // D2: the "Uptime: Matomo" widget below 400 px: one row per figure, the tracker first with its sparkline, the value, the
+    // label and the rest as one muted clause
+    const matomoWidget = (width, extra, config) => scenario(Object.assign({ width, processing: hour(1240, true),
+        series: { processing: flagged(TODAY, HOUR, [FAST, FAST, FAST]) }, config: Object.assign({ variant: 'matomo' }, config) }, extra));
+    const ROWS = [['1,240 ms', 'Tracker, median of the last hour, above the limit of 1,000 ms', true], ['100%', 'Uptime', false],
+        ['63 days', 'Certificate, matomo.example.org', false]];
+    s = await mounted(browser, matomoWidget(380));
+    check('D2 380 px: the figures as rows, the tracker first', [s.figureRows, s.figures], [ROWS, []]);
+    check('D2 ... the tracker\'s value in the warning colour, the others without (is-ok has no colour, as in the figures)', s.figureRowValueClasses,
+        ['fwum-figrows__value is-warning', 'fwum-figrows__value', 'fwum-figrows__value is-ok']);
+    check('D2 ... a small sparkline in front of the tracker row only', [s.figureRowsSpark, s.figureRowSparkSizes, s.sparks], [true, [['60', '16']], 0]);
+    check('D2 ... screen readers hear the measured share as before', s.figureRowsHeard[1], 'Uptime, measured 100% of the time');
+    check('D2 ... the limit links for super users (D3)', s.limitLinks, [['1,000 ms', SETTINGS, SETTINGS_TITLE]]);
+    s = await mounted(browser, matomoWidget(300, {}, { isSuperUser: false, isAdmin: false }));
+    check('D2 300 px, a viewer: the same rows, the limit as text', [s.figureRows, s.limitLinks], [ROWS, []]);
+    s = await mounted(browser, matomoWidget(420));
+    check('D2 420 px: the figures as before, no rows', [s.figureRows, s.figures.map((f) => f.slice(0, 2)), s.sparks],
+        [[], [['Uptime', '100%'], ['Tracker processing time', '1,240 ms'], ['Certificate', '63 days']], 1]);
+    s = await mounted(browser, matomoWidget(380, { processing: null }));
+    check('D2 no tracking in the last hour: the sparkline\'s row without a value', s.figureRows[0], [null, 'Tracker processing time per hour (median)', true]);
+    s = await mounted(browser, matomoWidget(380, { processing: null, series: {} }));
+    check('D2 no sparkline at all: no column for it', [s.figureRows.map((r) => r[0]), s.figureRowsSpark], [['100%', '63 days'], false]);
+    s = await mounted(browser, matomoWidget(380, { processing: hour(43, false) }));
+    check('D2 not slow: no clause about the limit', [s.figureRows[0], s.figureRowValueClasses[0]],
+        [['43 ms', 'Tracker, median of the last hour', true], 'fwum-figrows__value']);
+    s = await mounted(browser, scenario({ width: 300, processing: hour(1240, true), config: { variant: 'site' } }));
+    check('D2 the website widget stays as it is', [s.figureRows, s.figures.map((f) => f[0])], [[], ['Uptime', 'Certificate']]);
+    s = await mounted(browser, scenario({ width: 380, processing: hour(1240, true), series: { processing: flagged(TODAY, HOUR, [FAST, FAST]) } }));
+    check('D2 the page stays as it is', [s.figureRows, s.figures.map((f) => f[0])], [[], ['Tracker processing time', 'Certificate']]);
+    {
+        const { page, context } = await open(browser, false);
+        try {
+            const read = () => page.evaluate(() => [document.querySelectorAll('dl.fwum-figrows > div').length,
+                document.querySelectorAll('dl.fwum-figures > div').length]);
+            await page.evaluate((data) => window.fwumMount(data).then((m) => { window.fwumHost = m.host; }), matomoWidget(1000));
+            const at = [await read()];
+            for (const width of [380, 1000]) {
+                await page.evaluate((w) => { window.fwumHost.style.width = w + 'px'; }, width);
+                await page.waitForTimeout(120);
+                at.push(await read());
+            }
+            check('D2 the rows follow the widget\'s own width: wide, 380 px, wide again', at, [[0, 3], [3, 0], [0, 3]]);
+        } finally {
+            await context.close();
+        }
+    }
+
+    // NIT 4: without a tracker row the page's last strip carries the one axis, with the marks and the narrow rule of the
+    // tracker row's axis; with a tracker row nothing changes; the widgets keep their two labels
+    const MARKS = ['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM'];
+    s = await mounted(browser, scenario({}));
+    check('NIT 4 no tracker row: one axis under the last strip, the marks of the tracker row\'s axis', [s.tracker, s.axisStrips, s.stripAxes],
+        [null, [false, true], [MARKS]]);
+    check('NIT 4 ... the axis that holds marks has their class (positioned for them)', s.axisClasses, ['fwum-strip__axis fwum-strip__axis--marks']);
+    s = await mounted(browser, scenario({ width: 390 }));
+    check('NIT 4 narrow: every second mark', [s.axisStrips, s.stripAxes], [[false, true], [['12:00 AM', '12:00 PM', '11:00 PM']]]);
+    s = await mounted(browser, scenario({ config: { isAnonymous: true, isAdmin: false, isSuperUser: false } }));
+    check('NIT 4 anonymous viewers (no tracker row, the website\'s strip only): its axis with the marks', [s.tracker, s.axisStrips, s.stripAxes],
+        [null, [true], [MARKS]]);
+    s = await mounted(browser, scenario({ period: 'week', date: '2026-11-26',
+        cellsAt: { grain: 'day', days: 'utc', end: '2026-11-30T00:00:00Z', starts: starts('2026-11-23T00:00:00Z', 7, DAY) } }));
+    check('NIT 4 a week: each day under the last strip', [s.axisStrips, s.stripAxes],
+        [[false, true], [['Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27', 'Nov 28', 'Nov 29']]]);
+    s = await mounted(browser, today([FAST, FAST]));
+    check('NIT 4 with a tracker row: unchanged, the row carries the one axis', [s.axisStrips, s.tracker && s.tracker.axis],
+        [[false, false, true], MARKS]);
+    const matomoBoth = ['ui', 'tracker', 'js'].map((k) => target(k, k, MATOMO_URL + k, 'up', { days: 63, outside: 'up' }));
+    const bothUptime = ['ui', 'tracker', 'js'].map((k) => uptimeRow(k, k, 100)).concat(['ui', 'tracker', 'js'].map((k) => uptimeRow(k, k, 100, 100, 'external')));
+    const both = (extra) => scenario(Object.assign({ status: { 0: matomoBoth, 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { days: 41, outside: 'up' })] },
+        uptime: { 0: bothUptime, 1: [uptimeRow(WEB, 'web', 100), uptimeRow(WEB, 'web', 100, 100, 'external')] }, outsideMeasured: true,
+        config: { external: ACTIVE } }, extra));
+    s = await mounted(browser, both({}));
+    check('NIT 4 with results from outside: the last lane carries the axis with the marks', [s.lanes, s.axisStrips, s.stripAxes],
+        [2, [false, false, false, true], [MARKS]]);
+    s = await mounted(browser, both({ width: 390 }));
+    check('NIT 4 ... narrow: under the last lane, every second mark', [s.stripLayout, s.stripAxes],
+        [[['Matomo 100%', 'from outside 100%', 'strip', 'lane'], ['This website 100%', 'from outside 100%', 'strip', 'lane+axis']],
+            [['12:00 AM', '12:00 PM', '11:00 PM']]]);
+    s = await mounted(browser, scenario({ width: 380, config: { variant: 'matomo' } }));
+    check('NIT 4 the small widgets keep their two labels', [s.stripAxes, s.axisClasses], [[['12:00 AM', '11:00 PM']], ['fwum-strip__axis']]);
+}
+
+/**
+ * Mounts a scenario with the plugin's real stylesheet (uptime.less, CSS) and measures each row of the address list: the
+ * text as seen, whether its values stay inside the row and the row inside the box, whether the response text shows
+ * whole, which values sit on each line, and how far each line ends from the row's right edge (px).
+ */
+async function listLayout(browser, data) {
+    const { page, context } = await open(browser, false);
+    try {
+        await page.addStyleTag({ content: CSS + '\nbody { margin: 0; font: 13px Arial, Helvetica, sans-serif; }' });
+        return await page.evaluate(async (data) => {
+            const { root, host } = await window.fwumMount(data);
+            const box = host.getBoundingClientRect();
+            const inside = (r, outer) => r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5;
+            const seen = (e) => {
+                const copy = e.cloneNode(true);
+                copy.querySelectorAll('.fwum-sr').forEach((x) => x.remove());
+                return copy.textContent.replace(/[\s ]+/g, ' ').replace(/‑/g, '-').trim();
+            };
+            return Array.from(root.querySelectorAll('ul.fwum-targets:not(.fwum-outages__list) li')).map((li) => {
+                const row = li.getBoundingClientRect();
+                const values = li.querySelector('.fwum-targets__values');
+                const parts = values ? Array.from(values.children) : [];
+                const rects = parts.map((p) => p.getBoundingClientRect());
+                const text = li.querySelector('.fwum-targets__text');
+                const tops = [...new Set(rects.map((r) => Math.round(r.top)))];
+                return {
+                    seen: seen(li),
+                    text: text ? seen(text) : null,
+                    parts: parts.map((p) => p.className.split(' ')[0]),
+                    inRow: rects.every((r) => inside(r, row)),
+                    rowInBox: inside(row, box),
+                    whole: text ? text.scrollWidth <= text.clientWidth + 1 : null,
+                    lines: tops.map((t) => parts.filter((x, n) => Math.round(rects[n].top) === t).map((x) => x.className.split(' ')[0])),
+                    rightEnds: tops.map((t) => Math.round(row.right - Math.max(...rects.filter((r) => Math.round(r.top) === t).map((r) => r.right)))),
+                    // the text's lines in units of the uptime's single line (same font, never wraps)
+                    textLines: text && li.querySelector('.fwum-targets__uptime') ? Math.round(text.getBoundingClientRect().height
+                        / li.querySelector('.fwum-targets__uptime').getBoundingClientRect().height) : null,
+                };
+            });
+        }, data);
+    } finally {
+        await context.close();
+    }
+}
+
+/** Opens the target panel, clicks "Try again" after the list failed, and reads the panel after the click and after the answer. */
+async function panelRetry(browser, data) {
+    const { page, context } = await open(browser, false);
+    try {
+        return await page.evaluate(async (data) => {
+            const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+            const { root } = await window.fwumMount(data);
+            const state = () => {
+                const panel = document.querySelector('.fwum-panel');
+                const busy = panel.querySelector('p[aria-busy="true"]');
+                const failed = panel.querySelector('.fwum-panel__failed p');
+                const e = document.activeElement;
+                let focus = e ? e.tagName.toLowerCase() + ': ' + e.textContent.trim() : null;
+                if (!e || e === document.body) {
+                    focus = 'body';
+                } else if (e === panel) {
+                    focus = 'panel';
+                } else if (e.dataset.fwumFocus) {
+                    focus = e.dataset.fwumFocus + ': ' + e.getAttribute('aria-label');
+                }
+                return {
+                    loading: busy ? busy.textContent.trim() : null, failed: failed ? failed.textContent.trim() : null,
+                    add: !!panel.querySelector('.fwum-add'), list: panel.querySelectorAll('.fwum-edit-list > li').length, focus,
+                };
+            };
+            root.querySelector('.fwum-tool[aria-label="Edit check targets"]').click();
+            await tick(50);
+            const failed = state();
+            const retry = document.querySelector('.fwum-panel__failed button');
+            retry.focus();
+            retry.click();
+            await tick(50);
+            const asking = state();
+            if (window.fwumRelease) {
+                window.fwumRelease();
+            }
+            await tick(50);
+            return { failed, asking, answered: state() };
+        }, data);
+    } finally {
+        await context.close();
+    }
+}
+
+/** UI review of 5.8.0: B1 a status with its own certificate in a narrow list, B3 "Try again" in the target panel */
+async function release580(browser) {
+    // B1: an http_status row whose certificate differs from the other address's, so the row names its own
+    const B2B = 'web:b2b.example.com';
+    const statusRow = (language, extra) => scenario(Object.assign({
+        texts: language, config: { variant: 'site', language },
+        status: { 0: matomoTargets(), 1: [target(WEB, 'web', 'https://www.example.com/', 'down', { error: 'http_status', httpStatus: 503, days: 41 }),
+            target(B2B, 'web', 'https://b2b.example.com/', 'up', { days: 120 })] },
+        uptime: { 0: ['ui', 'tracker', 'js'].map((k) => uptimeRow(k, k, 100)), 1: [uptimeRow(WEB, 'web', 97.917), uptimeRow(B2B, 'web', 100)] },
+        incidents: [{ idSite: 1, targetKey: WEB, kind: 'web', start: '2026-11-26T09:20:00Z', end: null, cause: 'http_status', detail: 'HTTP 503' }],
+    }, extra));
+    const fits = (row) => row && [row.parts, row.inRow, row.rowInBox, row.whole, row.rightEnds.every((d) => Math.abs(d) <= 1)];
+    const FITS = [['fwum-targets__text', 'fwum-targets__uptime', 'fwum-targets__cert'], true, true, true, true];
+    for (const [language, status] of [['en', 'HTTP status 503'], ['de', 'HTTP-Status 503'], ['fr', 'statut HTTP 503']]) {
+        const rows = await listLayout(browser, statusRow(language, { width: 247 }));
+        const row = rows.find((r) => r.text === status);
+        check(`B1 ${language}, the website widget at 247 px: "${status}" with its own certificate stays inside the row and the widget, whole, `
+            + 'the values at the right edge', fits(row), FITS);
+    }
+    {
+        const rows = await listLayout(browser, statusRow('de', { width: 320, config: { variant: 'page', language: 'de' } }));
+        check('B1 guard de, Visitors > Uptime at 320 px: the status row fits as before', fits(rows.find((r) => r.text === 'HTTP-Status 503')), FITS);
+    }
+    // guards: the other rows of the list at 247 px stay on one line at the right edge; a state text that does not fit
+    // beside the uptime and its own certificate takes its own line, and both follow on the next line, at the right edge
+    // too (in 5.7.0 it wrapped into a narrow column beside them)
+    {
+        const rows = await listLayout(browser, scenario({ width: 247, texts: 'de', config: { variant: 'page', language: 'de' },
+            status: { 0: matomoTargets(), 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { stale: true, days: 41 }),
+                target(B2B, 'web', 'https://b2b.example.com/', 'up', { days: 120 })] },
+            uptime: { 0: ['ui', 'tracker', 'js'].map((k) => uptimeRow(k, k, 100)), 1: [uptimeRow(WEB, 'web', 97.917), uptimeRow(B2B, 'web', 100)] } }));
+        const TEXT = 'fwum-targets__text';
+        const UPTIME = 'fwum-targets__uptime';
+        const CERT = 'fwum-targets__cert';
+        check('B1 guard de, 247 px: every row inside, its lines at the right edge, a long state text on a line of its own',
+            rows.map((r) => [r.seen, r.inRow, r.rowInBox, r.whole, r.lines, r.rightEnds]), [
+                ['Oberfläche120 ms100 %', true, true, true, [[TEXT, UPTIME]], [0]],
+                ['Tracker-Endpunkt120 ms100 %', true, true, true, [[TEXT, UPTIME]], [0]],
+                ['JavaScript-Tracker120 ms100 %', true, true, true, [[TEXT, UPTIME]], [0]],
+                ['b2b.example.com120 ms100 %Zertifikat 120 Tage', true, true, true, [[TEXT, UPTIME, CERT]], [0]],
+                ['www.example.comKeine aktuelle Prüfung (zuletzt: 25.11.2026, 08:00)97,92 %Zertifikat 41 Tage', true, true, true, [[TEXT], [UPTIME, CERT]],
+                    [0, 0]]]);
+    }
+    // re-review of 5.8.0, SHOULD 1: a stale row with only the uptime beside it (every row of "Uptime: Matomo", whose key
+    // figure names the certificate) keeps the text beside the uptime in two lines, as in 5.7.0, instead of a third line
+    const STALE_EN = 'No recent check (last: Nov 25, 2026, 8:00 AM)';
+    for (const [language, width, stale, lines] of [['en', 247, STALE_EN, 2], ['de', 247, 'Keine aktuelle Prüfung (zuletzt: 25.11.2026, 08:00)', 2],
+        ['en', 210, STALE_EN, 2], ['fr', 320, 'Aucune vérification récente (dernière : 25 nov. 2026, 08:00)', 2]]) {
+        const rows = await listLayout(browser, scenario({ width, texts: language, config: { variant: 'matomo', language },
+            status: { 0: ['ui', 'tracker', 'js'].map((k) => target(k, k, MATOMO_URL + k, 'up', { days: 63, stale: true })),
+                1: [target(WEB, 'web', 'https://www.example.com/', 'up', { days: 41 })] } }));
+        check(`SHOULD 1 ${language}, "Uptime: Matomo" at ${width} px: each stale row keeps its text beside the uptime, in ${lines} lines, `
+            + 'at the right edge, inside the row', rows.map((r) => [r.text, r.lines, r.rightEnds, r.textLines, r.inRow, r.rowInBox, r.whole]),
+        rows.map(() => [stale, [['fwum-targets__text', 'fwum-targets__uptime']], [0], lines, true, true, true]));
+    }
+
+    // B3: "Try again" shows the loading line instead of the form until the list is there; then the first switch has the focus
+    const ONE = { targets: [{ targetKey: 'web:1', kind: 'web', url: 'https://shop.example/', urlSource: 'manual', enabled: true, lastCheckedAt: null }],
+        suggestions: [] };
+    let p = await panelRetry(browser, scenario({ targets: ONE, targetsTurns: ['fail', 'hold'] }));
+    check('B3 the list failed: named, no form', [p.failed.failed, p.failed.add, p.failed.list], ['The addresses could not be loaded.', false, 0]);
+    check('B3 Try again: the loading line, no form, no failure, the focus stays in the panel', p.asking,
+        { loading: 'Loading', failed: null, add: false, list: 0, focus: 'panel' });
+    check('B3 ... the list arrives: the list and the form, the focus on its first switch', p.answered,
+        { loading: null, failed: null, add: true, list: 1, focus: 'toggle: Check https://shop.example/' });
+    p = await panelRetry(browser, scenario({ targets: ONE, targetsTurns: ['fail', 'fail'] }));
+    check('B3 Try again fails again: the failure, no form, the focus on Try again', p.answered,
+        { loading: null, failed: 'The addresses could not be loaded.', add: false, list: 0, focus: 'button: Try again' });
 }
 
 async function card(browser) {
@@ -3432,6 +3880,8 @@ async function cardItself(browser) {
         await listLimit(browser);
         await review560(browser);
         await release570(browser);
+        await design570(browser);
+        await release580(browser);
         await card(browser);
         await cardItself(browser);
     } catch (e) {

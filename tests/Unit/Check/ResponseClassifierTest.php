@@ -89,9 +89,9 @@ class ResponseClassifierTest extends TestCase
     }
 
     /**
-     * A customer's host (2026-11-26): matomo.php and piwik.php answer HTTP 200 with an empty body and Matomo's tracker
-     * headers (Access-Control-Allow-Origin: *, Access-Control-Allow-Credentials: true, from core Tracker\Response::init),
-     * while tracking works; something on that host hides Matomo's note. Such an answer reaches Matomo's tracker.
+     * A customer's host: matomo.php and piwik.php answer HTTP 200 with an empty body and Matomo's tracker headers
+     * (Access-Control-Allow-Origin: *, Access-Control-Allow-Credentials: true, from core Tracker\Response::init), while
+     * tracking works; something on that host hides Matomo's note. Such an answer reaches Matomo's tracker.
      */
     public function test_tracker_emptyAnswerWithMatomosTrackerHeader_isUp(): void
     {

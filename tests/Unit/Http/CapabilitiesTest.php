@@ -42,8 +42,8 @@ class CapabilitiesTest extends TestCase
     }
 
     /**
-     * Matomo's [General] enable_internet_features (Peter's 2a): the checks may send requests unless the runner says
-     * they may not; the PHP functions stay what they are.
+     * Matomo's [General] enable_internet_features: the checks may send requests unless the runner says they may not;
+     * the PHP functions stay what they are.
      */
     public function test_internet_allowedByDefault_offOnlyWhenSaid(): void
     {

@@ -22,11 +22,11 @@ use Piwik\Updater\Migration\Factory as MigrationFactory;
 use Piwik\Updates as PiwikUpdates;
 
 /**
- * 5.6.0: a day's median and 95 % value of the tracker's processing time are those of all its requests (Peter, 2026-11-29,
- * 1b). The rows stored before hold the median of the hours' medians, in which a night hour with two requests counts as much
- * as a busy one: they are computed once anew from their hour rows, weighted by the hours' requests (an approximation, the
- * samples are kept two days). Plain SQL, one statement for up to 31 days, only the plugin's own day table (no log table,
- * so no major update).
+ * 5.6.0: a day's median and 95 % value of the tracker's processing time are those of all its requests. The rows stored
+ * before hold the median of the hours' medians, in which a night hour with two requests counts as much as a busy one:
+ * they are computed once anew from their hour rows, weighted by the hours' requests (an approximation, the samples are
+ * kept two days). Plain SQL, one statement for up to 31 days, only the plugin's own day table (no log table, so no
+ * major update).
  *
  * - Only days whose hour rows are all there: at most 90 days old and at least as many requests in the hours as in the row.
  * - Never a true value: a run of 5.6.0 that comes before the update notes the earliest day it stored one for

@@ -17,12 +17,12 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
 
 /**
- * Administration > Diagnostic > System Check (Peter, "machen laut empfehlung"): while no system cron runs the checks
- * more often than hourly, one informational row in the optional diagnostics with the cron line, never a warning or an
- * error; it never says that there is no cron (a cron of an hour reads the same, IntervalTracker::cronActive()). The
- * System Check's summary, its dashboard widget and diagnostics:run stay as they were. Nothing while a cron runs them, and
- * nothing while Matomo's internet features are off without the opt-in: then no check is sent, so a cron would change
- * nothing. Cheap: one option and the config, no request, no query in a loop. Registered in config/config.php.
+ * Administration > Diagnostic > System Check: while no system cron runs the checks more often than hourly, one
+ * informational row in the optional diagnostics with the cron line, never a warning or an error; it never says that
+ * there is no cron (a cron of an hour reads the same, IntervalTracker::cronActive()). The System Check's summary, its
+ * dashboard widget and diagnostics:run stay as they were. Nothing while a cron runs them, and nothing while Matomo's
+ * internet features are off without the opt-in: then no check is sent, so a cron would change nothing. Cheap: one
+ * option and the config, no request, no query in a loop. Registered in config/config.php.
  */
 class CronCheck implements Diagnostic
 {

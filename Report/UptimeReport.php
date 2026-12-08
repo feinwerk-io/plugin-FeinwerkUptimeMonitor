@@ -176,8 +176,8 @@ final class UptimeReport
     }
 
     /**
-     * The hour strip (Peter's D2): one cell per hour for a day, per local day (the website's timezone) for periods up to
-     * 31 days, per UTC day beyond (when only day rows are kept). A cell sums the switched-on targets of the group (see
+     * The hour strip: one cell per hour for a day, per local day (the website's timezone) for periods up to 31 days,
+     * per UTC day beyond (when only day rows are kept). A cell sums the switched-on targets of the group (see
      * groupTargets(); the processing time never counts): up when all measured time was up, down when none was, partial
      * between, none when nothing was measured, future after now.
      *
@@ -363,12 +363,14 @@ final class UptimeReport
      * UTC+12 or UTC-12): a strip of UTC days ends with it, a strip of the website's days before it (tracker.ts
      * placePoints() takes what lies in its cells). Days come from the stored day rows; those that have none yet (the
      * running day, and the day before until the first run after midnight) are made as they will be stored
-     * (RollupStore::unstoredDays()).
+     * (RollupStore::unstoredDays()). With a grain, each point of the processing time also says whether it counts as slow,
+     * by the rule of the last hour's key figure (Thresholds::processingSlow()) applied to that hour or day, so the page
+     * can say how long the tracker was above the limit.
      *
      * @param array{from: int, to: int, grain: string} $range grain auto: cut at now; else the whole period
      * @param string $period for grain timeline
-     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float, upSamples?: int}>
-     *         upSamples with a grain other than auto, whose answer stays as it was
+     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float, upSamples?: int, slow?: bool}>
+     *         upSamples with a grain other than auto, whose answer stays as it was; slow too, for the processing time only
      */
     public function responseTimes(Target $target, array $range, string $source, string $grain = 'auto', string $period = ''): array
     {
@@ -385,6 +387,8 @@ final class UptimeReport
         } else {
             $rows = $this->rows([$target->id], $range, $source);
         }
+        // the limit "Slow tracker from (ms)", read once for every point
+        $limit = $counted && $isProcessing ? self::settings()['slowTrackerMs'] : 0;
         $out = [];
         foreach ($rows as $row) {
             $time = (string) ($row['hour'] ?? $row['day'] . ' 00:00:00');
@@ -399,7 +403,13 @@ final class UptimeReport
                 'uptimePercent' => $isProcessing || $uptime === null ? null : round($uptime, 3),
             ];
             // the checks the values come from; a tracking request that was measured always has one
-            $out[] = $counted ? $point + ['upSamples' => (int) $row[$isProcessing ? 'samples' : 'up_samples']] : $point;
+            if ($counted) {
+                $point['upSamples'] = (int) $row[$isProcessing ? 'samples' : 'up_samples'];
+            }
+            if ($counted && $isProcessing) {
+                $point['slow'] = Thresholds::processingSlow($point['samples'], $point['p50Ms'], $limit);
+            }
+            $out[] = $point;
         }
         usort($out, static fn(array $a, array $b): int => [$a['time'], $a['source']] <=> [$b['time'], $b['source']]);
 
@@ -533,7 +543,7 @@ final class UptimeReport
     /**
      * The targets of a strip. Group all: every target of the website (idSite 0: Matomo's own). Group matomo: what runs
      * on the Matomo server for this website, Matomo's own addresses and the website's Tag Manager containers, whose
-     * file Matomo serves (Peter, 2026-11-25, "a)"). Group website: the website's own addresses and its tracking proxy.
+     * file Matomo serves. Group website: the website's own addresses and its tracking proxy.
      *
      * @return Target[]
      */
@@ -560,7 +570,7 @@ final class UptimeReport
      * each target combines both sides as the uptime page does (COMBINED, counting()); the certificate is the server's,
      * else the one from outside, and the last check the newer of both; notCheckableOutside counts the targets of
      * notCheckable whose current result from outside is not checkable too; downFromServerOnly the targets of down that
-     * only the server finds down while the latest result from outside reaches them (Peter's 3a: amber on the screens),
+     * only the server finds down while the latest result from outside reaches them (amber on the screens),
      * and downFromOutsideOnly those that only the outside finds down, both by aloneDown() (L8 review of 5.3.0, the
      * review of its fixes; aloneDown() names the limit). Four queries for all websites, a fifth for the outages, open or
      * recently ended, of the targets one side finds down.
@@ -591,7 +601,7 @@ final class UptimeReport
             if (!isset($names[$target->idSite])) {
                 continue;
             }
-            // a Tag Manager container is a file on the Matomo server: it counts with Matomo (Peter, 2026-11-25, "a)")
+            // a Tag Manager container is a file on the Matomo server: it counts with Matomo
             $idRow = $target->kind === Kind::CONTAINER ? 0 : $target->idSite;
             $row = $rows[$idRow] ?? ['idSite' => $idRow, 'name' => $names[$idRow],
                 'timezone' => $zones[$idRow] ?? 'UTC', 'targets' => 0,
@@ -677,14 +687,16 @@ final class UptimeReport
     }
 
     /**
-     * Processing time of real tracking requests over the last hour (spec 6.6).
+     * Processing time of real tracking requests over the last hour (spec 6.6), with the limit "Slow tracker from (ms)" and
+     * whether the median is above it (Thresholds::processingSlow(): from SLOW_TRACKER_MIN_SAMPLES requests on).
      *
-     * @return array{samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, from: string, to: string}
+     * @return array{samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, from: string, to: string, limitMs: int, slow: bool}
      */
     public function processingLastHour(): array
     {
         $now = $this->now();
         $last = (new RollupStore())->processingSince(self::utc($now - 3600));
+        $limit = self::settings()['slowTrackerMs'];
 
         return [
             'samples' => $last['samples'],
@@ -693,6 +705,8 @@ final class UptimeReport
             'maxMs' => $last['max'],
             'from' => self::iso($now - 3600),
             'to' => self::iso($now),
+            'limitMs' => $limit,
+            'slow' => Thresholds::processingSlow($last['samples'], $last['p50'], $limit),
         ];
     }
 
@@ -789,11 +803,11 @@ final class UptimeReport
     }
 
     /**
-     * Whether one side alone finds a target down (Peter's 3a; L8 review of 5.3.0 and the review of its fixes, SHOULD 1
-     * and 2). The failing side finds it down and the other does not. The other side has no outage of its own open for
-     * it, nor one that ended at or after the failing side's latest failing result: the failing side has not checked the
-     * target since the other side's recovery (an outage from outside stays open until two good minutes in a row, so its
-     * latest "up" can lie inside it). When the other side reaches the target, its result is newer than the start of the
+     * Whether one side alone finds a target down (L8 review of 5.3.0 and the review of its fixes, SHOULD 1 and 2). The
+     * failing side finds it down and the other does not. The other side has no outage of its own open for it, nor one
+     * that ended at or after the failing side's latest failing result: the failing side has not checked the target
+     * since the other side's recovery (an outage from outside stays open until two good minutes in a row, so its latest
+     * "up" can lie inside it). When the other side reaches the target, its result is newer than the start of the
      * failure (the failing side's open outage, else its failing result) by more than $margin: an older "up" says
      * nothing about the failure, and the server stamps a run's results with the run's start (Freshness::sidesMargin()).
      * An other side without a current result, or one that cannot check the target, leaves it to the failing side.

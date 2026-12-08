@@ -15,8 +15,35 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
 final class Thresholds
 {
     public const DEFAULT_SLOW_TRACKER_MS = 1000;
-    /** measured requests of the last hour from which on their median counts, as Sentinel\SlowTracker::MIN_SAMPLES (U04) */
+    /**
+     * measured requests of an hour or a day from which on their median counts (the key figure, the slow hours and
+     * days of the tracker row, and Sentinel's check U04)
+     */
     public const SLOW_TRACKER_MIN_SAMPLES = 20;
     public const DEFAULT_CERT_WARNING_DAYS = 14;
     public const CERT_CRITICAL_DAYS = 3;
+
+    /** Whether this many measured tracking requests of an hour or a day are enough to judge their median. */
+    public static function enoughSamples(int $samples): bool
+    {
+        return $samples >= self::SLOW_TRACKER_MIN_SAMPLES;
+    }
+
+    /** Whether a tracker time in milliseconds is above the limit "Slow tracker from (ms)": the limit itself is not. */
+    public static function aboveLimit(float $ms, int $limitMs): bool
+    {
+        return $ms > $limitMs;
+    }
+
+    /**
+     * Whether an hour's or a day's median processing time of real tracking requests counts as slow: enough measured
+     * requests (enoughSamples()) and their median above the limit (aboveLimit()). The rule of the key figure's
+     * warning colour (the last hour, getStatus processing.slow) and of each hour or day of the tracker row
+     * (getResponseTimes slow, past ones too judged by the limit's current value). Sentinel's check U04 follows the
+     * same rule and takes the tracker endpoint's checks when there are too few requests.
+     */
+    public static function processingSlow(int $samples, ?int $p50Ms, int $limitMs): bool
+    {
+        return $p50Ms !== null && self::enoughSamples($samples) && self::aboveLimit($p50Ms, $limitMs);
+    }
 }

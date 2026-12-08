@@ -3,11 +3,11 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   The kit's card in a dashboard widget (Page Filter Report docs/footer.md "The card in dashboard
-  widgets"; Peter, 2026-11-24, 7b): the dashboard's one card place, pausable (kit promocard.js 5,
-  Page Filter Report templates/_premiumCard.twig 2b6e3f5: "Ein × blendet alles 30 Tage aus").
-  promoCard = Promo\PromoCard::fromLine() through ScreenProps: the tip line's message of the day,
-  its title as the bold name, its sentence and a short link; the id ends in -card, so card and
-  line hide independently.
+  widgets"): the dashboard's one card place, pausable (kit promocard.js 5, Page Filter Report
+  templates/_premiumCard.twig 2b6e3f5: an x hides the whole place for 30 days). promoCard =
+  Promo\PromoCard::fromLine() through ScreenProps: the tip line's message of the day, its title as
+  the bold name, its sentence and a short link; the id ends in -card, so card and line hide
+  independently.
 
   Vue renders only the slot div and never its children (L5): promocard.js removes and adds nodes
   in there. The kit's markup travels as an inert native <template>, which a Vue template cannot

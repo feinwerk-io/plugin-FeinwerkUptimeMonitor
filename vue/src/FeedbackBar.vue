@@ -10,9 +10,9 @@
   another plugin, change PLUGIN and the "fwum-" class prefix; nothing else is plugin specific.
 -->
 <template>
-  <!-- footer variant A (Peter, 2026-11-13; Page Filter Report docs/footer.md): one row,
-       never wrapped, the question cut with an ellipsis, borderless thumbs, a quiet Support
-       link at the end; after a vote the thanks takes the place of question and thumbs -->
+  <!-- footer variant A (Page Filter Report docs/footer.md): one row, never wrapped, the
+       question cut with an ellipsis, borderless thumbs, a quiet Support link at the end;
+       after a vote the thanks takes the place of question and thumbs -->
   <div
     v-if="feedback.enabled || feedback.supportUrl"
     class="fwum-feedback"

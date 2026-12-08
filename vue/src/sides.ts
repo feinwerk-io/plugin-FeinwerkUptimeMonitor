@@ -10,7 +10,7 @@ import { translate } from 'CoreHome';
 /**
  * The two sides of an address while another plugin adds results checked from outside, in one place
  * for the uptime page's table, the narrow list, the widgets, the answer lines and the admin
- * overview (Peter, 2026-11-26, "1a, 2a, 3a").
+ * overview.
  *
  * - Truth, as the API counts it: down when either side finds it down, else reachable when either
  *   reaches it, not checkable only when no side can check it; an outside that cannot check the
@@ -28,11 +28,10 @@ import { translate } from 'CoreHome';
  *   side that sets the dot first, each naming its side. An outside without a current result (none
  *   yet, an old one) adds no line.
  *
- * Follow-ups (Peter, 2026-11-26, "alle wie empfohlen"): D3 in the widgets a side that cannot check
- * the address adds no line (widgetSide); W5 an agreeing row's other value for screen readers
- * (aside); W8 the server's name never breaks inside (keepServer). UI review of 5.4.0, P3 (Peter,
- * "go"): the server's short reason it cannot check an address is shown with its words (sideWords)
- * but never compared, so the sides agree and split as before.
+ * Follow-ups: D3 in the widgets a side that cannot check the address adds no line (widgetSide); W5
+ * an agreeing row's other value for screen readers (aside); W8 the server's name never breaks
+ * inside (keepServer). UI review of 5.4.0, P3: the server's short reason it cannot check an address
+ * is shown with its words (sideWords) but never compared, so the sides agree and split as before.
  */
 
 /**
@@ -337,10 +336,10 @@ export function sideTone(side: Side, other: Side | null | undefined): string {
 }
 
 /**
- * D3 (Peter, 2026-11-26, "alle wie empfohlen"): in the widgets a side that cannot check the address
- * adds no line, so a green widget stays one line per address. The side that can check it while the
- * other cannot (its values make the one line: the server's as without results from outside, the
- * outside's named); null when both or neither can, the page's rule then applies (split()).
+ * D3: in the widgets a side that cannot check the address adds no line, so a green widget stays one
+ * line per address. The side that can check it while the other cannot (its values make the one
+ * line: the server's as without results from outside, the outside's named); null when both or
+ * neither can, the page's rule then applies (split()).
  */
 export function widgetSide(server: Side, outside: Side | null | undefined): Side | null {
   if (!speaks(outside)) {

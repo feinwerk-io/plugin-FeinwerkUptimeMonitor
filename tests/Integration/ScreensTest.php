@@ -16,7 +16,6 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Controller;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
-use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\BrokenOption;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetSiteStatus;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\GetUptimePage;
@@ -115,8 +114,8 @@ class ScreensTest extends IntegrationTestCase
     }
 
     /**
-     * Regression (Peter, 2026-11-25: "Das große Uptime widget via Visitors->Uptime ist immer noch kaputt"): on a
-     * dashboard Matomo's widget frame has no padding, so the page must know it is a widget and bring its own.
+     * Regression (the big Uptime widget from Visitors > Uptime looked broken on a dashboard): on a dashboard Matomo's
+     * widget frame has no padding, so the page must know it is a widget and bring its own.
      */
     public function test_page_onADashboard_isMarkedAsWidget(): void
     {
@@ -132,8 +131,8 @@ class ScreensTest extends IntegrationTestCase
     }
 
     /**
-     * Peter, "machen laut empfehlung": the cron hint under the answer of Visitors > Uptime is for super users on the page
-     * itself, so the server sends whether a system cron runs the checks there and nowhere else.
+     * The cron hint under the answer of Visitors > Uptime is for super users on the page itself, so the server sends
+     * whether a system cron runs the checks there and nowhere else.
      */
     public function test_props_cron_onTheOwnPage_forSuperUsersOnly(): void
     {
@@ -146,33 +145,12 @@ class ScreensTest extends IntegrationTestCase
         $this->assertNull(ScreenProps::for(1, 'page')['cron'], 'a viewer');
     }
 
-    /**
-     * 5.7.0, P4: the tracker figure's warning colour needs the super users' limit and the least number of requests, on every
-     * screen with that figure and for everyone who reads it; nothing about Matomo itself for anonymous visitors.
-     */
-    public function test_props_slowTracker_forEveryoneWhoReadsTheFigure(): void
+    /** The tracker figure's limit and verdict come with getStatus's processing (ApiTest), no screen prop carries them. */
+    public function test_props_noSlowTrackerProp(): void
     {
-        $default = ['ms' => 1000, 'samples' => 20];
-        $this->assertSame($default, ScreenProps::for(1, 'page')['slowTracker'], 'a super user');
-        $this->assertNull(ScreenProps::for(1, 'admin')['slowTracker'], 'the admin page has no such figure');
-        FakeAccess::clearAccess(false, [], [1], 'viewer');
-        foreach (['page', 'matomo'] as $variant) {
-            $this->assertSame($default, ScreenProps::for(1, $variant)['slowTracker'], "a viewer, $variant");
+        foreach (['page', 'matomo', 'site', 'admin'] as $variant) {
+            $this->assertArrayNotHasKey('slowTracker', ScreenProps::for(1, $variant), $variant);
         }
-        $this->assertNull(ScreenProps::for(1, 'site')['slowTracker'], 'the website widget has no such figure');
-        FakeAccess::clearAccess(false, [], [1], 'anonymous');
-        foreach (['page', 'matomo', 'site'] as $variant) {
-            $this->assertNull(ScreenProps::for(1, $variant)['slowTracker'], "anonymous, $variant");
-        }
-    }
-
-    public function test_props_slowTracker_followsTheSetting(): void
-    {
-        $settings = new SystemSettings();
-        $settings->slowTrackerMs->setValue(250);
-        $settings->save();
-        FakeAccess::clearAccess(false, [], [1], 'viewer');
-        $this->assertSame(['ms' => 250, 'samples' => 20], ScreenProps::for(1, 'page')['slowTracker']);
     }
 
     public function test_props_cron_runningCron_onThePage(): void

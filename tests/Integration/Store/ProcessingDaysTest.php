@@ -21,9 +21,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The day values of the processing time (Peter, 2026-11-29, 1b): the median and the 95 % value of all measured requests of
- * the UTC day while its samples are all still there, else of the hours' values weighted by their requests; a true value
- * is never replaced by an approximation. Fixed days, no dependence on today.
+ * The day values of the processing time: the median and the 95 % value of all measured requests of the UTC day while
+ * its samples are all still there, else of the hours' values weighted by their requests; a true value is never replaced
+ * by an approximation. Fixed days, no dependence on today.
  *
  * @group FeinwerkUptimeMonitor
  */

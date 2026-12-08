@@ -38,7 +38,7 @@ class SentinelVersionTest extends TestCase
         $this->assertTrue(SentinelVersion::supports(null), 'no version known: as before, the interface check decides');
     }
 
-    /** Sentinel 5.4.0 moved its instance settings to its own page, tab "Whole instance" (Sentinel session, 2026-11-25). */
+    /** Sentinel 5.4.0 moved its instance settings to its own page, tab "Whole instance". */
     public function test_instanceSettings_onSentinelsTabFrom540_elseGeneralSettings(): void
     {
         $this->assertSame('module=FeinwerkSentinel&action=index&tab=instance', SentinelVersion::instanceSettingsQuery('5.4.0'));

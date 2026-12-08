@@ -13,8 +13,8 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkUptimeMonitor\ConnectorInstaller\ConnectorInstaller;
 
 /**
- * The Feinwerk Connector installer (Peter, 2026-11-19): one entry for super users while the connector is not active,
- * one click through Matomo's own Marketplace installer, instructions where Matomo cannot install by itself.
+ * The Feinwerk Connector installer: one entry for super users while the connector is not active, one click through
+ * Matomo's own Marketplace installer, instructions where Matomo cannot install by itself.
  */
 class ConnectorInstallerTest extends TestCase
 {
@@ -54,7 +54,7 @@ class ConnectorInstallerTest extends TestCase
     }
 
     /**
-     * Regression (Campaign Score's review, 2026-11-19): the click action showed the page's "open the connector" fallback
+     * Regression (Campaign Score's review): the click action showed the page's "open the connector" fallback
      * while the installer was switched off; both actions now take this decision.
      */
     public function test_where_both_actions_send_the_super_user_instead_of_showing_the_page(): void

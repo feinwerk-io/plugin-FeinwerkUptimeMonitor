@@ -20,9 +20,9 @@ use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Peter, "machen laut empfehlung": Matomo's System Check (Administration > Diagnostic > System Check) names a missing
- * system cron for the checks, with the cron line, as an informational row (never a warning or an error), only while no
- * system cron runs them and only while the checks may send anything.
+ * Matomo's System Check (Administration > Diagnostic > System Check) names a missing system cron for the checks, with
+ * the cron line, as an informational row (never a warning or an error), only while no system cron runs them and only
+ * while the checks may send anything.
  *
  * @group FeinwerkUptimeMonitor
  */

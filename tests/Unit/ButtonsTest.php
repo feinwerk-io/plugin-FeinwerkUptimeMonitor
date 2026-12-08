@@ -12,9 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /**
- * House rule on buttons (docs/ui-standards.md, section 1; Peter, 2026-12-02): one filled button per screen, every other
- * action with room is outlined (btn btn-outline), never btn-flat, which is no button to the eye. The quiet icon-only
- * buttons are exempt (Peter, 2026-12-02: "Diese Sonderstellungen sind ausgenommen").
+ * House rule on buttons (docs/ui-standards.md, section 1): one filled button per screen, every other action with room
+ * is outlined (btn btn-outline), never btn-flat, which is no button to the eye. The quiet icon-only buttons are exempt.
  *
  * @group FeinwerkUptimeMonitor
  */

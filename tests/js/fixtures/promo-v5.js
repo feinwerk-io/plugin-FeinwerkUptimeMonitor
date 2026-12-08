@@ -12,10 +12,10 @@
  * wins", without the compact logo or session-only hiding in demo), fits the lines that copy showed, takes out demo
  * notices hidden this session, and takes the clicks on the x first (capture phase), so no load order loses them
  * (tests/js/run-promo-check.sh).
- * Version 4 (2026-11-23): a line too short for its sentence drops the sentence entirely and keeps logo mark, link and x
- * (Peter: "Compact: logo, link, x"; never a cut fragment), the link is never cut, the focus moves on after an x, and
- * the admin home banner moves below Matomo's own notices (Peter: "Below Matomo's notices").
- * Version 5 (2026-11-24, Conversions API's UI review): a compact line shows its sentence only when it fits whole, else
+ * Version 4: a line too short for its sentence drops the sentence entirely and keeps logo mark, link and x,
+ * the link is never cut, the focus moves on after an x, and
+ * the admin home banner moves below Matomo's own notices.
+ * Version 5: a compact line shows its sentence only when it fits whole, else
  * none (a phone at 390 px showed "UTM-Builder und Nam..."); lines an older copy measured first are measured again
  * (data-fwpromo-fit holds the version); after an x with nothing after it the focus goes to the control before it.
  */
@@ -98,7 +98,7 @@
     // link and the x shows only the round mark (class fwpromo-line--compact); measured when the line shows and whenever
     // its width changes, so a narrow dashboard widget gets it as well as a phone.
     // A line that leaves the sentence less than SENTENCE px drops it entirely (fwpromo-line--bare): logo mark, link and x
-    // stay, never a cut fragment such as a single letter (UI review 2026-11-23).
+    // stay, never a cut fragment such as a single letter.
     var SENTENCE = 120;
     function fit(line) {
         var logo = line.querySelector('.fwlogo');
