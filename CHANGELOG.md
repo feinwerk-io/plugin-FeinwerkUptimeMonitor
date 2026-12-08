@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.8.1
+
+- Security: when Matomo sends its requests through a proxy (`[proxy]` in the configuration), every check now goes only
+  to an address the Matomo server has looked up and checked itself: the proxy gets a tunnel to that address, for http
+  addresses too, and never a name to look up on its own. An address the Matomo server cannot look up is not sent and
+  reads "not checkable", not an outage. The proxy must allow tunnels to the ports checked (usually 80 and 443).
+  Through a proxy, an http address whose server cannot be reached now reads "not checkable" (proxy error) instead of an
+  outage, as https addresses did before, since the proxy refuses the tunnel and the website itself never answers. A
+  proxy that refuses tunnels to port 80 (the default of some proxies, for example Squid) makes every http address "not
+  checkable" after the update: allow port 80 for tunnels there, or store the websites' https addresses.
+- Single sign-on: a login host saved in the setting "Login host for single sign-on" counts from the next check on.
+  Before, the interface could be reported as "unexpected content" for up to two hours after saving, while Matomo's
+  login page forwarded to the sign-in page of the identity provider (for example Microsoft Entra ID). The login host
+  now also counts when the interface address was changed by hand.
+- A changed setting "Tracker address" or another login plugin also counts from the next check on. New websites, Tag
+  Manager containers and a changed Matomo address come with the hourly update of the addresses, which an hourly run
+  that comes a few seconds early no longer skips.
+
 ## 5.8.0
 
 - Visitors > Uptime: under the median of the tracker's processing time a line in the warning colour says how long the
@@ -22,8 +40,8 @@
 - The panel "Check targets" says when its addresses could not be loaded, with "Try again", and offers the form to add
   an address only once the list has loaded. Deleting an address asks with "Cancel" first and focused, so Enter never
   deletes by accident; the question is in the normal text colour, and the address field is as high as its buttons.
-- A status text in a narrow dashboard column wraps at its spaces, never inside a word or a number. When a status and
-  the figures beside it do not fit in one line, the figures move to the next line, so nothing is cut off.
+- A status text in a narrow dashboard column wraps at its spaces, never inside a word or a number. A status that does
+  not fit beside the figures even when wrapped takes its own line, so nothing is cut off.
 
 ## 5.7.0
 

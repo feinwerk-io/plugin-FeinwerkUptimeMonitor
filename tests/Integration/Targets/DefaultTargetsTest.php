@@ -49,7 +49,7 @@ class DefaultTargetsTest extends IntegrationTestCase
 
     private static function defaults(string $trackerBase = '', string $loginHost = ''): DefaultTargets
     {
-        return new DefaultTargets($trackerBase, $loginHost, null, static fn(): string => 'https://matomo.example.com/');
+        return new DefaultTargets($trackerBase, $loginHost, null, static fn(): string => 'https://matomo.example.com/', null, static fn(): string => 'Login');
     }
 
     public function test_instanceTargets_fromPiwikUrl(): void
@@ -75,6 +75,20 @@ class DefaultTargetsTest extends IntegrationTestCase
         $this->assertSame('https://t.example.net/matomo.js', $specs['0|js']['url']);
         $this->assertSame('https://matomo.example.com/index.php?module=Login', $specs['0|ui']['url'], 'the interface stays on Matomo');
         $this->assertSame('sso.example.org', $specs['0|ui']['extra']['loginHost']);
+    }
+
+    /** inputs() tells a run to sync at once: it changes with the settings Matomo's own targets are made of, as the check reads them */
+    public function test_inputs_changeWithMatomosOwnTargets(): void
+    {
+        $key = self::defaults()->inputs();
+        $this->assertSame($key, self::defaults()->inputs(), 'stable');
+        $this->assertSame(self::defaults('', 'sso.example.org')->inputs(), self::defaults('', ' SSO.example.org')->inputs());
+        $this->assertNotSame($key, self::defaults('', 'sso.example.org')->inputs(), 'the login host');
+        $this->assertNotSame($key, self::defaults('https://t.example.net')->inputs(), 'the tracker address');
+        $this->assertNotSame($key, (new DefaultTargets('', '', null, static fn(): string => 'https://matomo.example.com/', null, static fn(): string => 'LoginSaml'))->inputs(),
+            'the login plugin');
+        $this->assertSame($key, (new DefaultTargets('', '', null, static fn(): string => 'http://localhost:8080/', null, static fn(): string => 'Login'))->inputs(),
+            'Matomo\'s address of one web request: the hourly sync');
     }
 
     public function test_siteMainUrl_isWebTarget(): void

@@ -301,11 +301,6 @@ class StreamProberTest extends ProberTest
             {
                 return new GuardDecision(true, null, null, 'localhost', (int) parse_url($url, PHP_URL_PORT), 'http', []);
             }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                return $this->check($url, $instanceTarget);
-            }
         };
         $r = static::prober($guard)->probeAll([new Target(1, 0, 'web1', Kind::WEB, 'http://localhost:' . HttpFixtureServer::port() . '/ok', 'default')], microtime(true) + 30)[1];
         $this->assertSame([null, Outcome::CONNECT], [$r->status, $r->error], 'the fixture server on localhost was not reached');
@@ -322,11 +317,6 @@ class StreamProberTest extends ProberTest
             public function check(string $url, bool $instanceTarget = false): GuardDecision
             {
                 return new GuardDecision(true, '127.0.0.1', null, '127.0.0.1', (int) parse_url($url, PHP_URL_PORT), 'http', ['127.0.0.1']);
-            }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                return $this->check($url, $instanceTarget);
             }
         };
         static::prober($guard)->probeAll([new Target(1, 0, 'web1', Kind::WEB, self::$raw . "/a\x00b\x7fc\xc3\xbc?q=\x01", 'default')], microtime(true) + 30);

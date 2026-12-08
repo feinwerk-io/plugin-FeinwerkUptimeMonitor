@@ -91,6 +91,31 @@ class StoresTest extends IntegrationTestCase
         $this->assertCount(1, $store->forSite(1), 'and comes back');
     }
 
+    /** The interface's data comes from Matomo's settings only: an address set by hand gets a new login host too. */
+    public function test_syncDefaults_refreshesTheDataOfAnInterfaceSetByHand_only(): void
+    {
+        $posted = 0;
+        Piwik::addAction(ExternalResults::EVENT_TARGETS_CHANGED, static function () use (&$posted): void {
+            $posted++;
+        });
+        $store = new TargetStore();
+        $ui = self::spec(0, 'ui', Kind::UI, 'https://m.example/index.php?module=Login');
+        $tracker = self::spec(0, 'tracker', Kind::TRACKER, 'https://m.example/matomo.php');
+        $store->syncDefaults([$ui, $tracker]);
+        $store->setUrl(0, 'ui', Kind::UI, 'https://intern.example/index.php', TargetStore::SOURCE_MANUAL, ['matomoHost' => 'm.example']);
+        $store->setUrl(0, 'tracker', Kind::TRACKER, 'https://m.example/js/tracker.php', TargetStore::SOURCE_MANUAL, ['matomoHost' => 'm.example']);
+        $before = $posted;
+
+        $ui['extra']['loginHost'] = 'login.microsoftonline.com';
+        $tracker['extra']['loginHost'] = 'login.microsoftonline.com';
+        $store->syncDefaults([$ui, $tracker]);
+
+        $this->assertSame(['matomoHost' => 'm.example', 'loginHost' => 'login.microsoftonline.com'], $store->get(0, 'ui')->extra);
+        $this->assertSame('https://intern.example/index.php', $store->get(0, 'ui')->url, 'the address set by hand stays');
+        $this->assertSame(['matomoHost' => 'm.example'], $store->get(0, 'tracker')->extra, 'other targets set by hand keep theirs');
+        $this->assertSame(1, $posted - $before, 'Pro sends the new login host to its checks from outside');
+    }
+
     public function test_syncDefaults_updatesDefaultUrl_andResetsFirstUp(): void
     {
         $store = new TargetStore();

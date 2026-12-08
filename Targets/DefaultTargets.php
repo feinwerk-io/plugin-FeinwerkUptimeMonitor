@@ -55,16 +55,28 @@ final class DefaultTargets
     }
 
     /**
+     * A short key of the settings Matomo's own targets are made of: the login plugin, "Tracker address" and "Login host
+     * for single sign-on". A run whose key differs from the last sync's syncs at once, so a saved setting counts from
+     * the next check on. Only values that are the same in every kind of run: Matomo's address is not part of it (in a
+     * web request, e.g. "check now", it is that request's own address: a tunnel, another trusted host), it comes with
+     * the hourly sync like websites and containers.
+     */
+    public function inputs(): string
+    {
+        return sha1((string) json_encode([$this->interfacePath(), $this->trackerBase(), $this->normalizedLoginHost()]));
+    }
+
+    /**
      * @return list<array{idSite: int, key: string, kind: string, url: string, extra: array}>
      */
     public function specs(): array
     {
         $matomo = $this->matomoUrl();
         $matomoHost = strtolower((string) parse_url($matomo, PHP_URL_HOST));
-        $trackerBase = trim($this->trackerBaseUrl) !== '' ? rtrim(trim($this->trackerBaseUrl), '/') . '/' : $matomo;
+        $trackerBase = $this->trackerBase() ?? $matomo;
         $base = ['matomoHost' => $matomoHost];
-        if (trim($this->loginHost) !== '') {
-            $base['loginHost'] = strtolower(trim($this->loginHost));
+        if ($this->normalizedLoginHost() !== '') {
+            $base['loginHost'] = $this->normalizedLoginHost();
         }
 
         $specs = [
@@ -109,6 +121,17 @@ final class DefaultTargets
     {
         // a trailing slash or upper case letters in the main URL must not make a new target with an empty history
         return 'web:' . substr(sha1(rtrim(strtolower(trim($url)), '/')), 0, 8);
+    }
+
+    /** the setting "Tracker address" with one slash at the end, null when empty (the tracker is Matomo's) */
+    private function trackerBase(): ?string
+    {
+        return trim($this->trackerBaseUrl) !== '' ? rtrim(trim($this->trackerBaseUrl), '/') . '/' : null;
+    }
+
+    private function normalizedLoginHost(): string
+    {
+        return strtolower(trim($this->loginHost));
     }
 
     private function matomoUrl(): string

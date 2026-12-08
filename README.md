@@ -196,6 +196,19 @@ replaces the first):
 checkWithInternetFeaturesOff = 1
 ```
 
+### Checks through Matomo's proxy
+
+When Matomo sends its requests through a proxy (section `[proxy]` in `config/config.ini.php`), the checks use it too,
+except for local addresses and the hosts listed in `exclude`. The Matomo server first looks up each address itself and
+applies the same address rules as without a proxy; the proxy then only gets a tunnel (CONNECT) to that checked address
+and port, for http addresses too, never a name to look up on its own. So the proxy must allow tunnels to the ports that
+are checked (usually 80 and 443), and the Matomo server must be able to look up the names itself. An address it cannot
+look up reads "not checkable" (address not found, DNS), a tunnel the proxy refuses reads "not checkable" with the cause
+"proxy error"; neither counts as an outage. So through a proxy a website that cannot be reached reads "not checkable"
+(proxy error), not as an outage, and a proxy that refuses tunnels to port 80 (the default of some proxies, for example
+Squid) makes every http address "not checkable": allow port 80 for tunnels there, or store the websites' https
+addresses.
+
 ### Addresses with special characters, and Matomo behind a proxy
 
 Website addresses with umlauts are checked under their ASCII name (punycode), and exactly that name is requested.

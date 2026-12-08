@@ -36,4 +36,23 @@ final class GuardDecision
     ) {
         $this->answerMs = $answerMs ?? $lookupMs;
     }
+
+    /**
+     * The address a tunnel through Matomo's [proxy] goes to: the first approved IPv4 address (proxies reach IPv4 more
+     * often than IPv6), else the first approved address. Null when there is none: then nothing is sent.
+     */
+    public function tunnelIp(): ?string
+    {
+        if (!$this->allowed) {
+            return null;
+        }
+        $ips = array_values(array_filter($this->ips, static fn($ip): bool => is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) !== false));
+        foreach ($ips as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return $ip;
+            }
+        }
+
+        return $ips[0] ?? null;
+    }
 }

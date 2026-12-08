@@ -169,11 +169,6 @@ class ProberTest extends TestCase
                     ? new GuardDecision(true, '127.0.0.1', null, $host, $port, 'http', ['127.0.0.1'])
                     : new GuardDecision(false, null, Outcome::BLOCKED, $host, $port, 'http');
             }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                return $this->check($url);
-            }
         };
         $r = static::prober($guard)->probeAll([self::target(1, Kind::WEB, '/to-private')], microtime(true) + 30)[1];
         $this->assertSame(Outcome::BLOCKED, $r->error);
@@ -422,43 +417,125 @@ class ProberTest extends TestCase
     }
 
     /**
-     * Through Matomo's [proxy], http goes as the absolute URI with the guard's host, the Host header and the proxy's
-     * credentials (Basic), as the proxy received it.
+     * Through Matomo's [proxy] a check goes only to the address this server checked: a tunnel (CONNECT) to that address
+     * and port, for http too, with the proxy's credentials (Basic) on the CONNECT only. Inside the tunnel the request
+     * names the host (Host header), so the website answers as usual; the proxy never gets the name to resolve.
      */
-    public function test_throughMatomosProxy_httpCarriesTheAbsoluteUriAndTheCredentials(): void
+    public function test_throughMatomosProxy_httpTunnelsToTheCheckedAddress(): void
     {
         RawHttpFixtureServer::start();
+        $port = RawHttpFixtureServer::port();
         $proxy = RawHttpFixtureServer::asProxy() + ['username' => 'u', 'password' => 'p'];
-        $r = static::prober(new AddressGuard(true, static fn(string $host): array => []), 2000, 5000, 8, $proxy)
-            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, 'http://Proxied.test/echo?x=1', 'default')], microtime(true) + 30)[1];
-        $this->assertSame(404, $r->status, 'the fixture answers absolute URIs with 404');
-        $requests = RawHttpFixtureServer::requests();
-        $lines = explode("\r\n", (string) end($requests));
-        $this->assertSame('GET http://proxied.test/echo?x=1 HTTP/1.1', $lines[0]);
-        $this->assertContains('Host: proxied.test', $lines);
-        $this->assertContains('Proxy-Authorization: Basic ' . base64_encode('u:p'), $lines);
+        $guard = new AddressGuard(true, static fn(string $host): array => $host === 'proxied.test' ? ['127.0.0.1'] : [], true);
+        $before = count(RawHttpFixtureServer::requests());
+        $r = static::prober($guard, 2000, 5000, 8, $proxy)
+            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, "http://Proxied.test:$port/echo", 'default')], microtime(true) + 30)[1];
+        $this->assertSame([200, null], [$r->status, $r->error]);
+        $this->assertTrue($r->proxied);
+        $heads = array_slice(RawHttpFixtureServer::requests(), $before);
+        $this->assertCount(2, $heads, 'the CONNECT and the request inside the tunnel');
+        $connect = explode("\r\n", $heads[0]);
+        $this->assertSame("CONNECT 127.0.0.1:$port HTTP/1.1", $connect[0]);
+        $this->assertContains('Proxy-Authorization: Basic ' . base64_encode('u:p'), $connect);
+        $this->assertStringNotContainsString('proxied.test', $heads[0], 'the proxy never gets the name');
+        $inner = explode("\r\n", $heads[1]);
+        $this->assertSame('GET /echo HTTP/1.1', $inner[0]);
+        $this->assertContains("Host: proxied.test:$port", $inner);
+        $this->assertSame([], preg_grep('/^Proxy-Authorization:/i', $inner), 'the credentials go to the proxy only');
+    }
+
+    /**
+     * Through Matomo's [proxy] the tunnel goes to the address the name answered here (IPv4 first, an IPv6 address in
+     * brackets), never to the name, which the proxy could resolve to another address. The test proxy refuses tunnels
+     * to anything but this host, so nothing leaves it: the checks read proxy.
+     */
+    public function test_throughMatomosProxy_theTunnelGoesToTheCheckedAddress_neverToTheName(): void
+    {
+        RawHttpFixtureServer::start();
+        $answers = ['www.shop.example' => ['8.8.8.8'], 'both.shop.example' => ['2001:4860:4860::8888', '8.8.4.4'],
+            'v6.shop.example' => ['2001:4860:4860::8844']];
+        $guard = new AddressGuard(false, static fn(string $host): array => $answers[$host] ?? []);
+        $before = count(RawHttpFixtureServer::requests());
+        $responses = static::prober($guard, 2000, 5000, 8, RawHttpFixtureServer::asProxy())->probeAll([
+            new Target(1, 1, 'web1', Kind::WEB, 'https://www.shop.example/', 'default'),
+            new Target(2, 1, 'web2', Kind::WEB, 'http://both.shop.example:8080/', 'default'),
+            new Target(3, 1, 'web3', Kind::WEB, 'https://v6.shop.example/', 'default'),
+        ], microtime(true) + 30);
+        foreach ($responses as $id => $r) {
+            $this->assertSame([null, Outcome::PROXY], [$r->status, $r->error], "target $id: the test proxy refused the tunnel");
+        }
+        $heads = array_slice(RawHttpFixtureServer::requests(), $before);
+        $firstLines = array_map(static fn(string $head): string => (string) strtok($head, "\r\n"), $heads);
+        sort($firstLines);
+        $this->assertSame(['CONNECT 8.8.4.4:8080 HTTP/1.1', 'CONNECT 8.8.8.8:443 HTTP/1.1', 'CONNECT [2001:4860:4860::8844]:443 HTTP/1.1'], $firstLines);
+        $this->assertSame([], preg_grep('/shop\.example/', $heads), 'no name reaches the proxy');
+    }
+
+    /**
+     * Through Matomo's [proxy] a name this server cannot look up is not sent, with private addresses allowed too:
+     * nothing would show where the proxy connects. Such a result is not checkable, never an outage
+     * (ResponseClassifierTest), and the next run asks again.
+     */
+    public function test_throughMatomosProxy_aNameWithoutAnAnswerHere_isNotSent(): void
+    {
+        RawHttpFixtureServer::start();
+        $before = count(RawHttpFixtureServer::requests());
+        foreach ([false, true] as $allowPrivate) {
+            $responses = static::prober(new AddressGuard($allowPrivate, static fn(string $host): array => [], true), 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+                ->probeAll([new Target(1, 1, 'web1', Kind::WEB, 'http://intranet.shop.example/', 'default'),
+                    new Target(2, 1, 'web2', Kind::WEB, 'https://intranet.shop.example/', 'default')], microtime(true) + 30);
+            foreach ($responses as $id => $r) {
+                $this->assertSame([null, Outcome::DNS, true], [$r->status, $r->error, $r->proxied], "target $id");
+            }
+        }
+        $this->assertSame([], array_slice(RawHttpFixtureServer::requests(), $before), 'nothing reached the proxy');
+    }
+
+    /**
+     * Each redirect hop through Matomo's [proxy] is checked and pinned like the first: a hop to a name whose answer
+     * here is refused, or that has no answer here, is never sent.
+     */
+    public function test_throughMatomosProxy_aRedirectHopIsCheckedLikeTheFirst(): void
+    {
+        RawHttpFixtureServer::start();
+        $port = RawHttpFixtureServer::port();
+        foreach ([[['169.254.169.254'], Outcome::BLOCKED], [['8.8.8.8', 'fd00:ec2::254'], Outcome::BLOCKED], [[], Outcome::DNS]] as [$next, $error]) {
+            $answers = ['start.test' => ['127.0.0.1'], 'next.test' => $next];
+            // private addresses allowed (the first hop is this host); link-local and metadata addresses stay refused
+            $guard = new AddressGuard(true, static fn(string $host): array => $answers[$host] ?? [], true);
+            $before = count(RawHttpFixtureServer::requests());
+            $r = static::prober($guard, 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+                ->probeAll([new Target(1, 1, 'web1', Kind::WEB, "http://start.test:$port/to-name", 'default')], microtime(true) + 30)[1];
+            $this->assertSame([null, $error, "http://next.test:$port/ok"], [$r->status, $r->error, $r->finalUrl], implode(',', $next));
+            $heads = array_slice(RawHttpFixtureServer::requests(), $before);
+            $this->assertCount(2, $heads, 'the first hop only: its CONNECT and its request');
+            $this->assertStringStartsWith("CONNECT 127.0.0.1:$port HTTP/1.1", $heads[0]);
+            $this->assertStringStartsWith('GET /to-name HTTP/1.1', $heads[1]);
+        }
     }
 
     public function test_unreachableProxy_isAProxyError(): void
     {
-        // a guard that looks nothing up: the name stays inside this test, the proxy would resolve it
-        $prober = static::prober(new AddressGuard(true, static fn(string $host): array => []), 500, 1500, 8, self::UNREACHABLE_PROXY);
+        // the name's answer here is public; the proxy on port 9 of this host does not answer, nothing leaves the host
+        $prober = static::prober(new AddressGuard(false, static fn(string $host): array => ['8.8.8.8']), 500, 1500, 8, self::UNREACHABLE_PROXY);
         $target = new Target(1, 0, 'web1', Kind::WEB, 'http://www.shop.example/', 'default');
         $this->assertSame(Outcome::PROXY, $prober->probeAll([$target], microtime(true) + 30)[1]->error);
     }
 
     /**
      * Review 5.3.1 #1: through Matomo's [proxy], on a PHP without gethostbynamel and dns_get_record, a name is not
-     * checkable while private addresses are not allowed, and nothing is sent (an unreachable proxy would answer "proxy").
+     * checkable and nothing is sent (an unreachable proxy would answer "proxy"), with private addresses allowed too.
      */
     public function test_proxiedName_withoutTheLookups_isNotCheckable_andNotSent(): void
     {
         $noLookups = new Capabilities(DisabledFunctions::except(['gethostbynamel', 'dns_get_record']));
-        $prober = static::prober(new AddressGuard(false, null, false, $noLookups), 500, 1500, 8, self::UNREACHABLE_PROXY);
-        $target = new Target(1, 0, 'web1', Kind::WEB, 'https://intranet.shop.example/', 'default');
-        $r = $prober->probeAll([$target], microtime(true) + 30)[1];
-        $this->assertSame([null, Outcome::PHP_DISABLED, ''], [$r->status, $r->error, $r->body]);
-        $this->assertSame(['gethostbynamel', 'dns_get_record'], $prober->missingFunctions(), 'named on the admin page');
+        foreach ([false, true] as $allowPrivate) {
+            $prober = static::prober(new AddressGuard($allowPrivate, null, false, $noLookups), 500, 1500, 8, self::UNREACHABLE_PROXY);
+            $target = new Target(1, 0, 'web1', Kind::WEB, 'https://intranet.shop.example/', 'default');
+            $r = $prober->probeAll([$target], microtime(true) + 30)[1];
+            $this->assertSame([null, Outcome::PHP_DISABLED, ''], [$r->status, $r->error, $r->body], $allowPrivate ? 'private allowed' : 'private refused');
+            $this->assertSame(['gethostbynamel', 'dns_get_record'], $prober->missingFunctions(), 'named on the admin page');
+        }
     }
 
     /**
@@ -508,14 +585,24 @@ class ProberTest extends TestCase
 
     public function test_theNameChecked_isTheNameFetched_throughMatomosProxy(): void
     {
+        RawHttpFixtureServer::start();
+        $port = RawHttpFixtureServer::port();
         $checked = [];
-        $proxied = static::prober($this->idnGuard($checked), 2000, 5000, 8, ['host' => '127.0.0.1', 'port' => (string) HttpFixtureServer::port()])
-            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, 'http://straße.test/host?a=1', 'default'),
-                new Target(2, 1, 'web2', Kind::WEB, 'http://Müller.test/host', 'default')], microtime(true) + 30);
-        $this->assertSame('xn--strae-oqa.test http://xn--strae-oqa.test/host?a=1', $proxied[1]->body, 'the proxy gets the checked name');
-        $this->assertSame('xn--mller-kva.test http://xn--mller-kva.test/host', $proxied[2]->body);
+        $before = count(RawHttpFixtureServer::requests());
+        $proxied = static::prober($this->idnGuard($checked), 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, "http://straße.test:$port/echo", 'default'),
+                new Target(2, 1, 'web2', Kind::WEB, "http://Müller.test:$port/echo", 'default')], microtime(true) + 30);
+        $this->assertContains("Host: xn--strae-oqa.test:$port", explode("\r\n", $proxied[1]->body), 'the request in the tunnel names the checked name');
+        $this->assertContains("Host: xn--mller-kva.test:$port", explode("\r\n", $proxied[2]->body));
         $this->assertSame(['xn--strae-oqa.test', 'xn--mller-kva.test'], $checked);
-        $this->assertOnlyAscii($proxied);
+        $heads = array_slice(RawHttpFixtureServer::requests(), $before);
+        $this->assertCount(4, $heads);
+        foreach ($heads as $head) {
+            $this->assertDoesNotMatchRegularExpression('/[^\x20-\x7e\r\n]/', $head, 'never a name other than the checked ASCII one');
+            if (strncmp($head, 'CONNECT ', 8) === 0) {
+                $this->assertStringStartsWith("CONNECT 127.0.0.1:$port HTTP/1.1", $head);
+            }
+        }
     }
 
     public function test_theNameChecked_isTheNameFetched_direct(): void
@@ -587,30 +674,31 @@ class ProberTest extends TestCase
     }
 
     /**
-     * Audit D1: through Matomo's [proxy] the lookup on this server only serves the private-address check, and the proxy
-     * resolves. A local resolver that drops queries (a network where only the proxy reaches the internet) neither
-     * counts into the check's 10 seconds nor makes the check a DNS failure, and each host is asked once per run.
+     * Audit D1, with the tunnel: a local resolver that drops queries (a network where only the proxy reaches the
+     * internet) leaves nothing to tunnel to, so through Matomo's [proxy] such names are not sent (DNS, not checkable
+     * through the proxy, never an outage), and each host is waited for once per run, not per address.
      */
-    public function test_proxied_aSilentResolver_isNoDnsFailure_theProxyResolves(): void
+    public function test_proxied_aSilentResolver_sendsNothing_andIsAskedOncePerHost(): void
     {
+        RawHttpFixtureServer::start();
+        $before = count(RawHttpFixtureServer::requests());
         $lookups = [];
         $guard = new AddressGuard(false, static function (string $host) use (&$lookups): array {
             $lookups[] = $host;
             usleep(1100000);
             return [];
         });
-        $proxy = ['host' => '127.0.0.1', 'port' => (string) HttpFixtureServer::port()];
         $targets = [
             new Target(1, 1, 'web1', Kind::WEB, 'http://www.shop.example/ok', 'default'),
             new Target(2, 1, 'proxy', Kind::PROXY, 'http://www.shop.example/matomo.php', 'default'),
             new Target(3, 2, 'web3', Kind::WEB, 'http://blog.example/ok', 'default'),
         ];
-        $responses = static::prober($guard, 1000, 2000, 8, $proxy)->probeAll($targets, microtime(true) + 30);
+        $responses = static::prober($guard, 1000, 2000, 8, RawHttpFixtureServer::asProxy())->probeAll($targets, microtime(true) + 30);
         foreach ($responses as $id => $r) {
-            $this->assertSame([200, null], [$r->status, $r->error], "target $id: through the proxy");
-            $this->assertLessThan(1000, $r->timings['total'], "target $id: the lookup is not the check's time");
+            $this->assertSame([null, Outcome::DNS, true], [$r->status, $r->error, $r->proxied], "target $id");
         }
         $this->assertSame(['www.shop.example', 'blog.example'], $lookups, 'one wait per host and run, not per address or hop');
+        $this->assertSame([], array_slice(RawHttpFixtureServer::requests(), $before), 'nothing reached the proxy');
     }
 
     /** A proxied name whose lookup answers a private address stays refused, also when the answer was slow. */
@@ -695,8 +783,8 @@ class ProberTest extends TestCase
     /**
      * Audit D2: Matomo stored as http behind a TLS proxy, the web server redirecting to https. The tracker, matomo.js and
      * containers follow no redirects, but this one hop (the same address with https) they follow, through the guard:
-     * here through the fixture server as Matomo's proxy, whose missing CONNECT then fails the https hop. Any other
-     * redirect stays unfollowed.
+     * here through the raw fixture server as Matomo's proxy, which refuses the https hop's tunnel. Any other redirect
+     * stays unfollowed.
      */
     public function test_theSameAddressWithHttps_isFollowedForEveryKind_otherRedirectsNot(): void
     {
@@ -708,17 +796,15 @@ class ProberTest extends TestCase
 
             public function check(string $url, bool $instanceTarget = false): GuardDecision
             {
-                return $this->checkWithoutResolving($url, $instanceTarget);
-            }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
                 $this->seen[] = $url;
                 $scheme = (string) parse_url($url, PHP_URL_SCHEME);
-                return new GuardDecision(true, null, null, (string) parse_url($url, PHP_URL_HOST), $scheme === 'https' ? 443 : 80, $scheme);
+                // the http hop tunnels to the fixture's port on this host; the test proxy refuses the https hop's tunnel
+                [$ip, $port] = $scheme === 'https' ? ['127.0.0.2', 443] : ['127.0.0.1', RawHttpFixtureServer::port()];
+                return new GuardDecision(true, $ip, null, (string) parse_url($url, PHP_URL_HOST), $port, $scheme, [$ip]);
             }
         };
-        $proxy = ['host' => '127.0.0.1', 'port' => (string) HttpFixtureServer::port()];
+        RawHttpFixtureServer::start();
+        $proxy = RawHttpFixtureServer::asProxy();
         $targets = [];
         foreach ([Kind::TRACKER, Kind::JS, Kind::CONTAINER, Kind::PROXY] as $i => $kind) {
             $targets[] = new Target($i + 1, 0, $kind, $kind, 'http://upgrade.test/upgrade/matomo.php', 'default');
@@ -734,7 +820,7 @@ class ProberTest extends TestCase
 
     /**
      * Security review of D3 (SSRF through an IDN parser differential): curl gets the URL with the guard's ASCII host, so
-     * the name checked is the name fetched, on the proxied way (the proxy resolves it) and on the direct way (Host
+     * the name checked is the name fetched, on the proxied way (Host header inside the tunnel) and on the direct way (Host
      * header and SNI). libcurl's own IDN conversion can differ from PHP's (a full-width dot or letter is mapped by one
      * and refused by the other); straße is xn--strae-oqa for libidn2, for intl and for the fallback alike (L8 review of
      * 5.4.0, SHOULD 4: nontransitional, as browsers).
@@ -742,25 +828,28 @@ class ProberTest extends TestCase
     public function test_theNameChecked_isTheNameFetched_withAndWithoutIntl(): void
     {
         $port = HttpFixtureServer::port();
-        $proxy = ['host' => '127.0.0.1', 'port' => (string) $port];
+        RawHttpFixtureServer::start();
+        $rawPort = RawHttpFixtureServer::port();
+        $proxy = RawHttpFixtureServer::asProxy();
         foreach (['intl' => static::capabilities(), 'no intl' => static::capabilities(['idn_to_ascii'])] as $way => $capabilities) {
             $checked = [];
             $guard = new AddressGuard(true, static function (string $host) use (&$checked): array {
                 $checked[] = $host;
                 return ['127.0.0.1'];
             }, true, $capabilities);
-            $targets = [new Target(1, 1, 'web1', Kind::WEB, 'http://straße.test/host?a=1', 'default'),
-                new Target(2, 1, 'web2', Kind::WEB, 'http://Müller.test/host', 'default')];
+            $targets = [new Target(1, 1, 'web1', Kind::WEB, "http://straße.test:$rawPort/echo", 'default'),
+                new Target(2, 1, 'web2', Kind::WEB, "http://Müller.test:$rawPort/echo", 'default')];
             $proxied = (new Prober($guard, $proxy, 'FeinwerkUptimeMonitor-Test', 2000, 5000, 8, null, $capabilities))->probeAll($targets, microtime(true) + 30);
-            $this->assertSame('xn--strae-oqa.test http://xn--strae-oqa.test/host?a=1', $proxied[1]->body, "$way, proxied");
-            $this->assertSame('xn--mller-kva.test http://xn--mller-kva.test/host', $proxied[2]->body, "$way, proxied");
+            // the raw fixture echoes the request it got inside the tunnel
+            $this->assertContains("Host: xn--strae-oqa.test:$rawPort", explode("\r\n", $proxied[1]->body), "$way, proxied");
+            $this->assertContains("Host: xn--mller-kva.test:$rawPort", explode("\r\n", $proxied[2]->body), "$way, proxied");
             $this->assertSame(['xn--strae-oqa.test', 'xn--mller-kva.test'], $checked, "$way: the names checked");
 
             $direct = (new Prober($guard, [], 'FeinwerkUptimeMonitor-Test', 2000, 5000, 8, null, $capabilities))
                 ->probeAll([new Target(3, 1, 'web3', Kind::WEB, "http://straße.test:$port/host", 'default')], microtime(true) + 30);
             $this->assertSame("xn--strae-oqa.test:$port /host", $direct[3]->body, "$way, direct: the Host header");
             foreach (array_merge($proxied, $direct) as $r) {
-                $this->assertDoesNotMatchRegularExpression('/[^\x20-\x7e]/', $r->body, "$way: no host other than the checked ASCII name");
+                $this->assertDoesNotMatchRegularExpression('/[^\x20-\x7e\r\n]/', $r->body, "$way: no host other than the checked ASCII name");
             }
         }
     }

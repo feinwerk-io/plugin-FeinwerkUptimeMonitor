@@ -23,6 +23,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\DetectionJob;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\RunLock;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\RunReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\CheckStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\IncidentStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Retention;
@@ -75,14 +76,17 @@ class CheckRunnerTest extends IntegrationTestCase
     /**
      * @param \Closure|null $clock the run's clock, default microtime(true)
      * @param Capabilities|null $capabilities the prober's PHP functions, default all of this PHP's
+     * @param DefaultTargets|null $defaults default: Matomo at the fixture server's root, no settings
+     * @param AddressGuard|null $guard default: private and loopback addresses allowed, real name lookups
      */
     private function runner(array $sitePaths, int $budget = 60, int $parallel = 8, ?RunLock $lock = null, int $retryDelay = CheckRunner::RETRY_DELAY,
-        ?ContainerSource $containers = null, ?\Closure $clock = null, ?Capabilities $capabilities = null): CheckRunner
+        ?ContainerSource $containers = null, ?\Closure $clock = null, ?Capabilities $capabilities = null, ?DefaultTargets $defaults = null,
+        ?AddressGuard $guard = null): CheckRunner
     {
         foreach ($sitePaths as $i => $path) {
             Fixture::createWebsite('2026-01-01 00:00:00', 0, 'Site ' . $i, self::$base . $path);
         }
-        $guard = new AddressGuard(true, null, true); // the fixture websites live on 127.0.0.1
+        $guard ??= new AddressGuard(true, null, true); // the fixture websites live on 127.0.0.1
         $targets = new TargetStore();
 
         return new CheckRunner(
@@ -93,7 +97,7 @@ class CheckRunnerTest extends IntegrationTestCase
             new RollupStore(),
             new Prober($guard, [], 'FeinwerkUptimeBot/test', 1000, 3000, $parallel, null, $capabilities),
             new ResponseClassifier(),
-            new DefaultTargets('', '', $containers ?? new ContainerSource(static fn(): bool => false), static fn(): string => self::$base . '/'),
+            $defaults ?? new DefaultTargets('', '', $containers ?? new ContainerSource(static fn(): bool => false), static fn(): string => self::$base . '/'),
             new DetectionJob($targets),
             new Retention(),
             new IntervalTracker(),
@@ -774,6 +778,99 @@ class CheckRunnerTest extends IntegrationTestCase
         $fresh = new IntervalTracker();
         $this->assertFalse($fresh->cronActive(time()));
         $this->assertSame(IntervalTracker::HOURLY, $fresh->interval(time()), 'a test run by hand changes nothing');
+    }
+
+    /**
+     * Matomo whose login page forwards to single sign-on (fixture /sso/index.php to http://sso.test/idp; the guard here
+     * resolves every name to the fixture server), with the setting "Login host for single sign-on" as given. The clock
+     * stands at $at (a Unix time near now: the prober starts checks only before the run's deadline in real time).
+     *
+     * @param string $matomo Matomo's address as the run sees it, default the fixture's /sso/
+     */
+    private function ssoRunner(?int &$at, string $loginHost, string $matomo = ''): CheckRunner
+    {
+        $matomo = $matomo !== '' ? $matomo : self::$base . '/sso/';
+        $defaults = new DefaultTargets('', $loginHost, new ContainerSource(static fn(): bool => false), static fn(): string => $matomo, null,
+            static fn(): string => 'Login');
+        $guard = new AddressGuard(true, static fn(string $host): array => ['127.0.0.1'], true);
+
+        return $this->runner([], 60, 8, null, CheckRunner::RETRY_DELAY, null, static function () use (&$at): float {
+            return (float) $at;
+        }, null, $defaults, $guard);
+    }
+
+    private static function interfaceResult(RunReport $report): CheckResult
+    {
+        $id = (new TargetStore())->get(0, Kind::UI)->id;
+        foreach ($report->results as $result) {
+            if ($result->idTarget === $id) {
+                return $result;
+            }
+        }
+        self::fail('the interface was not checked');
+    }
+
+    /** A login host saved in the settings counts from the next run on, not only after the hourly sync of the defaults. */
+    public function test_ssoLoginHost_countsFromTheNextRun(): void
+    {
+        $at = time();
+        $before = self::interfaceResult($this->ssoRunner($at, '')->run('task'));
+        $this->assertSame([Outcome::DOWN, Outcome::CONTENT], [$before->outcome, $before->error], 'without the setting the sign-in page is no Matomo');
+
+        $at += 60;
+        $after = self::interfaceResult($this->ssoRunner($at, 'SSO.test ')->run('task'));
+
+        $this->assertSame(Outcome::UP, $after->outcome, (string) $after->error);
+        $this->assertSame('sso.test', (new TargetStore())->get(0, Kind::UI)->extra['loginHost'] ?? null);
+    }
+
+    /** The interface's data comes from Matomo's settings only, so an address set by hand gets the login host too. */
+    public function test_ssoLoginHost_reachesAnInterfaceAddressSetByHand(): void
+    {
+        $at = time() - 7200;
+        $this->ssoRunner($at, '')->run('task');
+        $targets = new TargetStore();
+        // as API.updateTarget does it: the address by hand, the data as it was
+        $targets->setUrl(0, Kind::UI, Kind::UI, self::$base . '/sso/index.php', TargetStore::SOURCE_MANUAL, $targets->get(0, Kind::UI)->extra);
+
+        $at += 7200; // the hourly sync is due as well
+        $after = self::interfaceResult($this->ssoRunner($at, 'sso.test')->run('task'));
+
+        $this->assertSame(Outcome::UP, $after->outcome, (string) $after->error);
+        $ui = $targets->get(0, Kind::UI);
+        $this->assertSame([TargetStore::SOURCE_MANUAL, self::$base . '/sso/index.php'], [$ui->urlSource, $ui->url], 'the address stays');
+        $this->assertSame(['matomoHost' => '127.0.0.1', 'loginHost' => 'sso.test'], $ui->extra);
+    }
+
+    /**
+     * In a web request ("check now") Matomo's address is that request's own (a tunnel to localhost, another trusted
+     * host): it waits for the hourly sync and never moves Matomo's targets at once.
+     */
+    public function test_matomoAddressOfOneRequest_waitsForTheHourlySync(): void
+    {
+        $at = time();
+        $this->ssoRunner($at, 'sso.test')->run('task');
+
+        $at += 60;
+        $this->ssoRunner($at, 'sso.test', 'http://localhost:8080/')->run('command');
+
+        $this->assertSame(self::$base . '/sso/index.php?module=Login', (new TargetStore())->get(0, Kind::UI)->url);
+    }
+
+    /** Matomo's hourly task comes a few seconds early now and then: the next hour's run still syncs a new website. */
+    public function test_hourlySync_takesAnHourlyRunThatComesEarly(): void
+    {
+        $at = time() - 3597;
+        $clock = static function () use (&$at): float {
+            return (float) $at;
+        };
+        $this->runner(['/ok'], 60, 8, null, CheckRunner::RETRY_DELAY, null, $clock)->run('task');
+        $idSite = Fixture::createWebsite('2026-01-01 00:00:00', 0, 'New', self::$base . '/ok?new');
+
+        $at += 3597;
+        $this->runner([], 60, 8, null, CheckRunner::RETRY_DELAY, null, $clock)->run('task');
+
+        $this->assertCount(1, (new TargetStore())->forSite($idSite), 'three seconds short of an hour');
     }
 
     public function test_detection_adoptsProxyOnSiteHost_andSuggestsForeign(): void

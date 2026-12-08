@@ -41,7 +41,7 @@ switch ($path) {
         $send(200, '', ['Content-Type: text/html; charset=UTF-8']);
         break;
     case '/host':
-        // the Host header and the request target as they arrived (through a proxy: the absolute URI)
+        // the Host header and the request target as they arrived
         $send(200, ($_SERVER['HTTP_HOST'] ?? '') . ' ' . ($_SERVER['REQUEST_URI'] ?? ''));
         break;
     case '/to-idn':
@@ -120,6 +120,14 @@ switch ($path) {
         break;
     case '/container':
         $send(200, '(function(){var c={"id":"AbC123","idsite":1,"versionName":"v3","revision":3,"environment":"live"};})();');
+        break;
+    case '/sso/index.php':
+        // Matomo's login page forwarding to single sign-on: the identity provider on a foreign host (this server's port)
+        $send(302, '', ['Location: http://sso.test:' . ($_SERVER['SERVER_PORT'] ?? '80') . '/idp']);
+        break;
+    case '/idp':
+        // the identity provider's sign-in page: no Matomo login form
+        $send(200, '<html><head><title>Sign in to your account</title></head><body>identity provider</body></html>');
         break;
     default:
         $send(404, 'not found');

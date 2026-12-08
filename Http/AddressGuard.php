@@ -16,14 +16,14 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
  * Keeps the checks out of internal networks (spec 7): only http and https, no credentials in the URL, a strict host
  * grammar, and every address of the host must be public, unless a super user allowed private addresses (an intranet
  * Matomo). Link-local and cloud metadata addresses stay blocked even then. The prober connects only to the addresses
- * returned here.
+ * returned here, also through Matomo's [proxy] (a tunnel to one of them), so a name without an answer here is not sent.
  *
  * The address rules started from FeinwerkSentinel's Notify/WebhookUrl.
  *
  * Never calls a PHP function the host disabled (Capabilities): without inet_pton and inet_ntop it cannot compare
  * addresses, without gethostbynamel and dns_get_record it cannot look up names (also not for requests through Matomo's
- * proxy while private addresses are not allowed); such a decision is refused with Outcome::PHP_DISABLED (not
- * checkable), which says why.
+ * proxy, with private addresses allowed too); such a decision is refused with Outcome::PHP_DISABLED (not checkable),
+ * which says why.
  */
 final class AddressGuard implements UrlGuard
 {
@@ -49,8 +49,8 @@ final class AddressGuard implements UrlGuard
     /** @var \Closure(string): string[] */
     private \Closure $resolver;
     /**
-     * this guard's lookups (one check run, or one API call): host => addresses. A failed lookup is kept only for the
-     * proxied way, where it decides nothing; on the direct way the run's retry asks again. A resolver that drops
+     * this guard's lookups (one check run, or one API call): host => addresses. A failed lookup is not kept: the run's
+     * retry asks again. A resolver that drops
      * queries is still asked once per host: skipping it for later names after one silent answer would let a slow DNS
      * name of one website switch the private-address check off for the names after it. Each answer keeps the time its
      * lookup took (L8 review of 5.4.0, NIT 6).
@@ -108,7 +108,7 @@ final class AddressGuard implements UrlGuard
             return self::disabled($host, $port, $scheme);
         }
 
-        [$addresses, $lookupMs, $answerMs] = $this->lookup($host, false);
+        [$addresses, $lookupMs, $answerMs] = $this->lookup($host);
         if ($addresses === []) {
             return new GuardDecision(false, null, Outcome::DNS, $host, $port, $scheme, [], $lookupMs);
         }
@@ -146,60 +146,12 @@ final class AddressGuard implements UrlGuard
     }
 
     /**
-     * For requests through Matomo's [proxy]: the proxy resolves the host and connects. Checked here are the scheme,
-     * credentials, the host grammar and a literal address or local name in the URL; a name is also looked up on this
-     * server, and every address it answers must pass, so a public name of a private address stays refused.
-     *
-     * Without gethostbynamel and dns_get_record a name cannot be looked up here: while private addresses are not
-     * allowed it is not checkable (Outcome::PHP_DISABLED), as on the direct way, since nothing would show that it does
-     * not lead into the internal network. With private addresses allowed the proxy alone decides then: a name of a
-     * link-local or cloud metadata address, or of the server's loopback for a website, is not caught here (accepted:
-     * the super user opened the checks to internal addresses, and such a server ran no checks before 5.3.1).
-     */
-    public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-    {
-        [$scheme, $host, $port, $refusal] = self::parse($url, $this->capabilities);
-        if ($refusal === Outcome::NEEDS_INTL) {
-            return new GuardDecision(false, null, $refusal, $host, $port, $scheme, [], 0);
-        }
-        $blocked = $refusal !== null;
-        $lookupMs = 0;
-        if (!$blocked && !$this->capabilities->canCompareAddresses()) {
-            return self::disabled($host, $port, $scheme);
-        }
-        if (!$blocked) {
-            $blocked = filter_var($host, FILTER_VALIDATE_IP)
-                ? !$this->isAllowedIp($host, $instanceTarget)
-                : (self::isLocalName($host) && !$this->allowPrivate);
-        }
-        $name = !$blocked && !filter_var($host, FILTER_VALIDATE_IP);
-        $cannotResolve = $this->looksUp && !$this->capabilities->canResolve();
-        if ($name && $cannotResolve && !$this->allowPrivate) {
-            // fail closed: the proxy would fetch a public name of a private address unchecked
-            return self::disabled($host, $port, $scheme);
-        }
-        if ($name && !$cannotResolve) {
-            // the proxy resolves the host; this server resolves it too, and its answers must pass as well. No answer
-            // decides nothing (the proxy resolves), as before; each host is asked once per guard (audit D1)
-            [$addresses, $lookupMs] = $this->lookup($host, true);
-            foreach ($addresses as $address) {
-                if (!$this->isAllowedIp($address, $instanceTarget)) {
-                    $blocked = true;
-                }
-            }
-        }
-
-        return new GuardDecision(!$blocked, null, $blocked ? Outcome::BLOCKED : null, $host, $port, $scheme, [], $lookupMs);
-    }
-
-    /**
      * The addresses of a host, the time waited for them now (0 when this guard asked before) and the time the lookup
      * took when it was made.
      *
-     * @param bool $keepFailed keep a lookup without an answer too (the proxied way)
      * @return array{0: string[], 1: int, 2: int}
      */
-    private function lookup(string $host, bool $keepFailed): array
+    private function lookup(string $host): array
     {
         if (isset($this->answers[$host])) {
             return [$this->answers[$host][0], 0, $this->answers[$host][1]];
@@ -210,7 +162,7 @@ final class AddressGuard implements UrlGuard
             static fn(string $ip): bool => (bool) filter_var($ip, FILTER_VALIDATE_IP)
         ));
         $lookupMs = (int) round((microtime(true) - $started) * 1000);
-        if ($addresses !== [] || $keepFailed) {
+        if ($addresses !== []) {
             $this->answers[$host] = [$addresses, $lookupMs];
         }
 

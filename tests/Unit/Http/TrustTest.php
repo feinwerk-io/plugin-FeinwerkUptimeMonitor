@@ -168,11 +168,6 @@ class TrustTest extends TestCase
             {
                 return new GuardDecision(true, '127.0.0.1', null, 'localhost', (int) parse_url($url, PHP_URL_PORT), 'https', ['127.0.0.1']);
             }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                return new GuardDecision(true, null, null, 'localhost', (int) parse_url($url, PHP_URL_PORT), 'https');
-            }
         };
         $url = str_replace('//localhost:', '//alias.test:', TlsFixtureServer::url('internal'));
         $prober = new Prober($guard, [], 'FeinwerkUptimeMonitor-Test', 2000, 5000, 8, TlsFixtureServer::internalCa(), $capabilities);
@@ -181,24 +176,20 @@ class TrustTest extends TestCase
     }
 
     /**
-     * Through Matomo's proxy, https goes through CONNECT to the guard's host and port, with the proxy's credentials; the
-     * certificate is verified end to end. A proxy that refuses the tunnel is the proxy's failure.
+     * Through Matomo's proxy, https goes through CONNECT to the address the guard checked and its port, with the
+     * proxy's credentials; the certificate is verified end to end for the guard's host (SNI). A proxy that refuses the
+     * tunnel is the proxy's failure.
      *
      * @dataProvider transports
      */
-    public function test_throughMatomosProxy_httpsTunnelsToTheGuardsHost(Capabilities $capabilities, string $way): void
+    public function test_throughMatomosProxy_httpsTunnelsToTheCheckedAddress(Capabilities $capabilities, string $way): void
     {
         RawHttpFixtureServer::start();
         $guard = new class implements UrlGuard {
             public function check(string $url, bool $instanceTarget = false): GuardDecision
             {
-                return $this->checkWithoutResolving($url, $instanceTarget);
-            }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                $host = parse_url($url, PHP_URL_HOST) === 'alias.test' ? 'localhost' : 'denied.test';
-                return new GuardDecision(true, null, null, $host, (int) parse_url($url, PHP_URL_PORT), 'https');
+                [$host, $ip] = parse_url($url, PHP_URL_HOST) === 'alias.test' ? ['localhost', '127.0.0.1'] : ['denied.test', '127.0.0.2'];
+                return new GuardDecision(true, $ip, null, $host, (int) parse_url($url, PHP_URL_PORT), 'https', [$ip]);
             }
         };
         $proxy = RawHttpFixtureServer::asProxy() + ['username' => 'u', 'password' => 'p'];
@@ -211,10 +202,10 @@ class TrustTest extends TestCase
         $connects = array_values(array_filter(RawHttpFixtureServer::requests(), static fn(string $head): bool => strncmp($head, 'CONNECT ', 8) === 0));
         [$tunnel, $refused] = array_slice($connects, -2);
         $lines = explode("\r\n", $tunnel);
-        $this->assertSame("CONNECT localhost:$port HTTP/1.1", $lines[0], $way);
-        $this->assertContains("Host: localhost:$port", $lines, $way);
+        $this->assertSame("CONNECT 127.0.0.1:$port HTTP/1.1", $lines[0], $way);
+        $this->assertContains("Host: 127.0.0.1:$port", $lines, $way);
         $this->assertContains('Proxy-Authorization: Basic ' . base64_encode('u:p'), $lines, $way);
-        $this->assertStringStartsWith("CONNECT denied.test:$port HTTP/1.1", $refused, $way);
+        $this->assertStringStartsWith("CONNECT 127.0.0.2:$port HTTP/1.1", $refused, $way);
     }
 
     /** @dataProvider transports */
@@ -342,12 +333,7 @@ class TrustTest extends TestCase
         $guard = new class implements UrlGuard {
             public function check(string $url, bool $instanceTarget = false): GuardDecision
             {
-                return $this->checkWithoutResolving($url, $instanceTarget);
-            }
-
-            public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision
-            {
-                return new GuardDecision(true, null, null, 'localhost', (int) parse_url($url, PHP_URL_PORT), 'https');
+                return new GuardDecision(true, '127.0.0.1', null, 'localhost', (int) parse_url($url, PHP_URL_PORT), 'https', ['127.0.0.1']);
             }
         };
         RawHttpFixtureServer::connectExtra("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfake!");

@@ -166,6 +166,8 @@ final class Prober
         $batch = $transport === Capabilities::MULTI ? max(1, $this->parallel * 2) : 1;
         // the streams of a PHP without its TLS functions check http addresses only
         $noHttps = $transport === Capabilities::STREAM && !$this->capabilities->canStreamTls();
+        // hosts this call sent through Matomo's proxy whose lookup had no answer: not sent, and not asked again
+        $proxiedNoAnswer = [];
         while ($queue !== [] && microtime(true) < $deadline) {
             if ($beforeBatch !== null) {
                 $beforeBatch(); // e.g. keep the run's lock alive
@@ -179,7 +181,7 @@ final class Prober
                 continue;
             }
             while ($pending !== []) {
-                $ready = $this->resolve($pending, $finish, $deadline, $noHttps);
+                $ready = $this->resolve($pending, $finish, $deadline, $noHttps, $proxiedNoAnswer);
                 $pending = match ($transport) {
                     Capabilities::MULTI => $this->transfer($ready, $finish),
                     Capabilities::SEQUENTIAL => $this->transferEach($ready, $finish),
@@ -223,9 +225,12 @@ final class Prober
      * Runs the guard for each state (no transfer is running meanwhile).
      *
      * @param bool $noHttps https addresses cannot be sent (the stream way without PHP's TLS functions)
+     * @param array<string, true> $proxiedNoAnswer hosts through Matomo's proxy whose lookup had no answer in this call
+     *                                             (a resolver that drops queries is waited for once per host, as before
+     *                                             the tunnel; on the direct way the run's retry asks again)
      * @return list<array> states ready for transfer
      */
-    private function resolve(array $states, \Closure $finish, float $deadline, bool $noHttps = false): array
+    private function resolve(array $states, \Closure $finish, float $deadline, bool $noHttps = false, array &$proxiedNoAnswer = []): array
     {
         $ready = [];
         foreach ($states as $state) {
@@ -249,23 +254,33 @@ final class Prober
                 continue;
             }
             $host = (string) parse_url($state['url'], PHP_URL_HOST);
-            $proxied = $this->usesProxyFor($host);
-            $instance = $state['target']->isInstanceAddress();
-            $decision = $proxied
-                ? $this->guard->checkWithoutResolving($state['url'], $instance)
-                : $this->guard->check($state['url'], $instance);
-            // through the proxy the lookup here only serves the private-address check and the proxy resolves (audit
-            // D1): its time is no DNS time of the check, counts not towards the 10 seconds and is no DNS failure. On
-            // the direct way a check's first hop reports its lookup's time also when an earlier check of the run looked
-            // the host up (as when each looked it up itself; L8 review of 5.4.0, NIT 6); only the time waited now
-            // counts towards the 10 seconds and the rule below, so one slow answer fails no other check
-            $lookupMs = $proxied ? 0 : $decision->lookupMs;
-            $reportedMs = $proxied ? 0 : ($state['hops'] === 0 ? $decision->answerMs : $decision->lookupMs);
+            // through Matomo's [proxy] too, every hop is decided here: the proxy only gets a tunnel to an address the
+            // guard approved, never a name to resolve on its own (it could answer with an internal address). A name
+            // without an answer here is not sent (Outcome::DNS; not checkable through the proxy, ResponseClassifier)
+            $state['proxied'] = $this->usesProxyFor($host);
+            if ($state['proxied'] && isset($proxiedNoAnswer[strtolower($host)])) {
+                $finish($state, self::failure($state, Outcome::DNS));
+                continue;
+            }
+            $decision = $this->guard->check($state['url'], $state['target']->isInstanceAddress());
+            if ($state['proxied'] && $decision->reason === Outcome::DNS) {
+                $proxiedNoAnswer[strtolower($host)] = true;
+            }
+            // a check's first hop reports its lookup's time also when an earlier check of the run looked the host up (as
+            // when each looked it up itself; L8 review of 5.4.0, NIT 6); only the time waited now counts towards the 10
+            // seconds and the rule below, so one slow answer fails no other check
+            $lookupMs = $decision->lookupMs;
+            $reportedMs = $state['hops'] === 0 ? $decision->answerMs : $decision->lookupMs;
             $state['dns'] ??= $reportedMs;
             $state['spent'] += $reportedMs;
             $state['used'] += $lookupMs;
             if (!$decision->allowed) {
                 $finish($state, self::failure($state, $decision->reason ?? Outcome::BLOCKED));
+                continue;
+            }
+            if ($state['proxied'] && $decision->tunnelIp() === null) {
+                // fail closed: no approved address to pin the proxy's tunnel to
+                $finish($state, self::failure($state, Outcome::BLOCKED));
                 continue;
             }
             if ($lookupMs * 2 >= $this->totalTimeoutMs) {
@@ -279,7 +294,6 @@ final class Prober
                 continue;
             }
             $state['decision'] = $decision;
-            $state['proxied'] = $proxied;
             $ready[] = $state;
         }
 
@@ -361,8 +375,9 @@ final class Prober
 
     /**
      * The same transfers one after the other through PHP's streams (a host without curl): connected to the approved
-     * addresses only, with the guard's host in Host, SNI and a proxy's CONNECT, the same CA file and second try, body
-     * caps, headers and timings (StreamTransport); finishes them or returns their next redirect hops.
+     * addresses only (through a proxy, a tunnel to one of them), with the guard's host in Host and SNI, the same CA file
+     * and second try, body caps, headers and timings (StreamTransport); finishes them or returns their next redirect
+     * hops.
      *
      * @return list<array> redirect hops to resolve and transfer next
      */
@@ -390,7 +405,8 @@ final class Prober
                 $state['cert'] ?? ($https ? $fetched->certNotAfter : null),
                 $state['hops'],
                 $ok && $fetched->capped,
-                $ok ? $fetched->headers : []
+                $ok ? $fetched->headers : [],
+                (bool) $state['proxied']
             );
             // here the resolver is ours: it never works on a Location of more than the limit either
             $redirect = $fetched->location !== null && strlen($fetched->location) <= self::MAX_REDIRECT_URL
@@ -503,8 +519,8 @@ final class Prober
         $cap = self::capOf($state['target']);
         $options = [
             // the guard's ASCII host, never the URL's own: libcurl converts internationalised names by its own rules
-            // (libidn2), which can differ from PHP's intl. So the name checked is the name fetched: by Matomo's proxy, in
-            // the Host header and in SNI, on every hop
+            // (libidn2), which can differ from PHP's intl. So the name checked is the name fetched: in the Host header
+            // and in SNI (inside the tunnel through Matomo's proxy too), on every hop
             CURLOPT_URL => self::withHost($state['url'], $decision->host),
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_HEADER => false,
@@ -552,6 +568,13 @@ final class Prober
             if (!empty($this->proxy['username'])) {
                 $options[CURLOPT_PROXYUSERPWD] = $this->proxy['username'] . ':' . ($this->proxy['password'] ?? '');
             }
+            // the proxy connects only to the approved address: a tunnel (CONNECT) to it and the port, for http too
+            // (an absolute URI would leave the name to the proxy's own DNS). libcurl sends the CONNECT to the connect-to
+            // address from 7.49.0 on, the version that brought CURLOPT_CONNECT_TO. Host header, SNI and the
+            // certificate check keep the URL's host
+            $ip = (string) $decision->tunnelIp();
+            $options[CURLOPT_HTTPPROXYTUNNEL] = true;
+            $options[CURLOPT_CONNECT_TO] = ['::' . (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $ip . ']' : $ip) . ':' . $decision->port];
         } else {
             // never a proxy from the environment (http_proxy, ALL_PROXY): it would bypass the pinned addresses
             $options[CURLOPT_PROXY] = '';
@@ -614,7 +637,8 @@ final class Prober
             $cert,
             $state['hops'],
             $error === null && $sink->capped,
-            $error === null ? $sink->headers : []
+            $error === null ? $sink->headers : [],
+            (bool) $state['proxied']
         );
     }
 
@@ -661,7 +685,8 @@ final class Prober
 
     private static function failure(array $state, string $error): ProbeResponse
     {
-        return new ProbeResponse(null, '', $error, $state['url'], self::timings((int) ($state['dns'] ?? 0), 0, 0, 0, $state['spent']), $state['cert'], $state['hops']);
+        return new ProbeResponse(null, '', $error, $state['url'], self::timings((int) ($state['dns'] ?? 0), 0, 0, 0, $state['spent']), $state['cert'], $state['hops'],
+            false, [], (bool) ($state['proxied'] ?? false));
     }
 
     /**

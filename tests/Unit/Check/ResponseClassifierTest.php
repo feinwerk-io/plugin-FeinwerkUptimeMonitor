@@ -347,6 +347,21 @@ class ResponseClassifierTest extends TestCase
         $this->assertResult($this->classify(Kind::WEB, null, '', Outcome::BLOCKED, 'https://x/', [], null), Outcome::NOT_CHECKABLE, Outcome::BLOCKED);
     }
 
+    /**
+     * Through Matomo's [proxy] a name without an answer on the Matomo server is not sent (the proxy may only connect to
+     * an address checked here): that says nothing about the website, so it is not checkable, also for an address that
+     * was up before, and never opens an outage. On the direct way such an address is down.
+     */
+    public function test_noAnswerHere_throughTheProxy_isNotCheckable_neverDown(): void
+    {
+        $target = new Target(7, 1, 'web', Kind::WEB, 'https://www.shop.example/', 'default', [], '2026-03-01 00:00:00');
+        $timings = ['dns' => 1, 'connect' => 0, 'tls' => 0, 'ttfb' => 0, 'total' => 1];
+        $proxied = new ProbeResponse(null, '', Outcome::DNS, 'https://www.shop.example/', $timings, null, 0, false, [], true);
+        $this->assertResult((new ResponseClassifier())->classify($target, $proxied, self::NOW), Outcome::NOT_CHECKABLE, Outcome::DNS);
+        $direct = new ProbeResponse(null, '', Outcome::DNS, 'https://www.shop.example/', $timings, null, 0);
+        $this->assertResult((new ResponseClassifier())->classify($target, $direct, self::NOW), Outcome::DOWN, Outcome::DNS);
+    }
+
     public function test_connectTimeout_neverUp_isNotCheckable(): void
     {
         // the prober reports a timeout before the TCP connection was established as `connect`

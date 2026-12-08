@@ -56,6 +56,10 @@ final class CheckRunner
     public const GAP_THRESHOLD = 7200;
     public const OPTION_DAILY = 'fw_uptimemonitor_daily_at';
     public const OPTION_SYNCED = 'fw_uptimemonitor_synced_at';
+    /** DefaultTargets::inputs() at the last sync: a changed setting syncs at once */
+    public const OPTION_SYNCED_INPUTS = 'fw_uptimemonitor_synced_inputs';
+    /** the hourly sync, with room for Matomo's hourly task, which comes a few seconds early now and then */
+    private const SYNC_EVERY = 3300;
     /** the hour (its start, unix time) of the last run that rolled up the processing time */
     public const OPTION_PROCESSING_HOUR = 'fw_uptimemonitor_processing_hour';
     /**
@@ -255,14 +259,18 @@ final class CheckRunner
         $previous = $this->checks->lastCheckAt();
         $interval = $this->interval->interval($nowTs);
 
-        // Matomo's websites and containers change rarely: sync at most hourly, and for "check now" of a website that has
-        // no targets yet
+        // Matomo's websites and containers change rarely: sync at most hourly, for "check now" of a website that has
+        // no targets yet, and at once when a setting the defaults are made of changed (a login host saved for single
+        // sign-on counts from the next check on)
         $synced = (int) Option::get(self::OPTION_SYNCED);
-        if ($nowTs - $synced >= 3600 || $synced > $nowTs
+        $inputs = $this->defaults->inputs();
+        if ($nowTs - $synced >= self::SYNC_EVERY || $synced > $nowTs
+            || $inputs !== (string) Option::get(self::OPTION_SYNCED_INPUTS)
             || ($onlyIdSite !== null && $this->targets->forSite($onlyIdSite) === [])
         ) {
             $this->targets->syncDefaults($this->defaults->specs());
             Option::set(self::OPTION_SYNCED, (string) $nowTs);
+            Option::set(self::OPTION_SYNCED_INPUTS, $inputs);
         }
         $due = $this->targets->due();
         if ($onlyIdSite !== null) {

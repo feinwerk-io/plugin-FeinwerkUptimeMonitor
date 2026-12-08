@@ -13,6 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\AddressGuard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Http\UrlGuard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\DisabledFunctions;
 
 /**
@@ -163,15 +164,14 @@ class AddressGuardTest extends TestCase
         $this->assertSame([true, 'xn--bcher-kva.example'], [$decision->allowed, $decision->host]);
         $this->assertSame(['xn--bcher-kva.example'], $seen);
         $this->assertFalse($guard->refusesWithoutLookup('https://müller.de/'), 'not "never checked from this server"');
-        $this->assertTrue($guard->checkWithoutResolving('https://straße.de/')->allowed);
-        $this->assertSame('xn--strae-oqa.de', $guard->checkWithoutResolving('https://straße.de/')->host,
+        $this->assertSame([true, 'xn--strae-oqa.de'], [$guard->check('https://straße.de/')->allowed, $guard->check('https://straße.de/')->host],
             'as browsers and libcurl map it (nontransitional), never the other domain strasse.de');
     }
 
     /**
      * Security review of D3: without intl only plain lower-case letters with common diacritics are converted; whatever
      * NFKC or UTS46 would map (full-width letters, the dot variants U+3002, U+FF0E, U+FF61, the long s), and other
-     * scripts, are not checkable with the note needs_intl, on both ways, never looked up, never sent.
+     * scripts, are not checkable with the note needs_intl, never looked up, never sent.
      */
     public function test_withoutIntl_onlyPlainLettersWithDiacritics_theRestNeedsIntl(): void
     {
@@ -185,7 +185,6 @@ class AddressGuardTest extends TestCase
             'привет.рф', '日本語.jp', 'ς.gr', "a\u{200D}b.de", "i\u{0307}.de", "\u{0130}stanbul.tr"] as $host) {
             $url = 'https://' . $host . '/';
             $this->assertSame([false, Outcome::NEEDS_INTL], [$guard->check($url)->allowed, $guard->check($url)->reason], bin2hex($host));
-            $this->assertSame([false, Outcome::NEEDS_INTL], [$guard->checkWithoutResolving($url)->allowed, $guard->checkWithoutResolving($url)->reason], bin2hex($host));
             $this->assertFalse($guard->refusesWithoutLookup($url), 'the check says why');
         }
         $this->assertSame([], $lookups, 'nothing looked up');
@@ -198,7 +197,7 @@ class AddressGuardTest extends TestCase
 
     /**
      * L8 review of 5.4.0, SHOULD 4 and 5: the name is mapped as browsers do (ß stays ß), with intl and without, and what
-     * UTS46 refuses is blocked on both ways without intl too, never "needs intl" (intl would refuse it as well).
+     * UTS46 refuses is blocked without intl too, never "needs intl" (intl would refuse it as well).
      */
     public function test_idn_nontransitional_andInvalidNamesBlocked_withAndWithoutIntl(): void
     {
@@ -217,7 +216,6 @@ class AddressGuardTest extends TestCase
             foreach (['-müller.de', 'müller-.de', 'ab--ü.de', 'xn--a.müller.de', str_repeat('a', 70) . 'ü.de', 'bad_müller.de'] as $host) {
                 $url = 'https://' . $host . '/';
                 $this->assertSame([false, Outcome::BLOCKED], [$guard->check($url)->allowed, $guard->check($url)->reason], "$way: $host");
-                $this->assertSame([false, Outcome::BLOCKED], [$guard->checkWithoutResolving($url)->allowed, $guard->checkWithoutResolving($url)->reason], "$way: $host");
             }
             $this->assertSame(['xn--strae-oqa.de'], array_values(array_unique($lookups)), "$way: nothing else looked up");
         }
@@ -310,7 +308,6 @@ class AddressGuardTest extends TestCase
         $decision = $guard->check('https://www.example.org/');
         $this->assertSame([false, Outcome::PHP_DISABLED, 0], [$decision->allowed, $decision->reason, $decision->lookupMs]);
         $this->assertTrue($guard->check('https://93.184.215.14/')->allowed, 'an address needs no lookup');
-        $this->assertSame(Outcome::PHP_DISABLED, $guard->checkWithoutResolving('https://www.example.org/')->reason, 'through a proxy neither');
         $this->assertSame(Outcome::BLOCKED, $guard->check('http://10.0.0.3/')->reason, 'the address rules still hold');
         $this->assertSame(['gethostbynamel', 'dns_get_record'], $guard->missingFunctions());
         $this->assertSame([], (new AddressGuard(false, static fn(string $h): array => [], false, self::without(['gethostbynamel', 'dns_get_record'])))->missingFunctions(),
@@ -318,33 +315,24 @@ class AddressGuardTest extends TestCase
     }
 
     /**
-     * Review 5.3.1 #1: through Matomo's [proxy] a public name whose DNS points to a private address (intranet.shop.example
-     * to 10.0.0.5) was allowed unchecked when this PHP could not look it up: the proxy fetched the internal page. While
-     * private addresses are not allowed, such a name is not checkable (php_disabled), as on the direct way; what needs no
-     * lookup is decided as before. With private addresses allowed the proxy alone decides (nothing to cross-check).
+     * One way to decide, also for checks through Matomo's [proxy]: every name is looked up here, and the prober connects
+     * (or has the proxy connect) only to the addresses returned. Without the lookups a name is not checkable, with
+     * private addresses allowed too; nothing is left to the proxy's own lookup.
      */
-    public function test_withoutBothLookups_throughTheProxy_aNameIsNotCheckable_unlessPrivateAddressesAreAllowed(): void
+    public function test_oneWayToDecide_alsoThroughTheProxy(): void
     {
+        $methods = array_map(static fn(\ReflectionMethod $m): string => $m->getName(), (new \ReflectionClass(UrlGuard::class))->getMethods());
+        $this->assertSame(['check'], $methods);
+        $this->assertFalse(method_exists(AddressGuard::class, 'checkWithoutResolving'));
         $noLookups = self::without(['gethostbynamel', 'dns_get_record']);
-        $guard = new AddressGuard(false, null, false, $noLookups);
-        $decision = $guard->checkWithoutResolving('https://intranet.shop.example/');
-        $this->assertSame([false, Outcome::PHP_DISABLED, 0], [$decision->allowed, $decision->reason, $decision->lookupMs], 'fail closed');
-        $this->assertSame('intranet.shop.example', $decision->host);
-        $this->assertTrue($guard->checkWithoutResolving('https://93.184.215.14/')->allowed, 'a public address needs no lookup');
-        $this->assertSame(Outcome::BLOCKED, $guard->checkWithoutResolving('http://10.0.0.5/')->reason, 'a private address stays refused');
-        $this->assertSame(Outcome::BLOCKED, $guard->checkWithoutResolving('http://intranet/')->reason, 'a local name stays refused');
-        $this->assertSame(Outcome::BLOCKED, $guard->checkWithoutResolving('ftp://intranet.shop.example/')->reason, 'what is no http(s) address stays refused');
-        $this->assertFalse($guard->refusesWithoutLookup('https://intranet.shop.example/'), 'the check says why, not "never checked"');
-
-        $this->assertTrue((new AddressGuard(false, static fn(string $h): array => ['93.184.215.14'], false, $noLookups))
-            ->checkWithoutResolving('https://www.shop.example/')->allowed, 'a resolver of its own still decides');
-        $this->assertSame(Outcome::BLOCKED, (new AddressGuard(false, static fn(string $h): array => ['10.0.0.5'], false, $noLookups))
-            ->checkWithoutResolving('https://intranet.shop.example/')->reason);
-
-        $private = new AddressGuard(true, null, false, $noLookups);
-        $this->assertSame([true, null], [$private->checkWithoutResolving('https://intranet.shop.example/')->allowed, $private->checkWithoutResolving('https://intranet.shop.example/')->reason],
-            'private addresses allowed: the proxy decides');
-        $this->assertSame(Outcome::PHP_DISABLED, $private->check('https://intranet.shop.example/')->reason, 'the direct way still needs a lookup');
+        foreach ([false, true] as $allowPrivate) {
+            $decision = (new AddressGuard($allowPrivate, null, false, $noLookups))->check('https://intranet.shop.example/');
+            $this->assertSame([false, Outcome::PHP_DISABLED, []], [$decision->allowed, $decision->reason, $decision->ips], 'fail closed');
+            $this->assertSame([false, Outcome::DNS], [
+                (new AddressGuard($allowPrivate, static fn(string $h): array => [], false))->check('https://intranet.shop.example/')->allowed,
+                (new AddressGuard($allowPrivate, static fn(string $h): array => [], false))->check('https://intranet.shop.example/')->reason,
+            ], 'no answer here: not allowed');
+        }
     }
 
     public function test_withoutInetFunctions_nothingIsCheckable_neverAnError(): void
@@ -353,7 +341,6 @@ class AddressGuardTest extends TestCase
             $guard = new AddressGuard(true, static fn(string $h): array => ['93.184.215.14'], false, self::without([$function]));
             foreach (['https://www.example.org/', 'https://93.184.215.14/', 'https://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]/'] as $url) {
                 $this->assertSame([false, Outcome::PHP_DISABLED], [$guard->check($url)->allowed, $guard->check($url)->reason], "$function $url");
-                $this->assertSame(Outcome::PHP_DISABLED, $guard->checkWithoutResolving($url)->reason, "$function $url");
                 $this->assertFalse($guard->refusesWithoutLookup($url), 'the check says why, not "never checked"');
             }
             $this->assertSame([$function], $guard->missingFunctions());

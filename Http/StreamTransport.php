@@ -17,9 +17,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
  * both disabled), with what the curl ways guarantee:
  *
  * - connected only to the addresses the guard approved (stream_socket_client to the IP literal, each address in turn,
- *   a dead one getting half of the connect time that is left, as curl gives it); Host, SNI, the certificate's name and
- *   a proxy's CONNECT carry the guard's ASCII host; only http and https; Matomo's [proxy] only when Prober says so:
- *   CONNECT with Basic Proxy-Authorization for https, the absolute URI for http
+ *   a dead one getting half of the connect time that is left, as curl gives it); Host, SNI and the certificate's name
+ *   carry the guard's ASCII host; only http and https; Matomo's [proxy] only when Prober says so: a tunnel (CONNECT
+ *   with Basic Proxy-Authorization) to the approved address (GuardDecision::tunnelIp()) and port, for http too, so the
+ *   proxy never resolves a name itself
  * - TLS 1.2 and 1.3 with verify_peer and verify_peer_name, the given CA file or else PHP's default (openssl.cafile,
  *   openssl.capath, the system store), the peer certificate captured for its expiry date. A verification that fails
  *   with Matomo's bundle is diagnosed when Prober asks ($diagnose): PHP gives no OpenSSL verify result, so a second
@@ -120,7 +121,7 @@ final class StreamTransport
 
         try {
             $tcp = null;
-            $error = $this->open($decision, $proxied, $https, $https ? $ssl : [], $connectBy, $tcp);
+            $error = $this->open($decision, $proxied, $https ? $ssl : [], $connectBy, $tcp);
             if ($error !== null) {
                 return new StreamResult($error, null, '', false, [], null, $ms($tcp), 0, 0, $ms($this->now()));
             }
@@ -155,7 +156,7 @@ final class StreamTransport
             $connect = $ms($tcp);
             $tlsMs = $https ? max(0, $ms($tls) - $connect) : 0;
 
-            $error = $this->send($this->request($parts, $decision, $proxied && !$https));
+            $error = $this->send($this->request($parts, $decision));
             if ($error === null) {
                 $answer = $this->answer($cap, $proxied);
                 $error = $answer['error'];
@@ -173,12 +174,13 @@ final class StreamTransport
     }
 
     /**
-     * Connects to the approved addresses (or Matomo's proxy, with CONNECT for https) and leaves the socket open.
+     * Connects to the approved addresses (or Matomo's proxy, with a tunnel to the approved address) and leaves the socket
+     * open.
      *
      * @param float|null $tcp set to when the TCP connection stood
      * @return string|null an Outcome error, null when connected
      */
-    private function open(GuardDecision $decision, bool $proxied, bool $https, array $ssl, float $connectBy, ?float &$tcp): ?string
+    private function open(GuardDecision $decision, bool $proxied, array $ssl, float $connectBy, ?float &$tcp): ?string
     {
         $context = stream_context_create($ssl !== [] ? ['ssl' => $ssl] : []);
         if ($proxied) {
@@ -209,12 +211,17 @@ final class StreamTransport
         if ($this->socket === null) {
             return $proxied ? Outcome::PROXY : Outcome::CONNECT;
         }
-        if (!$proxied || !$https) {
+        if (!$proxied) {
             return null;
         }
 
-        // the tunnel: CONNECT to the guard's host and port, within the connect time
-        $target = self::authority($decision->host, $decision->port, null);
+        // the tunnel: CONNECT to the approved address and port, within the connect time; never to the name, which the
+        // proxy would resolve on its own
+        $ip = $decision->tunnelIp();
+        if ($ip === null) {
+            return Outcome::BLOCKED;
+        }
+        $target = self::authority($ip, $decision->port, null);
         $saved = $this->deadline;
         $this->deadline = $connectBy;
         $error = $this->send("CONNECT $target HTTP/1.1\r\nHost: $target\r\nUser-Agent: {$this->userAgent}\r\n" . $this->proxyAuthorization() . "\r\n");
@@ -292,7 +299,7 @@ final class StreamTransport
         $by = min($this->deadline, max($connectBy, $this->now() + 1.0));
         $ssl = ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true, 'peer_name' => $decision->host,
             'SNI_enabled' => true, 'capture_peer_cert' => true, 'crypto_method' => self::CRYPTO];
-        $failure = $this->open($decision, $proxied, true, $ssl, $by, $tcp) ?? $this->handshake($by);
+        $failure = $this->open($decision, $proxied, $ssl, $by, $tcp) ?? $this->handshake($by);
         if ($failure !== null) {
             // the time ran out, as a second try would have; else no certificate to read and no certificate problem
             // either (a protocol the server refuses, a reset)
@@ -326,10 +333,10 @@ final class StreamTransport
     }
 
     /**
-     * The request head: origin-form, or the absolute URI through a proxy for http; Host with a port only when it is not
-     * the scheme's default (as curl).
+     * The request head, origin-form (through a proxy it goes inside the tunnel); Host with a port only when it is not the
+     * scheme's default (as curl).
      */
-    private function request(array $parts, GuardDecision $decision, bool $absolute): string
+    private function request(array $parts, GuardDecision $decision): string
     {
         $scheme = strtolower((string) $parts['scheme']);
         $host = self::authority($decision->host, $decision->port, $scheme);
@@ -341,12 +348,7 @@ final class StreamTransport
         if ($this->capabilities->canInflate()) {
             $headers[] = 'Accept-Encoding: gzip, deflate';
         }
-        $head = 'GET ' . ($absolute ? $scheme . '://' . $host . $target : $target) . " HTTP/1.1\r\n" . implode("\r\n", $headers) . "\r\n";
-        if ($absolute) {
-            $head .= $this->proxyAuthorization();
-        }
-
-        return $head . "Connection: close\r\n\r\n";
+        return 'GET ' . $target . " HTTP/1.1\r\n" . implode("\r\n", $headers) . "\r\nConnection: close\r\n\r\n";
     }
 
     private function proxyAuthorization(): string

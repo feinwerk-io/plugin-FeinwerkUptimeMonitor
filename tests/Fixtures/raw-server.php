@@ -99,6 +99,11 @@ $routes = [
     '/rq' => [[0, $redirect('?q=2')]],
     '/rq?q=2' => [[0, $ok('rq')]],
     '/netpath' => [[0, $redirect('//127.0.0.1:' . $port . '/ok')]],
+    // to another name on this port (through a proxy: the next hop is checked and pinned like the first)
+    '/to-name' => [[0, $redirect('http://next.test:' . $port . '/ok')]],
+    // Matomo stored as http behind a TLS proxy: the same address with https, and another one
+    '/upgrade/matomo.php' => [[0, $redirect('https://upgrade.test/upgrade/matomo.php', 301)]],
+    '/upgrade/elsewhere.php' => [[0, $redirect('https://upgrade.test/somewhere-else.php', 301)]],
     '/dots' => [[0, $redirect('/a/./b/../../ok')]],
     '/fragment' => [[0, $redirect('/ok#top')]],
     '/to-ftp' => [[0, $redirect('ftp://127.0.0.1/x')]],

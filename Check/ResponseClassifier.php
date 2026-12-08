@@ -62,7 +62,7 @@ final class ResponseClassifier
     private function decide(Target $target, ProbeResponse $response): array
     {
         if ($response->error !== null) {
-            return $this->transportFailure($target, $response->error);
+            return $this->transportFailure($target, $response->error, $response->proxied);
         }
         $status = (int) $response->status;
         $body = $response->body;
@@ -163,7 +163,7 @@ final class ResponseClassifier
     /**
      * @return array{0: string, 1: ?string, 2: ?string}
      */
-    private function transportFailure(Target $target, string $error): array
+    private function transportFailure(Target $target, string $error, bool $proxied = false): array
     {
         // the server's PHP cannot send the request, or Matomo's internet features are off: nothing was checked, the
         // note says why
@@ -172,6 +172,11 @@ final class ResponseClassifier
         }
         // a guard refusal or a failing proxy is a configuration matter, never an outage of the target
         if ($error === Outcome::BLOCKED || $error === Outcome::PROXY) {
+            return [Outcome::NOT_CHECKABLE, $error, null];
+        }
+        // through Matomo's proxy a name without an answer on the Matomo server is not sent (the proxy may only connect
+        // to an address checked there): that says nothing about the target, never an outage
+        if ($proxied && $error === Outcome::DNS) {
             return [Outcome::NOT_CHECKABLE, $error, null];
         }
         // never reached from this server: hairpin NAT, a hosts file entry, a router's certificate, a firewall

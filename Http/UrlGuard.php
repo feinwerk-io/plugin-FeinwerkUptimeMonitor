@@ -11,6 +11,10 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
 
 /**
  * Decides whether the prober may request a URL and which address it connects to. Implemented by AddressGuard.
+ *
+ * One way to decide for every request, direct or through Matomo's [proxy]: the host is resolved here and every address
+ * checked, and the prober connects only to the addresses returned, through a proxy with a tunnel (CONNECT) to one of
+ * them. A proxy never gets a name to resolve on its own.
  */
 interface UrlGuard
 {
@@ -21,7 +25,4 @@ interface UrlGuard
      *                             when private addresses are allowed
      */
     public function check(string $url, bool $instanceTarget = false): GuardDecision;
-
-    /** For requests through a proxy, which resolves the host itself. */
-    public function checkWithoutResolving(string $url, bool $instanceTarget = false): GuardDecision;
 }

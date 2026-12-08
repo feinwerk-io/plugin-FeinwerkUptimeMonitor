@@ -15,7 +15,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
  * at most Prober::MAX_BODY bytes (MAX_BODY_LARGE for the interface and Tag Manager containers); `capped`: the answer
  * went on past that cap, so the body ends where the prober stopped reading, not where the answer ended. `headers`: the
  * few response headers the classifier reads (Prober::KEPT_HEADERS), lower-case names, values trimmed and cut, from the
- * final answer only.
+ * final answer only. `proxied`: the last hop went through Matomo's [proxy] (a name without an answer on the Matomo
+ * server is then not sent, which says nothing about the target).
  */
 final class ProbeResponse
 {
@@ -29,7 +30,8 @@ final class ProbeResponse
         public readonly int $redirects,
         public readonly bool $capped = false,
         /** @var array<string, string> */
-        public readonly array $headers = []
+        public readonly array $headers = [],
+        public readonly bool $proxied = false
     ) {
     }
 }

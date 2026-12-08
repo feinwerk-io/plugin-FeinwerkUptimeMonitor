@@ -81,7 +81,8 @@ final class TargetStore
     }
 
     /**
-     * Inserts missing defaults, updates the URL and extra data of default rows, retires defaults no longer produced.
+     * Inserts missing defaults, updates the URL and extra data of default rows (the extra data of the interface also
+     * when its address was set by hand), retires defaults no longer produced.
      * One upsert for every row, besides the reads that find what changed (the targets before, and the fingerprint of
      * the current targets before and after for targetsChanged) and the clean-up of changed and retired rows.
      *
@@ -110,7 +111,9 @@ final class TargetStore
             "updated = IF(url_source = 'default' AND (url <> VALUES(url) OR retired_at IS NOT NULL), VALUES(updated), updated),"
             . " first_up_at = IF(url_source = 'default' AND url <> VALUES(url), NULL, first_up_at),"
             . " url = IF(url_source = 'default', VALUES(url), url),"
-            . " extra = IF(url_source = 'default', VALUES(extra), extra),"
+            // the interface's extra holds only what Matomo's settings give (its host, the login host of single sign-on):
+            // also for an address set by hand
+            . " extra = IF(url_source = 'default' OR VALUES(kind) = '" . Kind::UI . "', VALUES(extra), extra),"
             . " kind = IF(url_source = 'default', VALUES(kind), kind),"
             . ' retired_at = NULL'
         );
