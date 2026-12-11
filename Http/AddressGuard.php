@@ -27,6 +27,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
  */
 final class AddressGuard implements UrlGuard
 {
+    /** a name that cannot exist (RFC 6761): only a search list's wildcard answers it */
+    public const NO_SUCH_NAME = 'fwum-no-such-name.invalid';
+
     /** Special-purpose IPv4 ranges PHP 8.1's filter flags do not all cover (RFC 6890 and successors). */
     private const BLOCKED_V4 = [
         '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24',
@@ -61,6 +64,8 @@ final class AddressGuard implements UrlGuard
     private Capabilities $capabilities;
     /** the default lookup (needs gethostbynamel or dns_get_record), not a resolver given by the caller */
     private bool $looksUp;
+    /** seconds the default lookup spent asking for a search list's wildcard: not part of any name's lookup time */
+    private float $probeSeconds = 0.0;
 
     /**
      * @param bool $allowPrivate super user setting "Allow private addresses"
@@ -72,7 +77,26 @@ final class AddressGuard implements UrlGuard
     {
         $this->capabilities = $capabilities ?? new Capabilities();
         $this->looksUp = $resolver === null;
-        $this->resolver = $resolver ?? self::resolver($this->capabilities);
+        $this->resolver = $resolver ?? $this->defaultLookup(null, null);
+    }
+
+    /**
+     * A guard with the default lookup over stand-ins for gethostbynamel and dns_get_record (tests).
+     *
+     * @internal
+     */
+    public static function withLookups(bool $allowPrivate, Capabilities $capabilities, \Closure $byName, \Closure $records): self
+    {
+        $guard = new self($allowPrivate, null, false, $capabilities);
+        $guard->resolver = $guard->defaultLookup($byName, $records);
+
+        return $guard;
+    }
+
+    /** The default lookup, its wildcard questions timed into this guard's $probeSeconds. */
+    private function defaultLookup(?\Closure $byName, ?\Closure $records): \Closure
+    {
+        return self::resolver($this->capabilities, $byName, $records, $this->probeSeconds);
     }
 
     /**
@@ -157,11 +181,12 @@ final class AddressGuard implements UrlGuard
             return [$this->answers[$host][0], 0, $this->answers[$host][1]];
         }
         $started = microtime(true);
+        $probeBefore = $this->probeSeconds;
         $addresses = array_values(array_filter(
             array_map('strval', ($this->resolver)($host)),
             static fn(string $ip): bool => (bool) filter_var($ip, FILTER_VALIDATE_IP)
         ));
-        $lookupMs = (int) round((microtime(true) - $started) * 1000);
+        $lookupMs = (int) round(max(0.0, microtime(true) - $started - ($this->probeSeconds - $probeBefore)) * 1000);
         if ($addresses !== []) {
             $this->answers[$host] = [$addresses, $lookupMs];
         }
@@ -250,36 +275,127 @@ final class AddressGuard implements UrlGuard
      * dns_get_record (the DNS server only); IPv6 from dns_get_record's AAAA records, so without dns_get_record IPv4
      * only. Calls only the functions that are there; without both it finds nothing (check() refuses first).
      *
+     * Addresses of a wildcard behind the server's search list are left out. A name lacking a record of one type is
+     * completed with the search list's domains, and a wildcard record there answers with an address the name never had
+     * (a website without IPv6 would get the wildcard's IPv6, a vanished domain its IPv4). So, once per resolver, a name
+     * that cannot exist (in the reserved top-level domain .invalid) tells what that wildcard answers; an answer with
+     * one of those addresses is asked again for the absolute name (with a trailing dot, which the search list does not
+     * complete) and takes the name's own records, or none of the wildcard's when it has none. Names the search list
+     * completes to their own records stay as they are, so do names in the hosts file, unless the hosts file gives a name
+     * the wildcard's very address. A name without a dot is meant to be completed by the search list: it loses only an
+     * address family made of nothing but the wildcard's addresses while the other family has its own. Limits: a name in
+     * the hosts file on the wildcard's address that also has public records is checked at those records; a name with a
+     * dot that exists only through the wildcard itself reads as not found. A DNS server that fails the question for the
+     * wildcard is asked once more after a quick failure, then what it answered counts (for a failed half no wildcard is
+     * known; after a slow failure of the IPv4 half the IPv6 half is not asked and counts as no wildcard for this
+     * resolver), and the time of these questions goes to $probeSeconds, not to the name being looked up.
+     *
      * @param \Closure|null $byName (string $host): string[]|false, default gethostbynamel (tests)
      * @param \Closure|null $records (string $host, int $type): array|false, default dns_get_record (tests)
+     * @param float|null $probeSeconds receives the seconds spent on the wildcard questions (added up)
      * @return \Closure(string): string[]
      */
-    public static function resolver(Capabilities $capabilities, ?\Closure $byName = null, ?\Closure $records = null): \Closure
-    {
+    public static function resolver(
+        Capabilities $capabilities,
+        ?\Closure $byName = null,
+        ?\Closure $records = null,
+        ?float &$probeSeconds = null
+    ): \Closure {
+        $probeSeconds ??= 0.0;
         $byName ??= static fn(string $host) => gethostbynamel($host);
         $records ??= static fn(string $host, int $type) => @dns_get_record($host, $type);
-
-        return static function (string $host) use ($capabilities, $byName, $records): array {
-            $addresses = [];
-            $withRecords = $capabilities->has('dns_get_record');
-            if ($capabilities->has('gethostbynamel')) {
-                $addresses = $byName($host) ?: [];
-            } elseif ($withRecords) {
-                foreach ($records($host, DNS_A) ?: [] as $record) {
-                    if (!empty($record['ip'])) {
-                        $addresses[] = $record['ip'];
-                    }
-                }
+        $withByName = $capabilities->has('gethostbynamel');
+        $withRecords = $capabilities->has('dns_get_record');
+        // null: the DNS server failed (dns_get_record's false); gethostbynamel's false is "not found"
+        $ips = static function (string $name, int $type) use ($records): ?array {
+            $answer = $records($name, $type);
+            if ($answer === false) {
+                return null;
             }
-            if ($withRecords) {
-                foreach ($records($host, DNS_AAAA) ?: [] as $record) {
-                    if (!empty($record['ipv6'])) {
-                        $addresses[] = $record['ipv6'];
-                    }
+            $field = $type === DNS_A ? 'ip' : 'ipv6';
+            $found = [];
+            foreach ($answer ?: [] as $record) {
+                if (!empty($record[$field])) {
+                    $found[] = (string) $record[$field];
                 }
             }
 
-            return array_values(array_unique(array_map('strval', $addresses)));
+            return $found;
+        };
+        $ipv4 = static fn(string $name): ?array => $withByName
+            ? array_map('strval', $byName($name) ?: [])
+            : ($withRecords ? $ips($name, DNS_A) : []);
+        $ipv6 = static fn(string $name): ?array => $withRecords ? $ips($name, DNS_AAAA) : [];
+        // the wildcard's IPv4: dns_get_record tells a failure from "not found"; when it answered, gethostbynamel's answer
+        // is added, which may apply the search list differently (other C libraries, more dots asked for)
+        $probeV4 = static function (string $name) use ($withRecords, $withByName, $ips, $ipv4): ?array {
+            if (!$withRecords) {
+                return $ipv4($name);
+            }
+            $found = $ips($name, DNS_A);
+
+            return $found === null || !$withByName ? $found : array_values(array_unique(array_merge($found, $ipv4($name) ?? [])));
+        };
+        $wildcard = null;
+        $failures = 0;
+        // the name's own records when it has some, else the answer without the wildcard's addresses
+        $withoutWildcard = static function (array $found, array $wildcard, \Closure $absolute): array {
+            if (array_intersect($found, $wildcard) === []) {
+                return $found;
+            }
+            $own = $absolute() ?? [];
+
+            return $own !== [] ? $own : array_values(array_diff($found, $wildcard));
+        };
+        $onlyWildcard = static fn(array $found, array $wildcard): bool => $wildcard !== [] && array_diff($found, $wildcard) === [];
+
+        return static function (string $host) use (
+            $ipv4,
+            $ipv6,
+            $probeV4,
+            $withoutWildcard,
+            $onlyWildcard,
+            &$wildcard,
+            &$failures,
+            &$probeSeconds
+        ): array {
+            $v4 = $ipv4($host) ?? [];
+            $v6 = $ipv6($host) ?? [];
+            $dotted = $host === 'localhost' || strpos($host, '.') !== false;
+            if (($v4 === [] && $v6 === []) || (!$dotted && ($v4 === [] || $v6 === []))) {
+                return array_values(array_unique(array_merge($v4, $v6)));
+            }
+            $known = $wildcard;
+            if ($known === null) {
+                $started = microtime(true);
+                $probe = [$probeV4(self::NO_SUCH_NAME), null];
+                // after a slow failure of the IPv4 half the server is not asked the IPv6 half too
+                if ($probe[0] !== null || microtime(true) - $started < 1.0) {
+                    $probe[1] = $ipv6(self::NO_SUCH_NAME);
+                }
+                $spent = microtime(true) - $started;
+                $probeSeconds += $spent;
+                $known = [$probe[0] ?? [], $probe[1] ?? []];
+                // a quickly failed question is asked once more with the next name; a slow failure (a second or more)
+                // or a second failure is not asked again, so a failing server costs the names after it nothing
+                if (($probe[0] !== null && $probe[1] !== null) || ++$failures >= 2 || $spent >= 1.0) {
+                    $wildcard = $known;
+                }
+            }
+            if ($dotted) {
+                $absolute = rtrim($host, '.') . '.';
+                $v4 = $withoutWildcard($v4, $known[0], static fn(): ?array => $ipv4($absolute));
+                $v6 = $withoutWildcard($v6, $known[1], static fn(): ?array => $ipv6($absolute));
+            } else {
+                // a name without a dot loses only a family of nothing but the wildcard's addresses beside one of its own
+                if ($onlyWildcard($v6, $known[1]) && !$onlyWildcard($v4, $known[0])) {
+                    $v6 = [];
+                } elseif ($onlyWildcard($v4, $known[0]) && !$onlyWildcard($v6, $known[1])) {
+                    $v4 = [];
+                }
+            }
+
+            return array_values(array_unique(array_merge($v4, $v6)));
         };
     }
 

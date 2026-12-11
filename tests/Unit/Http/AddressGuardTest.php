@@ -258,48 +258,330 @@ class AddressGuardTest extends TestCase
     }
 
     /**
-     * The default lookup with stand-ins for gethostbynamel ($byName) and dns_get_record ($records) that log their calls.
+     * The default lookup with stand-ins for gethostbynamel and dns_get_record that log their calls and answer like a
+     * server whose search list ends in a domain with a wildcard record (glibc): a name asked as written gets its own
+     * records of a type, else the wildcard's; a name without a dot is completed by the search list first; an absolute
+     * name (trailing dot) gets only its own records; gethostbynamel reads the hosts file first, but never for an
+     * absolute name.
      *
+     * @param array<string, string[]> $own a name's own records per "A name" and "AAAA name"
+     * @param array{A?: string[], AAAA?: string[]} $wildcard what the wildcard answers
+     * @param array<string, string[]> $hosts the hosts file
+     * @param string[] $failing questions that fail ("A name", "AAAA name", "byName name", also with a trailing dot)
+     * @param array<string, string[]> $completed what the search list completes a name to, for questions as written
      * @return array{0: \Closure, 1: \ArrayObject}
      */
-    private static function lookup(Capabilities $capabilities): array
-    {
-        $calls = new \ArrayObject();
-        $resolver = AddressGuard::resolver(
-            $capabilities,
-            static function (string $host) use ($calls): array {
-                $calls[] = "byName $host";
-                return ['93.184.215.14'];
-            },
-            static function (string $host, int $type) use ($calls): array {
-                $calls[] = ($type === DNS_A ? 'A' : 'AAAA') . " $host";
-                return $type === DNS_A ? [['ip' => '93.184.215.15']] : [['ipv6' => '2606:2800:21f:cb07:6820:80da:af6b:8b2c']];
-            }
-        );
+    private static function dns(
+        array $own,
+        array $wildcard = [],
+        array $hosts = [],
+        ?Capabilities $capabilities = null,
+        array $failing = [],
+        array $completed = [],
+        array $failFirst = []
+    ): array {
+        [$byName, $records, $calls] = self::stubs($own, $wildcard, $hosts, $failing, $completed, [], $failFirst);
 
-        return [$resolver, $calls];
+        return [AddressGuard::resolver($capabilities ?? self::without([]), $byName, $records), $calls];
     }
+
+    /**
+     * The stand-ins of dns(): gethostbynamel, dns_get_record and their call log. A question in $delays waits that many
+     * seconds first (a slow or timing-out server); one in $failFirst fails only the first time it is asked.
+     *
+     * @param array<string, float> $delays seconds per question ("A name", "byName name", ...)
+     * @param string[] $failFirst questions that fail once, then answer
+     * @return array{0: \Closure, 1: \Closure, 2: \ArrayObject}
+     */
+    private static function stubs(
+        array $own,
+        array $wildcard = [],
+        array $hosts = [],
+        array $failing = [],
+        array $completed = [],
+        array $delays = [],
+        array $failFirst = []
+    ): array {
+        $calls = new \ArrayObject();
+        $fails = static function (string $key) use ($calls, $failing, $delays, $failFirst): bool {
+            $calls[] = $key;
+            usleep((int) (($delays[$key] ?? 0.0) * 1e6));
+
+            return in_array($key, $failing, true)
+                || (in_array($key, $failFirst, true) && count(array_keys($calls->getArrayCopy(), $key)) === 1);
+        };
+        $answer = static function (string $name, string $type) use ($own, $wildcard, $completed): array {
+            $bare = rtrim($name, '.');
+            if ($bare !== $name) {
+                return $own["$type $bare"] ?? [];
+            }
+            if (isset($completed["$type $name"])) {
+                return $completed["$type $name"];
+            }
+            if (strpos($name, '.') === false && !empty($wildcard[$type])) {
+                return $wildcard[$type];
+            }
+
+            return $own["$type $name"] ?? ($wildcard[$type] ?? []);
+        };
+        $byName = static function (string $host) use ($fails, $answer, $hosts) {
+            if ($fails("byName $host")) {
+                return false;
+            }
+            return $hosts[$host] ?? ($answer($host, 'A') ?: false);
+        };
+        $records = static function (string $host, int $type) use ($fails, $answer) {
+            if ($fails(($type === DNS_A ? 'A' : 'AAAA') . " $host")) {
+                return false;
+            }
+            $field = $type === DNS_A ? 'ip' : 'ipv6';
+            return array_map(static fn(string $ip): array => [$field => $ip], $answer($host, $type === DNS_A ? 'A' : 'AAAA'));
+        };
+
+        return [$byName, $records, $calls];
+    }
+
+    private const WILDCARD = ['A' => ['198.51.100.80'], 'AAAA' => ['2001:db8::80']];
+    private const SITE = ['A www.example.org' => ['93.184.215.14'], 'AAAA www.example.org' => ['2606:2800:21f:cb07:6820:80da:af6b:8b2c']];
 
     public function test_lookup_everythingThere_ipv4ByNameAndIpv6FromTheRecords(): void
     {
-        [$resolver, $calls] = self::lookup(self::without([]));
+        [$resolver, $calls] = self::dns(self::SITE);
         $this->assertSame(['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
-        $this->assertSame(['byName www.example.org', 'AAAA www.example.org'], $calls->getArrayCopy());
+        $this->assertSame([
+            'byName www.example.org', 'AAAA www.example.org',
+            'A ' . AddressGuard::NO_SUCH_NAME, 'byName ' . AddressGuard::NO_SUCH_NAME, 'AAAA ' . AddressGuard::NO_SUCH_NAME,
+        ], $calls->getArrayCopy(), 'no absolute question while no wildcard answers');
     }
 
     /** dns_get_record asks the DNS server only: a name only in the hosts file is not found this way. */
     public function test_lookup_withoutGethostbynamel_takesTheARecords(): void
     {
-        [$resolver, $calls] = self::lookup(self::without(['gethostbynamel']));
-        $this->assertSame(['93.184.215.15', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
-        $this->assertSame(['A www.example.org', 'AAAA www.example.org'], $calls->getArrayCopy());
+        [$resolver, $calls] = self::dns(self::SITE, [], ['www.example.org' => ['10.20.30.40']], self::without(['gethostbynamel']));
+        $this->assertSame(['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
+        $this->assertSame([], preg_grep('/^byName /', $calls->getArrayCopy()), 'gethostbynamel is never called');
     }
 
     public function test_lookup_withoutDnsGetRecord_ipv4Only(): void
     {
-        [$resolver, $calls] = self::lookup(self::without(['dns_get_record']));
+        [$resolver, $calls] = self::dns(self::SITE, [], [], self::without(['dns_get_record']));
         $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
-        $this->assertSame(['byName www.example.org'], $calls->getArrayCopy());
+        $this->assertSame(['byName www.example.org', 'byName ' . AddressGuard::NO_SUCH_NAME], $calls->getArrayCopy());
+    }
+
+    /** A website without IPv6 gets no IPv6 address from the search list's wildcard: a missing AAAA means no IPv6. */
+    public function test_lookup_websiteWithoutAaaa_noIpv6FromTheWildcard(): void
+    {
+        [$resolver, $calls] = self::dns(['A www.example.org' => ['93.184.215.14']], self::WILDCARD);
+
+        $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
+        $this->assertContains('AAAA www.example.org.', $calls->getArrayCopy(), 'asked again as an absolute name');
+        $this->assertNotContains('byName www.example.org.', $calls->getArrayCopy(), 'the A answer had no wildcard address');
+    }
+
+    /** A vanished domain gets no address from the wildcard either: it stays a DNS failure. */
+    public function test_lookup_vanishedName_noAddressFromTheWildcard(): void
+    {
+        [$resolver] = self::dns([], self::WILDCARD);
+        $this->assertSame([], $resolver('www.example.org'));
+
+        [$resolver] = self::dns([], self::WILDCARD, [], self::without(['gethostbynamel']));
+        $this->assertSame([], $resolver('www.example.org'), 'the A records alike');
+
+        [$resolver] = self::dns([], self::WILDCARD, [], self::without(['dns_get_record']));
+        $this->assertSame([], $resolver('www.example.org'), 'gethostbynamel alone alike');
+    }
+
+    /** An IPv6-only website keeps its IPv6 and gets no IPv4 from the wildcard. */
+    public function test_lookup_ipv6OnlyWebsite_keepsItsIpv6Only(): void
+    {
+        [$resolver] = self::dns(['AAAA www.example.org' => ['2606:2800:21f:cb07:6820:80da:af6b:8b2c']], self::WILDCARD);
+        $this->assertSame(['2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
+    }
+
+    /** A website whose own records are the wildcard's addresses (the same server) keeps them. */
+    public function test_lookup_websiteOnTheWildcardsAddresses_keepsThem(): void
+    {
+        [$resolver] = self::dns(['A www.example.org' => ['198.51.100.80'], 'AAAA www.example.org' => ['2001:db8::80']], self::WILDCARD);
+        $this->assertSame(['198.51.100.80', '2001:db8::80'], $resolver('www.example.org'));
+    }
+
+    /** A name the search list completes to its own records (a cluster service, an intranet name) keeps them. */
+    public function test_lookup_nameCompletedByTheSearchList_keepsItsAddress(): void
+    {
+        foreach ([[], ['gethostbynamel']] as $disabled) {
+            [$resolver, $calls] = self::dns([], self::WILDCARD, [], self::without($disabled), [], ['A matomo.analytics' => ['10.96.0.12']]);
+            $this->assertSame(['10.96.0.12'], $resolver('matomo.analytics'), implode(',', $disabled));
+            $this->assertSame([], preg_grep('/^(A|byName) matomo\.analytics\.$/', $calls->getArrayCopy()), 'its A answer is not asked again');
+        }
+    }
+
+    /** A failing absolute question costs nothing while the answer has no wildcard address: it is not asked. */
+    public function test_lookup_absoluteQuestionFails_cleanAnswerKept(): void
+    {
+        [$resolver] = self::dns(self::SITE, self::WILDCARD, [], self::without(['gethostbynamel']), ['A www.example.org.', 'AAAA www.example.org.']);
+        $this->assertSame(['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
+    }
+
+    /**
+     * A website on the wildcard's own addresses whose absolute questions fail reads as not found for this question:
+     * its addresses cannot be told from the wildcard's. Nothing is kept, so the run's retry asks again.
+     */
+    public function test_lookup_websiteOnTheWildcardsAddresses_absoluteFails_notFound(): void
+    {
+        [$resolver] = self::dns(
+            ['A www.example.org' => ['198.51.100.80'], 'AAAA www.example.org' => ['2001:db8::80']],
+            self::WILDCARD,
+            [],
+            null,
+            ['byName www.example.org.', 'AAAA www.example.org.']
+        );
+        $this->assertSame([], $resolver('www.example.org'));
+    }
+
+    /**
+     * A quickly failed question for the wildcard is asked once more with the next name, never kept as "no wildcard"
+     * at once; after the second failure it is not asked again and the answers count as they come.
+     */
+    public function test_lookup_failedWildcardQuestion_askedOnceMore(): void
+    {
+        $sites = self::SITE + ['A www.example.net' => ['93.184.215.15'], 'A www.example.com' => ['93.184.215.16']];
+        [$resolver, $calls] = self::dns($sites, [], [], null, ['AAAA ' . AddressGuard::NO_SUCH_NAME]);
+        $this->assertSame(['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], $resolver('www.example.org'));
+        $this->assertSame(['93.184.215.15'], $resolver('www.example.net'));
+        $this->assertSame(['93.184.215.16'], $resolver('www.example.com'));
+        $this->assertCount(2, array_keys($calls->getArrayCopy(), 'AAAA ' . AddressGuard::NO_SUCH_NAME));
+    }
+
+    /**
+     * A DNS server that times out on the wildcard question: its time is no website's lookup time (which a rule reads
+     * as a DNS failure when slow), and after a slow failure it is not asked again.
+     */
+    public function test_check_slowFailingWildcardQuestion_notInTheLookupTime_notAskedAgain(): void
+    {
+        $sites = self::SITE + ['A www.example.net' => ['93.184.215.15'], 'A www.example.com' => ['93.184.215.16']];
+        $probeA = 'A ' . AddressGuard::NO_SUCH_NAME;
+        $probeAaaa = 'AAAA ' . AddressGuard::NO_SUCH_NAME;
+        $slowProbe = [$probeA => 0.3, $probeAaaa => 0.3, 'byName www.example.com' => 0.3];
+        [$byName, $records, $calls] = self::stubs($sites, [], [], [$probeA, $probeAaaa], [], $slowProbe);
+        $guard = AddressGuard::withLookups(false, self::without([]), $byName, $records);
+
+        foreach (['www.example.org', 'www.example.net'] as $host) {
+            $decision = $guard->check("https://$host/");
+            $this->assertTrue($decision->allowed, $host);
+            $this->assertLessThan(200, $decision->lookupMs, "$host: the wildcard question's time is not its own");
+        }
+        $this->assertGreaterThanOrEqual(250, $guard->check('https://www.example.com/')->lookupMs, 'a slow own lookup still counts');
+        $this->assertCount(2, array_keys($calls->getArrayCopy(), $probeAaaa), 'asked twice, not per name');
+
+        [$byName, $records, $calls] = self::stubs($sites, [], [], [$probeA, $probeAaaa], [], [$probeA => 0.55, $probeAaaa => 0.55]);
+        $guard = AddressGuard::withLookups(false, self::without([]), $byName, $records);
+        $guard->check('https://www.example.org/');
+        $guard->check('https://www.example.net/');
+        $this->assertCount(1, array_keys($calls->getArrayCopy(), $probeAaaa), 'a slow failure is not asked again');
+
+        [$byName, $records, $calls] = self::stubs($sites, [], [], [$probeA], [], [$probeA => 1.05]);
+        AddressGuard::withLookups(false, self::without([]), $byName, $records)->check('https://www.example.org/');
+        $this->assertNotContains($probeAaaa, $calls->getArrayCopy(), 'after a slow failure of the IPv4 half, no IPv6 half');
+    }
+
+    /** A slow IPv4 half that answers keeps the IPv6 half: only a slow failure skips it. */
+    public function test_lookup_slowAnsweringWildcardQuestion_bothHalvesAsked(): void
+    {
+        $probeA = 'A ' . AddressGuard::NO_SUCH_NAME;
+        [$byName, $records, $calls] = self::stubs(['A www.example.org' => ['93.184.215.14']], self::WILDCARD, [], [], [], [$probeA => 1.05]);
+        $resolver = AddressGuard::resolver(self::without([]), $byName, $records);
+
+        $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
+        $this->assertContains('AAAA ' . AddressGuard::NO_SUCH_NAME, $calls->getArrayCopy());
+    }
+
+    /** A wildcard question that fails once is asked again with the next name, and its answer filters from then on. */
+    public function test_lookup_wildcardQuestionFailsOnce_thenFilters(): void
+    {
+        $sites = ['A www.example.org' => ['93.184.215.14'], 'A www.example.net' => ['93.184.215.15']];
+        [$resolver] = self::dns($sites, self::WILDCARD, [], null, [], [], ['AAAA ' . AddressGuard::NO_SUCH_NAME]);
+        $this->assertSame(['93.184.215.14', '2001:db8::80'], $resolver('www.example.org'), 'unknown for this name: as answered');
+        $this->assertSame(['93.184.215.15'], $resolver('www.example.net'), 'known from now on');
+    }
+
+    /**
+     * gethostbynamel may apply the search list where dns_get_record does not (other C libraries, more dots asked
+     * for): the wildcard's IPv4 it answers counts too.
+     */
+    public function test_lookup_wildcardSeenOnlyByGethostbynamel_stillLeftOut(): void
+    {
+        [$resolver] = self::dns(
+            ['A www.example.org' => ['93.184.215.14']],
+            [],
+            ['www.example.org' => ['198.51.100.80'], AddressGuard::NO_SUCH_NAME => ['198.51.100.80']]
+        );
+        $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
+    }
+
+    /** A name with a dot only in the hosts file keeps its address; the wildcard's IPv6 is left out. */
+    public function test_lookup_nameInTheHostsFile_keepsItsAddress(): void
+    {
+        [$resolver] = self::dns([], self::WILDCARD, ['matomo.internal' => ['10.20.30.40']]);
+        $this->assertSame(['10.20.30.40'], $resolver('matomo.internal'));
+    }
+
+    /** Where the search list comes first (more dots asked for than the name has), the name's own A record counts. */
+    public function test_lookup_searchListFirst_theOwnRecordReplacesTheWildcard(): void
+    {
+        [$resolver] = self::dns(['A www.example.org' => ['93.184.215.14']], self::WILDCARD, ['www.example.org' => ['198.51.100.80']]);
+        $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
+    }
+
+    /** A failing absolute question never leaves a wildcard address in the answer. */
+    public function test_lookup_absoluteQuestionFails_noWildcardAddress(): void
+    {
+        [$resolver] = self::dns(['A www.example.org' => ['93.184.215.14']], self::WILDCARD, [], null, ['AAAA www.example.org.']);
+        $this->assertSame(['93.184.215.14'], $resolver('www.example.org'));
+    }
+
+    /**
+     * A name without a dot is taken as the search list answers it, except a family of nothing but the wildcard's
+     * addresses beside one of its own; localhost is asked as an absolute name, its own ::1 counts.
+     */
+    public function test_lookup_singleLabel_asAnswered_localhostOwnAddresses(): void
+    {
+        [$resolver, $calls] = self::dns([], self::WILDCARD, ['matomo' => ['10.20.30.40']]);
+        $this->assertSame(['10.20.30.40'], $resolver('matomo'));
+        $this->assertSame([], preg_grep('/\.$/', $calls->getArrayCopy()), 'no absolute question for a name without a dot');
+
+        [$resolver] = self::dns([], self::WILDCARD, [], null, [], ['A matomo' => ['10.20.30.40'], 'AAAA matomo' => ['fd00::40']]);
+        $this->assertSame(['10.20.30.40', 'fd00::40'], $resolver('matomo'), 'completed to its own records: kept');
+
+        [$resolver] = self::dns([], self::WILDCARD);
+        $this->assertSame(['198.51.100.80', '2001:db8::80'], $resolver('matomo'), 'both families only the wildcard\'s: as answered');
+
+        [$resolver] = self::dns([], self::WILDCARD, [], null, [], ['AAAA matomo' => ['fd00::40']]);
+        $this->assertSame(['fd00::40'], $resolver('matomo'), 'IPv4 only the wildcard\'s beside an own IPv6: IPv4 goes');
+
+        [$resolver] = self::dns(['AAAA localhost' => ['::1']], self::WILDCARD, ['localhost' => ['127.0.0.1']]);
+        $this->assertSame(['127.0.0.1', '::1'], $resolver('localhost'));
+    }
+
+    /** The wildcard is asked once per resolver, not per name. */
+    public function test_lookup_wildcardAskedOncePerResolver(): void
+    {
+        [$resolver, $calls] = self::dns(self::SITE + ['A www.example.net' => ['93.184.215.15']], self::WILDCARD);
+        $resolver('www.example.org');
+        $resolver('www.example.net');
+        $this->assertCount(1, array_keys($calls->getArrayCopy(), 'AAAA ' . AddressGuard::NO_SUCH_NAME));
+    }
+
+    /** Through check(): the decision keeps the name and gets only the website's own address. */
+    public function test_check_websiteWithoutAaaa_decisionWithItsOwnAddressOnly(): void
+    {
+        [$resolver] = self::dns(['A www.example.org' => ['93.184.215.14']], self::WILDCARD);
+        $decision = (new AddressGuard(false, $resolver))->check('https://www.example.org/');
+
+        $this->assertTrue($decision->allowed);
+        $this->assertSame('www.example.org', $decision->host);
+        $this->assertSame(['93.184.215.14'], $decision->ips);
+        $this->assertSame('93.184.215.14', $decision->tunnelIp());
     }
 
     public function test_withoutBothLookups_aNameIsNotCheckable_anAddressStillIs(): void

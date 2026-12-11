@@ -1007,6 +1007,24 @@ interface Strip {
   next: boolean;
 }
 
+/** the props a strip passes to HourStrip, typed so that the required cells are known to be there */
+interface StripProps {
+  cells: Timeline['cells'];
+  grain: Timeline['grain'];
+  days: string;
+  name: string;
+  language: string;
+  timezone: string;
+  targets: number;
+  small: boolean;
+  lane: boolean;
+  axis: boolean;
+  marks: boolean;
+  narrow: boolean;
+  now: number;
+  end: string;
+}
+
 /** one side of an address: as checked from the Matomo server or from outside */
 interface Vantage {
   outcome: string;
@@ -2813,7 +2831,7 @@ export default defineComponent({
         ? translate('FeinwerkUptimeMonitor_UiTrackerRow') : figure.label;
     },
     /** one strip's HourStrip (a row, or a pair's strip on a narrow page: D2) */
-    stripProps(strip: Strip): Record<string, unknown> {
+    stripProps(strip: Strip): StripProps {
       return {
         cells: strip.timeline.cells,
         grain: strip.timeline.grain,

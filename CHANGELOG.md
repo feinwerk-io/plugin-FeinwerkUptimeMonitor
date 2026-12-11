@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.8.2
+
+- Websites are no longer reported down with "TLS certificate error" on Matomo servers whose own domain has a wildcard
+  DNS record. The server's name lookups could complete a website's name with the server's own domain and take the
+  wildcard's address for it, for example an IPv6 address for a website that has only IPv4. The checks now recognise
+  the wildcard's addresses and keep only the addresses a website really has, and a domain that no longer exists reads
+  "address not found (DNS)" again, where it could read as a certificate error or, for an http address, even as up.
+
 ## 5.8.1
 
 - Security: when Matomo sends its requests through a proxy (`[proxy]` in the configuration), every check now goes only
