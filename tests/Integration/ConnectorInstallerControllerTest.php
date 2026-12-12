@@ -97,6 +97,22 @@ class ConnectorInstallerControllerTest extends IntegrationTestCase
         (new Controller())->connectorInstallerRun();
     }
 
+    /**
+     * The request keeps its snapshot until an install attempt drops it: a failed activation then shows Activate and
+     * the admin menu of the same request follows, instead of the state from before the click.
+     */
+    public function test_after_an_install_attempt_the_environment_is_read_again(): void
+    {
+        $before = ConnectorInstaller::environment();
+        self::assertTrue($before['enabled'], 'switched on by default');
+
+        Config::getInstance()->FeinwerkUptimeMonitor = [ConnectorInstaller::SWITCH => '0'];
+        self::assertSame($before, ConnectorInstaller::environment(), 'the request keeps its snapshot');
+
+        ConnectorInstaller::forgetEnvironment();
+        self::assertFalse(ConnectorInstaller::environment()['enabled'], 'read again: the new situation');
+    }
+
     public function test_the_click_stops_when_the_password_check_sends_the_user_to_its_page(): void
     {
         $state = ConnectorInstaller::decide(ConnectorInstaller::environment());

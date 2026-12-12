@@ -12,9 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel;
 use Piwik\Plugin\Manager;
 
 /**
- * Which Feinwerk Sentinel runs this plugin's checks U01 to U04: they are built against Sentinel 5.0.0's check interface
- * (tests/Unit/Sentinel/UsesOnlySentinel500ApiTest.php); an older Sentinel (0.x) gets no checks, and the admin page
- * asks for its update.
+ * Which Feinwerk Sentinel runs this plugin's checks U01 to U05: they are built against Sentinel 5.0.0's check
+ * interface; an older Sentinel (0.x) gets no checks, and the admin page asks for its update.
  */
 final class SentinelVersion
 {

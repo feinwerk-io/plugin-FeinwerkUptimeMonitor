@@ -10,10 +10,10 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Math;
 
 /**
- * The local days and hours of a website's timezone as UTC instants, for the cells of the hour strip (L8 review of 5.4.0,
- * BLOCKER 1). A local day runs from local midnight to the next local midnight: 23 or 25 hours on a daylight saving
- * change (23.5 or 24.5 on Lord Howe Island), never simply 86400 seconds after the day before. A local hour starts on the
- * local whole hour, and where the clock jumps by half an hour the jump starts a new cell.
+ * The local days and hours of a website's timezone as UTC instants, for the cells of the hour strip. A local day runs
+ * from local midnight to the next local midnight: 23 or 25 hours on a daylight saving change (23.5 or 24.5 on Lord Howe
+ * Island), never simply 86400 seconds after the day before. A local hour starts on the local whole hour, and where the
+ * clock jumps by half an hour the jump starts a new cell.
  *
  * Timezones are Matomo's names: IANA names, and Matomo's fixed offsets ("UTC+2", "UTC-5.5"), which PHP's DateTimeZone
  * cannot read and which have no clock change. A name PHP does not know counts as UTC.

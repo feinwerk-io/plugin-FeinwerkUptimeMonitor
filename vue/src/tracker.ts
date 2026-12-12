@@ -87,11 +87,10 @@ export interface Scale {
 }
 
 /**
- * The highest of the values that are at most USUAL_FACTOR times the typical one. P3 of the UI
- * review of 5.6.0: the typical one is the upper quartile, so a slowdown of more than a quarter of
- * the hours is usual, its bars show how slow, and only outliers are broken. Of a few values the
- * upper quartile is the highest one or nearly so, and one slow hour would flatten the others: there
- * it stays the median.
+ * The highest of the values that are at most USUAL_FACTOR times the typical one. The typical one is
+ * the upper quartile, so a slowdown of more than a quarter of the hours is usual, its bars show how
+ * slow, and only outliers are broken. Of a few values the upper quartile is the highest one or
+ * nearly so, and one slow hour would flatten the others: there it stays the median.
  */
 function highestUsual(values: number[]): number {
   const typical = percentileOf(values, values.length < QUARTILE_FROM ? 50 : 75) || 0;

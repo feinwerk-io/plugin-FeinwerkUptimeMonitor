@@ -131,8 +131,8 @@ class ResponseTimesGrainTest extends IntegrationTestCase
         $points = $this->series('2026-04-01 00:00:00', 'day', 'week', '2026-03-11');
         $this->assertSame(array_map(static fn(int $d): array => [sprintf('2026-03-%02dT00:00:00Z', $d), 100 + $d, 2 * (100 + $d), 3 * (100 + $d), 240], range(9, 15)),
             array_map(static fn(array $p): array => [$p['time'], $p['p50Ms'], $p['p95Ms'], $p['maxMs'], $p['samples']], $points));
-        $this->assertSame(['time', 'source', 'samples', 'p50Ms', 'p95Ms', 'maxMs', 'uptimePercent', 'upSamples', 'slow'], array_keys($points[0]),
-            'the shape of every grain (slow for the processing time)');
+        $this->assertSame(['time', 'source', 'samples', 'p50Ms', 'p95Ms', 'maxMs', 'uptimePercent', 'upSamples', 'slow', 'slowHours'], array_keys($points[0]),
+            'the shape of every grain (slow for the processing time, slowHours for its days)');
     }
 
     /** Before noon UTC too: "the days that lie mostly inside the period up to now" (auto) would leave the running day out. */
@@ -505,6 +505,30 @@ class ResponseTimesGrainTest extends IntegrationTestCase
         $this->assertCount(24, self::api($day + ['grain' => 'hour']));
         $this->day('2026-03-14', 40);
         $this->assertSame([40], array_column(self::api(['period' => 'week', 'date' => '2026-03-14', 'timezoneOf' => $idSite, 'grain' => 'day']), 'p50Ms'));
+    }
+
+    /** Days name their slow hours too: a slow morning does not move the day's median above the limit. */
+    public function test_slowHours_ofEachDay_nullOnceTheHoursAreGone(): void
+    {
+        $today = gmdate('Y-m-d');
+        $day = static fn(int $ago): string => gmdate('Y-m-d', strtotime($today . ' UTC') - $ago * 86400);
+        foreach ([2 => [1500, 1500, 40], 3 => [40, 40]] as $ago => $hours) {
+            foreach ($hours as $h => $ms) {
+                $this->hour($day($ago) . sprintf(' %02d:00:00', 8 + $h), $ms, null, null, 30);
+            }
+            $this->day($day($ago), 200);
+        }
+        $this->hour($day(2) . ' 12:00:00', 5000, null, null, 19); // too few requests
+        $this->hour($day(2) . ' 13:00:00', 1000, null, null, 30); // the limit itself is not above it
+        $this->day($day(95), 1500);
+
+        $points = self::api(['period' => 'range', 'date' => $day(96) . ',' . $day(2), 'grain' => 'day']);
+        $this->assertSame([$day(95) => null, $day(3) => 0, $day(2) => 2],
+            array_combine(array_map(static fn(array $p): string => substr($p['time'], 0, 10), $points), array_column($points, 'slowHours')));
+        $this->assertSame([true, false, false], array_column($points, 'slow'), "the days' own medians");
+
+        $hours = self::api(['period' => 'day', 'date' => $day(2), 'grain' => 'hour']);
+        $this->assertArrayNotHasKey('slowHours', $hours[0]);
     }
 
     public function test_api_badGrain_andHoursOfALongPeriod_are400(): void

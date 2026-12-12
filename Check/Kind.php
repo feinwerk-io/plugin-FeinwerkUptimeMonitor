@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
 
 /**
- * The kinds of check targets (spec 5.1, 5.2).
+ * The kinds of check targets.
  */
 final class Kind
 {
@@ -21,7 +21,7 @@ final class Kind
     public const CONTAINER = 'container';
     public const PROXY = 'proxy';
 
-    /** Pseudo target that carries the processing time of real tracking requests (spec 6.6); never probed. */
+    /** Pseudo target that carries the processing time of real tracking requests; never probed. */
     public const PROCESSING = 'processing';
 
     /** Kinds that belong to the Matomo instance (idSite 0). */

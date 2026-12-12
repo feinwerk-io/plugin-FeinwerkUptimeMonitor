@@ -23,7 +23,7 @@ use Piwik\View;
 
 /**
  * Administration > Diagnostic > Uptime Monitor (super users): all websites, Matomo's targets, the cron line, the
- * Sentinel status (spec 10). Also the Feinwerk Connector installer of the promotion kit (PageFilterReport 0338553).
+ * Sentinel status. Also the Feinwerk Connector installer of the promotion kit.
  */
 class Controller extends ControllerAdmin
 {
@@ -112,6 +112,9 @@ class Controller extends ControllerAdmin
         if ($result['ok']) {
             Url::redirectToUrl(ConnectorInstaller::CONNECTOR_URL);
         }
+
+        // the snapshot is from before the click: read the situation the attempt left (downloaded but not activated)
+        ConnectorInstaller::forgetEnvironment();
 
         return $this->renderConnectorInstaller(ConnectorInstaller::environment(), $result);
     }

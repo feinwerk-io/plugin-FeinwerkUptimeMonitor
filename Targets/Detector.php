@@ -10,9 +10,9 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 
 /**
- * Finds the tracker, a tracking proxy or renamed tracker files and the Tag Manager containers in a website's HTML
- * (spec 5.4): Matomo's standard snippet (`var u=...`, `setTrackerUrl`, `g.src=...`), script tags and Tag Manager
- * embeds. The HTML is website-controlled input: the results are only URLs, judged later by AdoptionPolicy and the guard.
+ * Finds the tracker, a tracking proxy or renamed tracker files and the Tag Manager containers in a website's HTML:
+ * Matomo's standard snippet (`var u=...`, `setTrackerUrl`, `g.src=...`), script tags and Tag Manager embeds. The HTML
+ * is website-controlled input: the results are only URLs, judged later by AdoptionPolicy and the guard.
  */
 final class Detector
 {

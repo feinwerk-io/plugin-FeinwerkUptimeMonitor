@@ -117,7 +117,8 @@ class API extends \Piwik\Plugin\API
      *               command line PHP)};
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
-     *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|null (protected:
+     *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
+     *               ipv4_connect|ipv6_tls|ipv6_connect|null (protected:
      *               behind a password or bot protection; too_large: a Tag Manager container larger than 4 MB, not read
      *               whole, so not checkable; php_disabled: not checkable, the server's PHP disables functions the check
      *               needs, nothing was requested, see disabledPhpFunctions; internet_off: not checkable, Matomo's
@@ -125,7 +126,12 @@ class API extends \Piwik\Plugin\API
      *               checkable, the address's host has characters only PHP's intl extension converts safely and the
      *               server has none, nothing was requested; error is null with these three; https_redirect: up, the
      *               address answered after one redirect to itself with https, as when Matomo's address is stored with
-     *               http behind a proxy that handles https), httpStatus: int|null,
+     *               http behind a proxy that handles https; https_only: up, a website stored with http answers there with
+     *               a 4xx and works with https, so its URL in Matomo should be the https one; ipv4_tls, ipv4_connect,
+     *               ipv6_tls, ipv6_connect: up, but one of the host's IPv4 or IPv6 addresses does not work, its
+     *               certificate (tls) or no usable connection or answer there (connect): visitors whose device uses that
+     *               address do not reach the page; named once two checks in a row found such an address. A result has at
+     *               most one note, https_only before these four), httpStatus: int|null,
      *               responseMs: int|null, checkedAt: ISO time, stale: bool (older than two check intervals: the checks
      *               stopped; not current. From outside: older than 2 h 15 min, since such results arrive when the
      *               other plugin pulls them)}
@@ -282,7 +288,9 @@ class API extends \Piwik\Plugin\API
      *               and at least 20 requests were measured, the rule of getStatus processing.slow applied to each
      *               point. Every hour and day, past ones too, is judged by the value the setting has now, when the API
      *               is called; an earlier value of the setting is not kept. Visitors > Uptime counts these cells under
-     *               the row, "3 hours above 1,000 ms"). A point with samples,
+     *               the row, "3 hours above 1,000 ms"); with days, for targetKey processing also slowHours: int|null (how
+     *               many of that UTC day's hours count as slow by the same rule, also when the day's own median does not;
+     *               null for days older than 90 days, whose hourly values are gone). A point with samples,
      *               p50Ms null and uptimePercent below 100: no check of that hour or day reached the target. Empty for
      *               Matomo's own targets before the first check run
      */
@@ -369,7 +377,7 @@ class API extends \Piwik\Plugin\API
         $idSite = $this->viewableSite($idSite);
         $report = new UptimeReport();
         $out = [];
-        // Matomo's own addresses only for super users (spec 5.5)
+        // Matomo's own addresses only for super users
         $withHosts = $idSite > 0 || Piwik::hasUserSuperUserAccess();
         foreach ($report->status($idSite, true) as $row) {
             if ($row['certificate'] === null) {
@@ -401,7 +409,7 @@ class API extends \Piwik\Plugin\API
             $targets[] = self::targetRow($target, $withUrls);
         }
 
-        // Matomo's own addresses, also found ones, only for super users (spec 5.5)
+        // Matomo's own addresses, also found ones, only for super users
         return ['targets' => $targets, 'suggestions' => $withUrls ? self::suggestionsFor($idSite) : []];
     }
 
@@ -476,6 +484,8 @@ class API extends \Piwik\Plugin\API
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorDefaultTarget', [$target->key]));
         }
         (new TargetStore())->delete($idSite, $target->key);
+        // Matomo's default comes back with the next check run, not only with the hourly sync
+        Option::delete(CheckRunner::OPTION_SYNCED_INPUTS);
 
         return ['deleted' => true, 'targetKey' => $target->key];
     }
@@ -514,7 +524,7 @@ class API extends \Piwik\Plugin\API
         $found = $job->read($response !== null ? $response->body : '', $response !== null ? $response->finalUrl : $main->url);
         $matomoHost = (string) ($main->extra['matomoHost'] ?? '');
         $plan = $job->plan([$idSite => ['url' => $main->url, 'found' => $found]], $matomoHost, [$idSite => self::siteHosts($idSite)]);
-        // only what was read changes anything (L8 review of 5.4.0, NIT 8): the daily run's rule (CheckRunner)
+        // only what was read changes anything, the same rule as in the daily run (CheckRunner)
         $read = $response !== null && $response->error === null && $response->status !== null && $response->status < 400
             && $response->body !== '';
         $applied = $apply && $read;
@@ -541,11 +551,15 @@ class API extends \Piwik\Plugin\API
      * @param int $idSite website ID (admin access), or 0 for the Matomo instance (super user)
      * @return array {locked: bool (another check run is going; nothing done), results: list of {targetKey: string,
      *               outcome: up|down|not_checkable, error: string|null, note:
-     *               protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|null (as in getStatus;
+     *               protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
+     *               ipv4_connect|ipv6_tls|ipv6_connect|null (as in getStatus;
      *               php_disabled: the server's PHP disables functions the check needs, named by getStatus
      *               disabledPhpFunctions; internet_off: Matomo's internet features are off, nothing was sent, see
      *               getStatus internetFeaturesOff; needs_intl: the host needs PHP's intl extension; https_redirect: up
-     *               after the redirect to its own address with https), httpStatus: int|null, responseMs: int}}
+     *               after the redirect to its own address with https; https_only: up, but only with https; ipv4_tls,
+     *               ipv4_connect, ipv6_tls, ipv6_connect: up, but one of the host's IP addresses does not work, named
+     *               once two checks in a row found such an address),
+     *               httpStatus: int|null, responseMs: int}}
      */
     public function checkNow($idSite)
     {

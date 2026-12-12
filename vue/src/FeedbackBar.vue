@@ -4,15 +4,14 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Feinwerk feedback kit (FeinwerkEmailReportsPro docs/feedback-kit.md): a question with
-  thumbs up and down, sent through the plugin's API method sendFeedback (the Matomo server
-  talks to Feinwerk, never the browser), and a support link in a new tab. To reuse it in
-  another plugin, change PLUGIN and the "fwum-" class prefix; nothing else is plugin specific.
+  Feinwerk feedback kit: a question with thumbs up and down, sent through the plugin's API method
+  sendFeedback (the Matomo server talks to Feinwerk, never the browser), and a support link in a new
+  tab. To reuse it in another plugin, change PLUGIN and the "fwum-" class prefix; nothing else is
+  plugin specific.
 -->
 <template>
-  <!-- footer variant A (Page Filter Report docs/footer.md): one row, never wrapped, the
-       question cut with an ellipsis, borderless thumbs, a quiet Support link at the end;
-       after a vote the thanks takes the place of question and thumbs -->
+  <!-- one row, never wrapped, the question cut with an ellipsis, borderless thumbs, a quiet Support
+       link at the end; after a vote the thanks takes the place of question and thumbs -->
   <div
     v-if="feedback.enabled || feedback.supportUrl"
     class="fwum-feedback"

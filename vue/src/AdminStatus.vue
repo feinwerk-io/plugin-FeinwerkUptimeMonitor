@@ -70,7 +70,6 @@ export default defineComponent({
       const mark = '\u0001';
       const names = (this.row.containersDown || []).map((s) => s.name);
       // the status above names the side of a one-sided failure: the containers fail on that side
-      // (UI review F1)
       const side = this.status.side || '';
       const [before, after = ''] = translate(names.length > 1
         ? `FeinwerkUptimeMonitor_UiAdminContainersDownSeveral${side}`

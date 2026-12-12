@@ -13,12 +13,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
 
 /**
- * Keeps the checks out of internal networks (spec 7): only http and https, no credentials in the URL, a strict host
- * grammar, and every address of the host must be public, unless a super user allowed private addresses (an intranet
- * Matomo). Link-local and cloud metadata addresses stay blocked even then. The prober connects only to the addresses
- * returned here, also through Matomo's [proxy] (a tunnel to one of them), so a name without an answer here is not sent.
- *
- * The address rules started from FeinwerkSentinel's Notify/WebhookUrl.
+ * Keeps the checks out of internal networks: only http and https, no credentials in the URL, a strict host grammar, and
+ * every address of the host must be public, unless a super user allowed private addresses (an intranet Matomo).
+ * Link-local and cloud metadata addresses stay blocked even then. The prober connects only to the addresses returned
+ * here, also through Matomo's [proxy] (a tunnel to one of them), so a name without an answer here is not sent.
  *
  * Never calls a PHP function the host disabled (Capabilities): without inet_pton and inet_ntop it cannot compare
  * addresses, without gethostbynamel and dns_get_record it cannot look up names (also not for requests through Matomo's
@@ -56,7 +54,7 @@ final class AddressGuard implements UrlGuard
      * retry asks again. A resolver that drops
      * queries is still asked once per host: skipping it for later names after one silent answer would let a slow DNS
      * name of one website switch the private-address check off for the names after it. Each answer keeps the time its
-     * lookup took (L8 review of 5.4.0, NIT 6).
+     * lookup took.
      *
      * @var array<string, array{0: string[], 1: int}>
      */
@@ -208,8 +206,8 @@ final class AddressGuard implements UrlGuard
      * without it, else Outcome::BLOCKED.
      *
      * Internationalised names as browsers (WHATWG URL) and libcurl's libidn2 map them: UTS46 nontransitional (IDNA2008,
-     * ß stays ß: straße.de and strasse.de are two domains; L8 review of 5.4.0, SHOULD 4), with the joiner and bidi
-     * rules. Without intl, Punycode gives the same names and refuses what UTS46 refuses (SHOULD 5).
+     * ß stays ß: straße.de and strasse.de are two domains), with the joiner and bidi rules. Without intl, Punycode
+     * gives the same names and refuses what UTS46 refuses.
      *
      * @return array{0: ?string, 1: ?string} the host, or null and the reason
      */
@@ -233,7 +231,7 @@ final class AddressGuard implements UrlGuard
             if ($capabilities->has('idn_to_ascii')) {
                 $ascii = idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII | IDNA_CHECK_CONTEXTJ | IDNA_CHECK_BIDI, INTL_IDNA_VARIANT_UTS46);
             } else {
-                // without intl (shared hosting, slim images): the same punycode by Punycode (audit D3)
+                // without intl (shared hosting, slim images): the same punycode by Punycode
                 [$ascii, $why] = Punycode::convert($host, $capabilities);
                 if ($ascii === null) {
                     return [null, $why === Punycode::UNSUPPORTED ? Outcome::NEEDS_INTL : Outcome::BLOCKED];
@@ -433,8 +431,8 @@ final class AddressGuard implements UrlGuard
             return [$scheme, (string) $host, $port, Outcome::BLOCKED];
         }
         if ($host === null) {
-            // a name only intl converts safely, on a PHP without it: not checkable with its own note (security review
-            // of D3), not "blocked by the settings"; a name UTS46 refuses is blocked with intl and without
+            // a name only intl converts safely, on a PHP without it: not checkable with its own note, not "blocked by
+            // the settings"; a name UTS46 refuses is blocked with intl and without
             return [$scheme, '', $port, $why ?? Outcome::BLOCKED];
         }
 

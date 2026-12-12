@@ -9,13 +9,14 @@
 
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 
+use Piwik\Option;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 use Piwik\SettingsPiwik;
 
 /**
- * The default targets (spec 5.1, 5.2): Matomo's interface, tracker endpoint and JavaScript tracker (idSite 0), each
- * website's main URL and its live Tag Manager containers. Two queries for all websites (sites, containers).
+ * The default targets: Matomo's interface, tracker endpoint and JavaScript tracker (idSite 0), each website's main URL
+ * and its live Tag Manager containers. Two queries for all websites (sites, containers).
  */
 final class DefaultTargets
 {
@@ -57,9 +58,8 @@ final class DefaultTargets
     /**
      * A short key of the settings Matomo's own targets are made of: the login plugin, "Tracker address" and "Login host
      * for single sign-on". A run whose key differs from the last sync's syncs at once, so a saved setting counts from
-     * the next check on. Only values that are the same in every kind of run: Matomo's address is not part of it (in a
-     * web request, e.g. "check now", it is that request's own address: a tunnel, another trusted host), it comes with
-     * the hourly sync like websites and containers.
+     * the next check on. Matomo's own address is not part of it: Matomo stores the one of the latest request with another
+     * trusted host, so it can go back and forth; it comes with the hourly sync like websites and containers.
      */
     public function inputs(): string
     {
@@ -136,7 +136,10 @@ final class DefaultTargets
 
     private function matomoUrl(): string
     {
-        $url = $this->piwikUrl !== null ? ($this->piwikUrl)() : SettingsPiwik::getPiwikUrl();
+        // the address Matomo has stored for itself, as every console run gets it: inside a web request getPiwikUrl() is that
+        // request's own address, which may be an internal or local one
+        $url = $this->piwikUrl !== null ? ($this->piwikUrl)()
+            : (Option::get(SettingsPiwik::OPTION_PIWIK_URL) ?: SettingsPiwik::getPiwikUrl());
 
         return rtrim((string) $url, '/') . '/';
     }

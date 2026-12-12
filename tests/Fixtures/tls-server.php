@@ -17,10 +17,14 @@
 //   wrongname a certificate of the same CA for another host name (elsewhere.invalid)
 //   oldchain  the internal certificate, sent together with an unrelated expired one (as servers that still send an
 //             expired cross-signed certificate)
+//   pair      one port on several addresses: 127.0.0.1 sends the certificate for the other host name, 127.0.0.2 and (where
+//             the machine has it) ::1 the internal one, as a website of which one address is broken
+//   default   the same with the self-signed certificate on 127.0.0.1, as a server's default one
+//   good      the same with the internal certificate on every address
 // Writes the certificates, key.pem and other.pem (an unrelated certificate: a CA file that trusts none of them) into the
-// given directory, prints "self internal expired chain wrongname oldchain" as ports on its first line, and answers every request
+// given directory, prints "self internal expired chain wrongname oldchain pair default good" as ports on its first line, and answers every request
 // with 200 "ok",
-// one at a time; /hop answers 302 to /, /silent answers nothing, /drip half of its body slowly (both then wait for the
+// one at a time; /hop answers 302 to /, /hop-to-internal to the port internal (127.0.0.1 only), /nowhere 404, /break closes the connection on 127.0.0.1, /silent answers nothing, /drip half of its body slowly (both then wait for the
 // client to go away, at most 4 s). Each accepted connection adds a byte to accepts-<name> (the handshakes a client
 // started); a file delay-<name> holds milliseconds to wait before the handshake.
 //
@@ -35,7 +39,7 @@ $config = $dir . '/openssl.cnf';
 file_put_contents($config, "[req]\ndistinguished_name = dn\n[dn]\n"
     . "[self]\nbasicConstraints = critical,CA:TRUE\nsubjectAltName = DNS:localhost,IP:127.0.0.1\n"
     . "[ca]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign,cRLSign\n"
-    . "[leaf]\nbasicConstraints = critical,CA:FALSE\nsubjectAltName = DNS:localhost,IP:127.0.0.1\n"
+    . "[leaf]\nbasicConstraints = critical,CA:FALSE\nsubjectAltName = DNS:localhost,DNS:site.test,IP:127.0.0.1\n"
     . "[elsewhere]\nbasicConstraints = critical,CA:FALSE\nsubjectAltName = DNS:elsewhere.invalid\n");
 $options = static fn(string $section): array => ['config' => $config, 'private_key_type' => OPENSSL_KEYTYPE_RSA,
     'private_key_bits' => 2048, 'digest_alg' => 'sha256', 'x509_extensions' => $section];
@@ -77,6 +81,23 @@ foreach (['self' => 'server.pem', 'internal' => 'internal.pem', 'expired' => 'ex
     $socket = (string) stream_socket_get_name($server, false);
     $ports[] = substr($socket, strrpos($socket, ':') + 1);
     file_put_contents($dir . '/accepts-' . $name, '');
+}
+$listen = static function (string $address, string $file) use ($dir) {
+    $context = stream_context_create(['ssl' => ['local_cert' => $dir . '/' . $file, 'local_pk' => $dir . '/key.pem',
+        'verify_peer' => false, 'verify_peer_name' => false], 'socket' => ['ipv6_v6only' => true]]);
+    return @stream_socket_server('tcp://' . $address, $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
+};
+foreach (['pair' => 'wrongname.pem', 'default' => 'server.pem', 'good' => 'internal.pem'] as $name => $file) {
+    $broken = $listen('127.0.0.1:0', $file);
+    $socket = (string) stream_socket_get_name($broken, false);
+    $port = substr($socket, strrpos($socket, ':') + 1);
+    foreach ([$name => $broken, $name . '2' => $listen('127.0.0.2:' . $port, 'internal.pem'), $name . '6' => $listen('[::1]:' . $port, 'internal.pem')] as $key => $server) {
+        if ($server !== false) {
+            $servers[$key] = $server;
+            file_put_contents($dir . '/accepts-' . $key, '');
+        }
+    }
+    $ports[] = isset($servers[$name . '2']) ? $port : '0';
 }
 while (time() <= $made + 1) {
     usleep(100000);
@@ -139,6 +160,21 @@ while (true) {
                 }
             }
             $gone($connection, 4.0);
+            fclose($connection);
+            continue;
+        }
+        // 127.0.0.1 of a pair breaks off here, the others answer
+        if ($path === '/break' && $name === 'good') {
+            fclose($connection);
+            continue;
+        }
+        if ($path === '/hop-to-internal') {
+            fwrite($connection, "HTTP/1.1 302 Found\r\nLocation: https://localhost:{$ports[1]}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            fclose($connection);
+            continue;
+        }
+        if ($path === '/nowhere') {
+            fwrite($connection, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             fclose($connection);
             continue;
         }

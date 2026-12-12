@@ -8,10 +8,10 @@
 import type { Incident } from './types';
 
 /**
- * An incident with a part inside the period: seconds inside it, or (quick UI review before 5.4.0,
- * Q1) an ended outage of no length: one failed check, after which the server's checks stopped
- * sending (it ends at its last failed check), which the API returns only for the periods that
- * contain its start. One that only touches the period (it ends at the period's start) is left out.
+ * An incident with a part inside the period: seconds inside it, or an ended outage of no length:
+ * one failed check, after which the server's checks stopped sending (it ends at its last failed
+ * check), which the API returns only for the periods that contain its start. One that only touches
+ * the period (it ends at the period's start) is left out.
  */
 function inPeriod(i: Incident): boolean {
   return i.durationInPeriodSeconds > 0
@@ -19,11 +19,10 @@ function inPeriod(i: Incident): boolean {
 }
 
 /**
- * The outages of a period as the day's answer counts them (5.1.5 review, F1): only their parts
- * inside the period (API startInPeriod, durationInPeriodSeconds), and outages of several
- * addresses that overlap or touch as one outage with the length of their union. Gaps and parts
- * of no length (an outage that only touches the period) do not count; an outage of no length
- * inside it does (inPeriod).
+ * The outages of a period as the day's answer counts them: only their parts inside the period (API
+ * startInPeriod, durationInPeriodSeconds), and outages of several addresses that overlap or touch
+ * as one outage with the length of their union. Gaps and parts of no length (an outage that only
+ * touches the period) do not count; an outage of no length inside it does (inPeriod).
  */
 export function outageTotals(incidents: Incident[]): { count: number; seconds: number } {
   const parts = incidents
@@ -98,10 +97,10 @@ function subtract(a: number[][], b: number[][]): number[][] {
 }
 
 /**
- * P3 (UI review 5.2.0): of the period's outage time, the seconds only the outside saw, inside the
- * period. Per address (L8 review of 5.3.0, NIT 4): its outages from outside minus the Matomo
- * server's outages of the same address, then the union of those parts over the addresses, so the
- * server's outage of one address never hides what only the outside saw of another.
+ * Of the period's outage time, the seconds only the outside saw, inside the period. Per address:
+ * its outages from outside minus the Matomo server's outages of the same address, then the union of
+ * those parts over the addresses, so the server's outage of one address never hides what only the
+ * outside saw of another.
  */
 export function onlyFromOutside(incidents: Incident[]): number {
   const keys = incidents.filter((i) => i.source === 'external').map((i) => i.targetKey || '')
@@ -142,13 +141,13 @@ export function groupOf(incident: Incident): string {
   return MATOMO_GROUP.includes(incident.kind || '') ? 'matomo' : 'site';
 }
 
-/** One row of the outage list (final review D1): overlapping outages of one group as one. */
+/** One row of the outage list: overlapping outages of one group as one. */
 export interface OutageRow {
   key: string;
   type: 'outage' | 'gap';
   /** matomo, site, or '' for a gap */
   group: string;
-  /** where it was seen: local (the Matomo server), external (outside) or both (follow-up D1) */
+  /** where it was seen: local (the Matomo server), external (outside) or both */
   source: string;
   /** the merged outages, the oldest first */
   incidents: Incident[];
@@ -163,16 +162,16 @@ export interface OutageRow {
 }
 
 /**
- * The outage list's rows (final review D1): outages of addresses of the same group that overlap or
- * touch become one row; gaps stay rows of their own. On a past day or a longer period only outages
- * with a part inside it count (one that only touches it is left out); today every loaded outage
- * shows. Newest first.
+ * The outage list's rows: outages of addresses of the same group that overlap or touch become one
+ * row; gaps stay rows of their own. On a past day or a longer period only outages with a part
+ * inside it count (one that only touches it is left out); today every loaded outage shows. Newest
+ * first.
  *
- * Follow-up D1: the list answers once, as the day's answer counts the outages: the side does not
- * split a row. A row seen from both sides says so (source both), also when the outside saw fewer of
- * its addresses (it checks fewer, or one of them went down only for the server): like its
- * addresses, causes and length, the side is the row's, not each address's. Without results from
- * outside every outage is the server's, as before.
+ * The list answers once, as the day's answer counts the outages: the side does not split a row. A
+ * row seen from both sides says so (source both), also when the outside saw fewer of its addresses
+ * (it checks fewer, or one of them went down only for the server): like its addresses, causes and
+ * length, the side is the row's, not each address's. Without results from outside every outage is
+ * the server's, as before.
  */
 export function outageRows(incidents: Incident[], past: boolean): OutageRow[] {
   const ms = (iso: string) => new Date(iso).getTime();

@@ -11,17 +11,19 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures;
 
 /**
  * Local HTTPS servers (tests/Fixtures/tls-server.php) whose certificates only the test's own CA files trust: for the
- * prober's choice of CA file without the network. Six ports: self (a self-signed certificate), internal (a certificate
+ * prober's choice of CA file without the network. Nine ports: self (a self-signed certificate), internal (a certificate
  * of an internal CA, internalCa()), expired (an expired certificate of that CA), chain (a certificate of that CA sent
- * with the CA's own), wrongname (a certificate of that CA for another host name) and oldchain (the internal
- * certificate sent with an unrelated expired one); accepts() counts the handshakes a client started on a port, delay()
+ * with the CA's own), wrongname (a certificate of that CA for another host name), oldchain (the internal
+ * certificate sent with an unrelated expired one) and pair (127.0.0.1 with the certificate for another host name,
+ * 127.0.0.2 and, where the machine has it, ::1 with the internal one: hasIpv6()) and default (the same with
+ * the self-signed certificate on 127.0.0.1) and good (with the internal one everywhere); accepts() counts the handshakes a client started on a port, delay()
  * slows them down.
  */
 final class TlsFixtureServer
 {
     /** @var resource|null */
     private static $process;
-    /** @var array<string, int> port by name: self, internal, expired, chain, wrongname, oldchain */
+    /** @var array<string, int> port by name: self, internal, expired, chain, wrongname, oldchain, pair, default, good */
     private static array $ports = [];
     private static string $dir = '';
 
@@ -52,7 +54,7 @@ final class TlsFixtureServer
             usleep(20000);
         }
         $ports = array_map('intval', explode(' ', trim($line)));
-        $names = ['self', 'internal', 'expired', 'chain', 'wrongname', 'oldchain'];
+        $names = ['self', 'internal', 'expired', 'chain', 'wrongname', 'oldchain', 'pair', 'default', 'good'];
         self::$ports = count($ports) === count($names) ? array_combine($names, $ports) : [];
         if (self::$ports === [] || min(self::$ports) <= 0 || !is_file(self::$dir . '/server.pem')) {
             self::stop();
@@ -91,7 +93,13 @@ final class TlsFixtureServer
         return self::$dir . '/ca.pem';
     }
 
-    /** how many connections a client opened to the port so far (each one a handshake) */
+    /** whether the port pair listens on ::1 too */
+    public static function hasIpv6(): bool
+    {
+        return is_file(self::$dir . '/accepts-pair6');
+    }
+
+    /** how many connections a client opened to the port so far (pair: 127.0.0.1, pair2: 127.0.0.2, pair6: ::1), each one a handshake */
     public static function accepts(string $name): int
     {
         clearstatcache(true, self::$dir . '/accepts-' . $name);

@@ -79,7 +79,20 @@ class LanguageFilesTest extends TestCase
     /**
      * Documented exceptions to "no URL" (docs/translations.md): the schemes an admin has to type in an address, not links.
      */
-    private const SCHEME_HINTS = ['ErrorUrl', 'ErrorHost', 'UiAdminHttpsRedirect', 'UiAdminHttpsRedirectHint', 'UiAdminHttpsTrackerAddress'];
+    private const SCHEME_HINTS = ['ErrorUrl', 'ErrorHost', 'UiAdminHttpsRedirect', 'UiAdminHttpsRedirectHint', 'UiAdminHttpsTrackerAddress',
+        'UiHintHttpsOnly'];
+
+    /** French: a no-break space (U+00A0) before : ; ! and ?, so the sign never starts a line. */
+    public function test_french_hasANoBreakSpaceBeforeDoublePunctuation(): void
+    {
+        $plain = [];
+        foreach (self::texts('fr') as $key => $text) {
+            if (preg_match('/ [:;!?]/', $text)) {
+                $plain[] = $key;
+            }
+        }
+        $this->assertSame([], $plain, 'a plain space before : ; ! or ?');
+    }
 
     public function test_noText_hasADashOrAUrl(): void
     {

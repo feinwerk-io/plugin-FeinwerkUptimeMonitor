@@ -19,8 +19,8 @@ use PHPUnit\Framework\TestCase;
  */
 class ButtonsTest extends TestCase
 {
-    /** the filled buttons: the action of the first check, the panel that closes */
-    private const FILLED = ['TargetPanel.vue' => ['btn'], 'UptimePage.vue' => ['btn']];
+    /** the filled buttons, in the colour with enough contrast: the action of the first check, the panel that closes */
+    private const FILLED = ['TargetPanel.vue' => ['btn fwum-primary'], 'UptimePage.vue' => ['btn fwum-primary']];
 
     /** @return array<string, string> file name => source */
     private static function sources(string $pattern): array

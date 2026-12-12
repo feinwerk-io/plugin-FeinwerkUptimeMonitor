@@ -10,8 +10,8 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Math;
 
 /**
- * Coverage, uptime and percentiles (spec 6.4). Time that no check covers is "not measured", never "up": a Matomo
- * that is completely down runs no checks.
+ * Coverage, uptime and percentiles. Time that no check covers is "not measured", never "up": a Matomo that is
+ * completely down runs no checks.
  */
 final class UptimeMath
 {

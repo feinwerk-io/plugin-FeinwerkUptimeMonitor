@@ -32,7 +32,11 @@ final class ResponseClassifier
     public function classify(Target $target, ProbeResponse $response, string $checkedAt): CheckResult
     {
         [$outcome, $error, $note] = $this->decide($target, $response);
-        // the tracker, matomo.js and containers follow only the redirect to their own address with https (audit D2)
+        if ($outcome === Outcome::UP && $note === null) {
+            // the website works, with something its owner should know; the address to store comes first
+            $note = $response->httpsInstead ? Outcome::HTTPS_ONLY : $response->brokenAddress;
+        }
+        // the tracker, matomo.js and containers follow only the redirect to their own address with https
         if ($outcome === Outcome::UP && $note === null && !in_array($target->kind, [Kind::WEB, Kind::UI], true)
             && $response->redirects > 0 && self::isHttpsUpgrade($target->url, $response->finalUrl)
         ) {

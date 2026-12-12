@@ -14,12 +14,12 @@ const OURS = 'widgetFeinwerkUptimeMonitorget';
 const BIG = `${OURS}UptimePage`;
 
 /**
- * The kit's card on a dashboard (L5): the kit shows the first card that arrives, and our widgets
- * load in any order, so the card moved between them. Every widget asks this instead and only one
- * renders its card: the big Uptime widget when the dashboard has one, else the first small one
- * (Matomo's order: column by column, top down); minimised widgets do not count. The dashboard
- * creates every widget's frame before any content loads, so all of them answer alike. Outside a
- * dashboard: true (the kit shows the card only on dashboards anyway).
+ * The kit's card on a dashboard: the kit shows the first card that arrives, and our widgets load in
+ * any order, so the card moved between them. Every widget asks this instead and only one renders
+ * its card: the big Uptime widget when the dashboard has one, else the first small one (Matomo's
+ * order: column by column, top down); minimised widgets do not count. The dashboard creates every
+ * widget's frame before any content loads, so all of them answer alike. Outside a dashboard: true
+ * (the kit shows the card only on dashboards anyway).
  */
 export function ownsDashboardCard(element: Element): boolean {
   const area = element.closest('#dashboardWidgetsArea');

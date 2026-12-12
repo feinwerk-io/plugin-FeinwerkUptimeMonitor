@@ -128,6 +128,9 @@ $routes = [
     '/dots-100k' => [[0, $redirect(str_repeat('/..', 33000) . '/ok')]],
     '/two-locations' => [[0, "HTTP/1.1 302 Found\r\nLocation: /ok\r\nLocation: /rel/c?x=1\r\nContent-Length: 0\r\n\r\n"]],
     '/404' => [[0, "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found"]],
+    '/403' => [[0, "HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno"]],
+    '/429' => [[0, "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nwait"]],
+    '/500' => [[0, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 5\r\n\r\nerror"]],
     // one byte of the body every 300 ms: each read waits less than any read timeout, the whole takes 30 s
     '/drip' => array_merge([[0, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"]], array_fill(0, 100, [300, 'x'])),
     // the head itself one byte every 300 ms
@@ -228,7 +231,9 @@ while (true) {
                 $clients[$id] = $client;
                 break;
             }
-            $steps = $target === '/echo' ? [[0, $ok($head)]] : ($routes[$target] ?? [[0, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"]]);
+            // /to-localhost-https?PORT: to https://localhost:PORT/
+            $steps = strncmp($target, '/to-localhost-https?', 20) === 0 ? [[0, $redirect('https://localhost:' . substr($target, 20) . '/')]]
+                : ($target === '/echo' ? [[0, $ok($head)]] : ($routes[$target] ?? [[0, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"]]));
             $client['steps'] = $steps;
             $client['due'] = microtime(true) + ($steps[0][0] ?? 0) / 1000;
             $clients[$id] = $client;

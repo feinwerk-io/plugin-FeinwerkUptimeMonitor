@@ -161,7 +161,7 @@ final class Capabilities
 
     /**
      * Whether the curl functions the checks need are missing because PHP's curl extension is not installed, rather than
-     * switched off in php.ini (disable_functions): the admin's step differs (UI review of 5.4.0, L7).
+     * switched off in php.ini (disable_functions): the admin's step differs.
      */
     public function curlMissing(): bool
     {

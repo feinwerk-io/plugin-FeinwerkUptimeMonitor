@@ -15,6 +15,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\CheckResult;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\ResponseClassifier;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\FeinwerkUptimeMonitor;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\AddressGuard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
@@ -37,6 +38,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Tasks;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\DisabledFunctions;
 use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\HttpFixtureServer;
+use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\RawHttpFixtureServer;
+use Piwik\Plugins\FeinwerkUptimeMonitor\tests\Fixtures\TlsFixtureServer;
+use Piwik\SettingsPiwik;
 use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
@@ -81,7 +85,7 @@ class CheckRunnerTest extends IntegrationTestCase
      */
     private function runner(array $sitePaths, int $budget = 60, int $parallel = 8, ?RunLock $lock = null, int $retryDelay = CheckRunner::RETRY_DELAY,
         ?ContainerSource $containers = null, ?\Closure $clock = null, ?Capabilities $capabilities = null, ?DefaultTargets $defaults = null,
-        ?AddressGuard $guard = null): CheckRunner
+        ?AddressGuard $guard = null, array $proxy = [], ?string $caFile = null): CheckRunner
     {
         foreach ($sitePaths as $i => $path) {
             Fixture::createWebsite('2026-01-01 00:00:00', 0, 'Site ' . $i, self::$base . $path);
@@ -95,7 +99,7 @@ class CheckRunnerTest extends IntegrationTestCase
             new StateStore(),
             new IncidentStore(),
             new RollupStore(),
-            new Prober($guard, [], 'FeinwerkUptimeBot/test', 1000, 3000, $parallel, null, $capabilities),
+            new Prober($guard, $proxy, 'FeinwerkUptimeBot/test', 1000, 3000, $parallel, $caFile, $capabilities),
             new ResponseClassifier(),
             $defaults ?? new DefaultTargets('', '', $containers ?? new ContainerSource(static fn(): bool => false), static fn(): string => self::$base . '/'),
             new DetectionJob($targets),
@@ -857,20 +861,102 @@ class CheckRunnerTest extends IntegrationTestCase
         $this->assertSame(self::$base . '/sso/index.php?module=Login', (new TargetStore())->get(0, Kind::UI)->url);
     }
 
-    /** Matomo's hourly task comes a few seconds early now and then: the next hour's run still syncs a new website. */
-    public function test_hourlySync_takesAnHourlyRunThatComesEarly(): void
+    /**
+     * Matomo's hourly task runs after archiving, earlier or later within its hour: the first run of the next clock hour
+     * syncs a new website, also when it comes well within 60 minutes; a second run in the same hour does not.
+     */
+    public function test_hourlySync_inTheFirstRunOfEachClockHour(): void
     {
-        $at = time() - 3597;
+        $hour = intdiv(time(), 3600) * 3600;
+        $at = $hour - 3600 + 480; // eight minutes past, after long archiving
         $clock = static function () use (&$at): float {
             return (float) $at;
         };
         $this->runner(['/ok'], 60, 8, null, CheckRunner::RETRY_DELAY, null, $clock)->run('task');
         $idSite = Fixture::createWebsite('2026-01-01 00:00:00', 0, 'New', self::$base . '/ok?new');
 
-        $at += 3597;
+        $at = $hour - 1;
         $this->runner([], 60, 8, null, CheckRunner::RETRY_DELAY, null, $clock)->run('task');
+        $this->assertCount(0, (new TargetStore())->forSite($idSite), 'the same hour');
 
-        $this->assertCount(1, (new TargetStore())->forSite($idSite), 'three seconds short of an hour');
+        $at = $hour + 60;
+        $this->runner([], 60, 8, null, CheckRunner::RETRY_DELAY, null, $clock)->run('task');
+        $this->assertCount(1, (new TargetStore())->forSite($idSite), '53 minutes after the last sync');
+    }
+
+    /**
+     * Through Matomo's proxy an address without an answer of the server's own DNS is not sent: its open outage ends at the
+     * last failed check instead of growing with checks that say nothing.
+     */
+    public function test_outage_endsWhenNothingIsSentThroughTheProxyAnyMore(): void
+    {
+        RawHttpFixtureServer::start();
+        try {
+            $port = (int) parse_url(self::$base, PHP_URL_PORT);
+            $idSite = Fixture::createWebsite('2026-01-01 00:00:00', 0, 'Shop', "http://shop.test:$port/off/matomo.php");
+            $at = time(); // the deadline of a run is compared with the real time
+            $clock = static function () use (&$at): float {
+                return (float) $at;
+            };
+            $run = fn(array $ips) => $this->runner([], 60, 8, null, 0, null, $clock, null, null,
+                new AddressGuard(true, static fn(string $host): array => $host === 'shop.test' ? $ips : ['127.0.0.1'], true), RawHttpFixtureServer::asProxy())->run('task');
+            $run(['127.0.0.1']);
+            $target = array_values(array_filter((new TargetStore())->forSite($idSite), static fn(Target $t): bool => $t->kind === Kind::WEB))[0];
+            $this->assertCount(1, (new IncidentStore())->openFor([$target->id]), 'down with an open outage');
+            $failed = gmdate('Y-m-d H:i:s', $at);
+
+            $at += 60;
+            $run([]);
+            $this->assertSame([], (new IncidentStore())->openFor([$target->id]));
+            $this->assertSame($failed, Db::fetchOne('SELECT ended_at FROM ' . Schema::table(Schema::INCIDENT) . ' WHERE idtarget = ?', [$target->id]));
+        } finally {
+            RawHttpFixtureServer::stop();
+        }
+    }
+
+    /**
+     * One IP address of a website does not work: the hint counts once two checks in a row found it, and it is gone with the
+     * first check that does not find it any more. The checks keep what they found.
+     */
+    public function test_brokenAddress_isAHintOnceTwoChecksInARowFoundIt(): void
+    {
+        if (($skip = TlsFixtureServer::start()) !== null) {
+            $this->markTestSkipped($skip);
+        }
+        try {
+            $idSite = Fixture::createWebsite('2026-01-01 00:00:00', 0, 'Shop', TlsFixtureServer::url('pair'));
+            $at = time();
+            $clock = static function () use (&$at): float {
+                return (float) $at;
+            };
+            $run = function (array $ips) use ($clock): void {
+                $guard = new AddressGuard(true, static fn(string $host): array => $host === 'localhost' ? $ips : ['127.0.0.1'], true);
+                $this->runner([], 60, 8, null, 0, null, $clock, null, null, $guard, [], TlsFixtureServer::internalCa())->run('task');
+            };
+            $seen = static function () use ($idSite): array {
+                $target = array_values(array_filter((new TargetStore())->forSite($idSite), static fn(Target $t): bool => $t->kind === Kind::WEB))[0];
+                $state = (new StateStore())->all()[$target->id][StateStore::LOCAL];
+                return [$state['outcome'], $state['note'], (new CheckStore())->latestNotes([$target->id])[$target->id]];
+            };
+            $run(['127.0.0.1', '127.0.0.2']);
+            $this->assertSame([Outcome::UP, null, Outcome::IPV4_TLS], $seen(), 'once: kept with the check only');
+            $at += 60;
+            $run(['127.0.0.1', '127.0.0.2']);
+            $this->assertSame([Outcome::UP, Outcome::IPV4_TLS, Outcome::IPV4_TLS], $seen(), 'twice in a row');
+            $at += 60;
+            $run(['127.0.0.2']);
+            $this->assertSame([Outcome::UP, null, null], $seen(), 'repaired');
+        } finally {
+            TlsFixtureServer::stop();
+        }
+    }
+
+    /** A default address is made from the one Matomo stored for itself, not from the address of the request that checks. */
+    public function test_defaultTargets_useMatomosStoredAddress(): void
+    {
+        Option::set(SettingsPiwik::OPTION_PIWIK_URL, 'https://matomo.example.com/analytics');
+        $specs = (new DefaultTargets('', '', new ContainerSource(static fn(): bool => false), null, static fn(): array => []))->specs();
+        $this->assertContains('https://matomo.example.com/analytics/matomo.php', array_column(array_map(static fn($s): array => (array) $s, $specs), 'url'));
     }
 
     public function test_detection_adoptsProxyOnSiteHost_andSuggestsForeign(): void

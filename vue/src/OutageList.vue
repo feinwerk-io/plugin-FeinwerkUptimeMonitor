@@ -5,13 +5,13 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   The outages of the period, newest first: a table, and on a narrow page (phones, a narrow dashboard
-  column) a list like the addresses' (B1): start and duration on the first line, what on the second,
-  the cause on the third, each value with its name for screen readers. Final review D1: outages of
-  one group at the same time are one row naming its addresses; on a past day or a longer period a
-  row's duration is its part inside it ("30 min of 1 h"). With results from outside (follow-up D1):
-  one row also when both sides saw it (outages.ts outageRows). D3: the table has no column for the
-  side either; like the narrow list it follows the cause in muted words ("no connection, from the
-  Matomo server", "..., from the Matomo server and from outside").
+  column) a list like the addresses': start and duration on the first line, what on the second, the
+  cause on the third, each value with its name for screen readers. Outages of one group at the same
+  time are one row naming its addresses; on a past day or a longer period a row's duration is its
+  part inside it ("30 min of 1 h"). With results from outside: one row also when both sides saw it
+  (outages.ts outageRows). The table has no column for the side either; like the narrow list it
+  follows the cause in muted words ("no connection, from the Matomo server", "..., from the Matomo
+  server and from outside").
 -->
 <template>
   <div class="fwum-outages">
@@ -26,7 +26,7 @@
         class="fwum-muted"
       >{{ countText }}</span>
     </div>
-    <!-- D4: a period without any measurement is no period without outages -->
+    <!-- a period without any measurement is no period without outages -->
     <p
       v-if="outages.length === 0"
       class="fwum-muted"
@@ -61,7 +61,7 @@
         >
           <span v-if="cause(row)"><span class="fwum-sr">{{
             translate('FeinwerkUptimeMonitor_UiCause') }}: </span>{{ cause(row) }}</span>
-          <!-- review of the 5.2.0 fixes, NIT 3: no column heading here, so the side in words -->
+          <!-- no column heading here, so the side in words -->
           <span
             v-if="hasExternal"
             class="fwum-muted"
@@ -95,7 +95,7 @@
           >
             <td class="label fwum-outages__start">
               {{ when(row.start) }}
-              <!-- phones (L1): the duration under the start, so What and Cause keep their room -->
+              <!-- phones: the duration under the start, so What and Cause keep their room -->
               <span class="fwum-outages__narrow">
                 <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiDuration') }}: </span>
                 <span
@@ -144,7 +144,7 @@ import {
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
 
-/** a row's side in words after its cause, by its source (follow-up D1: both) */
+/** a row's side in words after its cause, by its source (local, external or both) */
 const SIDE_PHRASES: Record<string, string> = {
   local: 'FeinwerkUptimeMonitor_UiFromServer',
   external: 'FeinwerkUptimeMonitor_UiFromOutside',
@@ -173,12 +173,12 @@ export default defineComponent({
     narrow: { type: Boolean, default: false },
     /** nothing was measured in the period: no outages say nothing */
     notMeasured: { type: Boolean, default: false },
-    /** the screen shows results from outside: every row names its side or both (5.2.0 review L2) */
+    /** the screen shows results from outside: every row names its side or both */
     outside: { type: Boolean, default: false },
   },
   emits: ['more'],
   computed: {
-    /** "20 of 57" above a cut list (the UI review's later item 10) */
+    /** "20 of 57" above a cut list */
     countText(): string {
       if (this.outages.length === 0
         || (this.outages.length >= this.total && !this.totalIsMinimum)) {
@@ -233,8 +233,8 @@ export default defineComponent({
       return listOf(causes, this.language);
     },
     /**
-     * the side after the cause, in the narrow list and the table (D3): "from outside", "from the
-     * Matomo server", both (follow-up D1); the server's name whole (W8)
+     * the side after the cause, in the narrow list and the table: "from outside", "from the Matomo
+     * server", both; the server's name whole
      */
     sidePhrase(source: string): string {
       return keepServer(translate(SIDE_PHRASES[source] || SIDE_PHRASES.local));

@@ -73,6 +73,8 @@ final class StreamTransport
     private ?float $firstByte = null;
     /** the body's sink took no more: capped, or its encoding broken */
     private bool $stopped = false;
+    /** the address the open connection stands to; null before, and through a proxy */
+    private ?string $ip = null;
     /** @var \Closure(): float */
     private \Closure $clock;
 
@@ -108,6 +110,7 @@ final class StreamTransport
         $this->buffer = '';
         $this->firstByte = null;
         $this->stopped = false;
+        $this->ip = null;
         $ms = static fn(?float $at): int => $at === null ? 0 : max(0, (int) round(($at - $start) * 1000));
         $parts = parse_url($url);
         $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
@@ -150,7 +153,7 @@ final class StreamTransport
                     }
 
                     return new StreamResult($error, null, '', false, [], null, $ms($tcp), max(0, $ms($tls) - $ms($tcp)), 0, $ms($tls),
-                        $cert, $trustAnchor, $lost);
+                        $cert, $trustAnchor, $lost, $this->ip);
                 }
             }
             $connect = $ms($tcp);
@@ -163,7 +166,8 @@ final class StreamTransport
             }
             $total = $ms($this->now());
             if ($error !== null) {
-                return new StreamResult($error, null, '', false, [], null, $connect, $tlsMs, $ms($this->firstByte), $total, $cert);
+                return new StreamResult($error, null, '', false, [], null, $connect, $tlsMs, $ms($this->firstByte), $total, $cert,
+                    false, 0, $this->ip);
             }
 
             return new StreamResult(null, $answer['status'], $answer['body'], $answer['capped'], $answer['headers'], $answer['location'],
@@ -204,6 +208,7 @@ final class StreamTransport
             $socket = self::quietly(static fn() => stream_socket_client('tcp://' . $address . ':' . $port, $errno, $errstr, $wait, STREAM_CLIENT_CONNECT, $context));
             if (is_resource($socket)) {
                 $this->socket = $socket;
+                $this->ip = $proxied ? null : trim($address, '[]');
                 $tcp = $this->now();
                 break;
             }

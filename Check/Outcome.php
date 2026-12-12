@@ -56,7 +56,7 @@ final class Outcome
     // notes on a result: protected (up, or not checkable, behind a password or bot protection), too_large (not
     // checkable: a Tag Manager container larger than Prober::MAX_BODY_LARGE, cut before its id or revision),
     // php_disabled (not checkable: self::PHP_DISABLED), internet_off (not checkable: self::INTERNET_OFF), needs_intl
-    // (not checkable: self::NEEDS_INTL)
+    // (not checkable: self::NEEDS_INTL); the ones below are notes of a result that is up
     public const PROTECTED = 'protected';
     public const TOO_LARGE = 'too_large';
     /**
@@ -64,6 +64,22 @@ final class Outcome
      * admin page suggests checking the https address directly. Only on kinds that follow no other redirects.
      */
     public const HTTPS_REDIRECT = 'https_redirect';
+    /**
+     * up: a website stored with http answers there with a 4xx and only its address with https works (2xx). Its URL in
+     * Matomo should be the https one.
+     */
+    public const HTTPS_ONLY = 'https_only';
+    /**
+     * up: one of the address's IP addresses does not work, another one does (the check tried both). The family of the
+     * one that does not, and why: its certificate (tls), or no usable connection (connect: a handshake that never
+     * ended, a connection or an answer that broke off). Visitors whose device picks that IP address do not reach the website. Shown once two
+     * checks in a row found such an address. A result has one note: https_only comes first, and protected stays.
+     */
+    public const IPV4_TLS = 'ipv4_tls';
+    public const IPV4_CONNECT = 'ipv4_connect';
+    public const IPV6_TLS = 'ipv6_tls';
+    public const IPV6_CONNECT = 'ipv6_connect';
+    public const BROKEN_ADDRESS = [self::IPV4_TLS, self::IPV4_CONNECT, self::IPV6_TLS, self::IPV6_CONNECT];
 
     public const TRANSPORT_ERRORS = [self::DNS, self::CONNECT, self::TLS, self::TIMEOUT, self::BLOCKED, self::PROTOCOL, self::PROXY, self::PHP_DISABLED, self::INTERNET_OFF, self::NEEDS_INTL];
     /** notes of a result for which nothing was requested: no answer, no certificate date, nothing about the target */

@@ -12,17 +12,17 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
 /**
  * Internationalised host names in ASCII where PHP has no intl extension (no idn_to_ascii): website addresses with
  * umlauts, as entered in Matomo. RFC 3492 punycode per label, after what browsers (WHATWG URL) and idn_to_ascii with
- * UTS46 nontransitional processing do to such names (L8 review of 5.4.0, SHOULD 4): lower case (mb_strtolower), NFC
- * (Normalizer; Matomo ships both as polyfills), ß kept as ß (IDNA2008: straße.de and strasse.de are two domains).
+ * UTS46 nontransitional processing do to such names: lower case (mb_strtolower), NFC (Normalizer; Matomo ships both as
+ * polyfills), ß kept as ß (IDNA2008: straße.de and strasse.de are two domains).
  *
- * Only for names whose result cannot differ from UTS46 (security review of D3): after NFC every character is ASCII or a
- * Latin letter with a common diacritic (U+00C0 to U+017F without U+00D7 and U+00F7; so not U+1E9E, which UTS46 maps to
- * "ss"), after lower case NFKC changes nothing (no full-width letters, no dot variants such as U+3002, U+FF0E, U+FF61,
- * no long s or ligatures). Such names are UNSUPPORTED: the guard refuses them with the note needs_intl instead of
- * guessing. What UTS46 itself refuses is INVALID (SHOULD 5; the guard blocks it, as with intl): an empty label, ASCII
- * that no host name has, a hyphen at the start or the end of a label or at its third and fourth place (CheckHyphens), an
- * xn-- label that is not the encoding of a valid label, a label over 63 or a name over 253 characters.
- * The prober then sends exactly this ASCII name (Prober::withHost()), so the name checked is the name fetched.
+ * Only for names whose result cannot differ from UTS46: after NFC every character is ASCII or a Latin letter with a
+ * common diacritic (U+00C0 to U+017F without U+00D7 and U+00F7; so not U+1E9E, which UTS46 maps to "ss"), after lower
+ * case NFKC changes nothing (no full-width letters, no dot variants such as U+3002, U+FF0E, U+FF61, no long s or
+ * ligatures). Such names are UNSUPPORTED: the guard refuses them with the note needs_intl instead of guessing. What
+ * UTS46 itself refuses is INVALID (the guard blocks it, as with intl): an empty label, ASCII that no host name has, a
+ * hyphen at the start or the end of a label or at its third and fourth place (CheckHyphens), an xn-- label that is not
+ * the encoding of a valid label, a label over 63 or a name over 253 characters. The prober then sends exactly this
+ * ASCII name (Prober::withHost()), so the name checked is the name fetched.
  */
 final class Punycode
 {

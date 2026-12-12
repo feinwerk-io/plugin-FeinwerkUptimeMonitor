@@ -16,7 +16,9 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
  * went on past that cap, so the body ends where the prober stopped reading, not where the answer ended. `headers`: the
  * few response headers the classifier reads (Prober::KEPT_HEADERS), lower-case names, values trimmed and cut, from the
  * final answer only. `proxied`: the last hop went through Matomo's [proxy] (a name without an answer on the Matomo
- * server is then not sent, which says nothing about the target).
+ * server is then not sent, which says nothing about the target). `brokenAddress`: one of Outcome::BROKEN_ADDRESS when
+ * another IP address of the host failed first and this answer came from the next. `httpsInstead`: the answer of the same
+ * address with https, asked because the http address answered with a 4xx.
  */
 final class ProbeResponse
 {
@@ -31,7 +33,16 @@ final class ProbeResponse
         public readonly bool $capped = false,
         /** @var array<string, string> */
         public readonly array $headers = [],
-        public readonly bool $proxied = false
+        public readonly bool $proxied = false,
+        public readonly ?string $brokenAddress = null,
+        public readonly bool $httpsInstead = false
     ) {
+    }
+
+    /** The same response with what the check found out on the way to it. */
+    public function found(?string $brokenAddress, bool $httpsInstead): self
+    {
+        return new self($this->status, $this->body, $this->error, $this->finalUrl, $this->timings, $this->certNotAfter,
+            $this->redirects, $this->capped, $this->headers, $this->proxied, $brokenAddress, $httpsInstead);
     }
 }

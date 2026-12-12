@@ -83,6 +83,29 @@ final class CheckStore
     }
 
     /**
+     * The note of each target's newest stored check (null without one); targets without a check are left out. Ask before
+     * the results of a run are stored, and only for the few targets that need it: one look at the key per target.
+     *
+     * @param int[] $idTargets
+     * @return array<int, ?string> by idtarget
+     */
+    public function latestNotes(array $idTargets): array
+    {
+        $notes = [];
+        foreach ($idTargets === [] ? [] : array_chunk($idTargets, 500) as $ids) {
+            $table = Schema::table(Schema::CHECK);
+            $rows = Db::fetchAll('SELECT c.idtarget, c.note FROM ' . $table . ' c JOIN (SELECT idtarget, MAX(checked_at) AS latest FROM ' . $table
+                . ' WHERE idtarget IN (' . Sql::placeholders($ids) . ') GROUP BY idtarget) n ON n.idtarget = c.idtarget AND n.latest = c.checked_at'
+                . ' ORDER BY c.idcheck', $ids);
+            foreach ($rows as $row) {
+                $notes[(int) $row['idtarget']] = $row['note'] !== null ? (string) $row['note'] : null;
+            }
+        }
+
+        return $notes;
+    }
+
+    /**
      * Time of the newest check of any target, or null.
      */
     public function lastCheckAt(): ?string

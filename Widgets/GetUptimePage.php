@@ -15,7 +15,7 @@ use Piwik\Widget\Widget;
 use Piwik\Widget\WidgetConfig;
 
 /**
- * Visitors > Uptime: the page of a website, Matomo's card first (spec 10). One wide widget that mounts the Vue page.
+ * Visitors > Uptime: the page of a website, Matomo's card first. One wide widget that mounts the Vue page.
  */
 class GetUptimePage extends Widget
 {

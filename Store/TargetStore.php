@@ -19,10 +19,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 
 /**
- * The check targets (spec 5). Defaults come from Matomo and are kept in sync; URLs set by hand (`manual`) or found on
- * the website (`detected`) are never overwritten by a default. Defaults that Matomo no longer produces (deleted site,
- * unpublished container) are retired, and come back when they reappear; `enabled` is only ever changed by people.
- * Every real change of the current targets posts ExternalResults::EVENT_TARGETS_CHANGED.
+ * The check targets. Defaults come from Matomo and are kept in sync; URLs set by hand (`manual`) or found on the
+ * website (`detected`) are never overwritten by a default. Defaults that Matomo no longer produces (deleted site,
+ * unpublished container) are retired, and come back when they reappear; `enabled` is only ever changed by people. Every
+ * real change of the current targets posts ExternalResults::EVENT_TARGETS_CHANGED.
  */
 final class TargetStore
 {
@@ -284,7 +284,7 @@ final class TargetStore
     }
 
     /**
-     * The pseudo target of the processing time (spec 6.6), created on first use.
+     * The pseudo target of the processing time, created on first use.
      */
     public function processingTargetId(): int
     {

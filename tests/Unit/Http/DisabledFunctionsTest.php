@@ -49,6 +49,16 @@ class DisabledFunctionsTest extends TestCase
         $this->assertSame(200, $r[4]['status']);
     }
 
+    /** curl_setopt alone disabled: curl still works, its options all go through curl_setopt_array. */
+    public function test_withoutCurlSetopt_checksStillRunThroughCurl(): void
+    {
+        foreach ([['curl_setopt'], array_merge(DisabledFunctions::SHARED_HOST, ['curl_setopt'])] as $disabled) {
+            $answer = DisabledFunctions::runChild($disabled, ['probe', self::$base]);
+            $this->assertTrue($answer['ok'], $answer['error'] ?? '');
+            $this->assertTheProbesRan($answer['results'], implode(',', $disabled));
+        }
+    }
+
     /** @param array<int, array> $r the child's results of the probe mode */
     private function assertTheProbesRan(array $r, string $way): void
     {

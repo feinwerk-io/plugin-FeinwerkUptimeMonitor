@@ -26,11 +26,11 @@ const WEEK = 7;
 const GAP = 12;
 
 /**
- * The labels of the one time axis under the tracker row (P2 of the UI review of 5.6.0): the two
- * ends, and between them a day's 6, 12 and 18 o'clock (two days by the hour: the second day's first
- * hour too), each day of up to two weeks, every seventh of up to two months, the months of longer
- * periods. Each names its own cell, by the cell's hour, day or month in the zone of the labels and
- * not by its number, so a day of 23 or 25 hours has them right.
+ * The labels of the one time axis under the tracker row: the two ends, and between them a day's 6,
+ * 12 and 18 o'clock (two days by the hour: the second day's first hour too), each day of up to two
+ * weeks, every seventh of up to two months, the months of longer periods. Each names its own cell,
+ * by the cell's hour, day or month in the zone of the labels and not by its number, so a day of 23
+ * or 25 hours has them right.
  *
  * @param times each cell's own label (HourStrip times)
  * @param zone the timezone of the labels

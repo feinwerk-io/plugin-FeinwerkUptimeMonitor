@@ -27,9 +27,8 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Translation\Translator;
 
 /**
- * What the Vue screens get from the server (spec 10): the website, the user's rights, the page language, whether
- * QueuedTracking and Feinwerk Sentinel are active, and whether results checked from outside come in. Data comes from the
- * plugin's API.
+ * What the Vue screens get from the server: the website, the user's rights, the page language, whether QueuedTracking
+ * and Feinwerk Sentinel are active, and whether results checked from outside come in. Data comes from the plugin's API.
  */
 final class ScreenProps
 {
@@ -53,13 +52,13 @@ final class ScreenProps
             'cron' => $variant === 'admin' || ($ownPage && Piwik::hasUserSuperUserAccess()) ? self::cron() : null,
             // the admin page: the PHP functions the latest check run missed, the reason for its "not checkable"
             'disabledPhpFunctions' => $variant === 'admin' ? self::disabledPhpFunctions() : null,
-            // the admin page: those functions are missing because PHP's curl extension is not installed (UI review L7)
+            // the admin page: those functions are missing because PHP's curl extension is not installed
             'curlMissing' => $variant === 'admin' ? self::curlMissing() : null,
-            // the admin page: how the checks are sent (robustness part 2), a neutral line unless curl_multi
+            // the admin page: how the checks are sent, a neutral line unless curl_multi
             'transport' => $variant === 'admin' ? self::transport() : null,
             // Matomo's internet features are off without the opt-in: no check goes out, every screen says why
             'internetOff' => self::internetOff(),
-            // the admin page: Matomo's own addresses answer only after the redirect to https (audit D2)
+            // the admin page: Matomo's own addresses answer only after the redirect to https
             'httpsRedirect' => $variant === 'admin' ? self::httpsRedirect() : null,
             'variant' => $variant,
             // the page as a dashboard widget or an embed: Matomo's widget frame has no padding of its own
@@ -88,7 +87,7 @@ final class ScreenProps
             'external' => self::external($idSite, $variant),
             // the feedback row: under the uptime page only, never in dashboard widgets or Widgetize embeds
             'feedback' => $ownPage ? self::feedback() : null,
-            // the kit's tip line below it, same place (docs/promotions.md, footer variant A)
+            // the kit's tip line below it, same place
             'promo' => $ownPage ? self::promo($idSite) : null,
             // the kit's card in every widget on a dashboard; never in Widgetize embeds
             'promoCard' => !$embedded && ($onDashboard || $variant !== 'page') && $variant !== 'admin'
@@ -97,8 +96,8 @@ final class ScreenProps
     }
 
     /**
-     * The tip line of the Feinwerk promotion kit (PromoLine, copy of PageFilterReport 0338553): null for users without
-     * admin access, in embeds and when promotions are switched off. A failing promotion never breaks the page.
+     * The tip line of the Feinwerk promotion kit (PromoLine): null for users without admin access, in embeds and when
+     * promotions are switched off. A failing promotion never breaks the page.
      *
      * @return array<string, mixed>|null {id, placement, title, text, link, url, external, note, dismissDays, demo}
      */
@@ -304,7 +303,7 @@ final class ScreenProps
 
     /**
      * Feinwerk Sentinel as the admin page names it: "active", "old" (active, but too old to run this plugin's checks
-     * U01 to U04, so no alerts), "inactive" (files there, deactivated) or "absent".
+     * U01 to U05, so no alerts), "inactive" (files there, deactivated) or "absent".
      */
     public static function sentinelState(bool $active, bool $installed, ?string $version): string
     {

@@ -86,16 +86,15 @@ export function sharePercent(value: number, language: string): string {
 }
 
 /**
- * A number stays with its unit (final review D4): a no-break space after a digit ("30 min",
- * "1 h 30 min" breaks only between the units, "4 MB")
+ * A number stays with its unit: a no-break space after a digit ("30 min", "1 h 30 min" breaks only
+ * between the units, "4 MB")
  */
 export function keepUnits(text: string): string {
   return text.replace(/(\d) (?=\S)/g, '$1\u00a0');
 }
 
 /**
- * A bracket stays whole: its spaces no-break ("(over 4 MB)", "(1 of 2)"; UI review of 5.3.0, L3
- * and follow-up W7)
+ * A bracket stays whole: its spaces no-break ("(over 4 MB)", "(1 of 2)")
  */
 export function keepBrackets(text: string): string {
   return text.replace(/\([^)]*\)/g, (part) => part.replace(/ /g, '\u00a0'));
@@ -103,7 +102,7 @@ export function keepBrackets(text: string): string {
 
 /**
  * The parts of a list of values stay whole ("95 % up to 90 ms"): its spaces no-break, but those
- * after a comma or a colon (UI review of 5.6.0, L4)
+ * after a comma or a colon
  */
 export function keepParts(text: string): string {
   return text.replace(/([,:]?) /g, (found, mark) => (mark ? found : '\u00a0'));
@@ -115,8 +114,7 @@ export function milliseconds(value: number | null, language: string): string {
 
 /**
  * One formatter for each language and set of options: building one takes a hundred times as long as
- * using it, and the texts of a day's bars alone (hourSpan) ask for hundreds (L8 review of 5.6.0,
- * part 2, NIT 3).
+ * using it, and the texts of a day's bars alone (hourSpan) ask for hundreds.
  */
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -192,8 +190,8 @@ export function hourNumberOf(iso: string, timezone = ''): number {
 
 /**
  * The zone's short name at a time ("GMT+2", "EDT", "MESZ" in the page language): tells the hour
- * that repeats on a fall-back day apart (review of the 5.4.0 fixes, NIT 3). A fixed offset, which
- * repeats no hour, by its label ("UTC+2"); '' when the browser names none.
+ * that repeats on a fall-back day apart. A fixed offset, which repeats no hour, by its label
+ * ("UTC+2"); '' when the browser names none.
  */
 export function zoneNameOf(iso: string, language: string, timezone = ''): string {
   const zone = zoneOf(timezone);
@@ -290,8 +288,8 @@ export function ago(iso: string, language: string, now = Date.now()): string {
 }
 
 /**
- * "12 min", "1 h 30 min", "3 days" (final review D4: hours and minutes, no "1.5 h"), rounded to
- * whole minutes first, so that 59 min 50 s reads "1 h", never "60 min" or "1 h 60 min"
+ * "12 min", "1 h 30 min", "3 days" (hours and minutes, no "1.5 h"), rounded to whole minutes first,
+ * so that 59 min 50 s reads "1 h", never "60 min" or "1 h 60 min"
  */
 export function duration(seconds: number, language = ''): string {
   const number = (n: number) => new Intl.NumberFormat(locale(language)).format(n);
@@ -329,8 +327,8 @@ export function keepHyphens(text: string): string {
 
 /**
  * The host (with a port other than the scheme's) and the path of an address as entered: an
- * international name in its own letters, as people type it (UI review of 5.4.0, B3), not in the
- * ASCII form the browser's URL gives; lower case, without user info, query and fragment.
+ * international name in its own letters, as people type it, not in the ASCII form the browser's URL
+ * gives; lower case, without user info, query and fragment.
  */
 function addressParts(url: string): { host: string; path: string } | null {
   const match = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)/i.exec(url.trim());
@@ -456,8 +454,8 @@ export function statusOf(c: StatusCounts): { outcome: string; text: string } {
  * (visitors still reach it; it stays down); when every one fails only from outside, "... from
  * outside" in statusOf's colour. Else, and without results from outside (both counts 0), statusOf.
  * side: FromServer or FromOutside when it names one (the admin page's container line names the same
- * side). Follow-up W2: while results from outside show (twoSided), "Not checkable from the Matomo
- * server", the server's name of the cells and status rows, instead of "from this server".
+ * side). While results from outside show (twoSided), "Not checkable from the Matomo server", the
+ * server's name of the cells and status rows, instead of "from this server".
  *
  * @param fromServerOnly how many of the down ones only the Matomo server finds down (the latest
  *        result from outside reaches them, sides.ts aloneDown)

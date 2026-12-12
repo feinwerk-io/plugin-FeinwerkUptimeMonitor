@@ -1,0 +1,40 @@
+/*!
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+
+import { translate } from 'CoreHome';
+import { State } from './types';
+
+export interface Hint {
+  text: string;
+  /** the address itself should change (it is stored with http, only https works) */
+  change: boolean;
+}
+
+/**
+ * What the owner of an address that can be reached should know (the notes https_only, ipv4_tls,
+ * ipv4_connect, ipv6_tls and ipv6_connect of getStatus): a quiet line under the address, no
+ * warning: what it means first, then the cause. Null without such a note and for a result that no
+ * longer counts.
+ */
+export function hintOf(state: State | null | undefined): Hint | null {
+  if (!state || state.stale || state.outcome !== 'up' || !state.note) {
+    return null;
+  }
+  if (state.note === 'https_only') {
+    return { text: translate('FeinwerkUptimeMonitor_UiHintHttpsOnly'), change: true };
+  }
+  const broken = /^ipv([46])_(tls|connect)$/.exec(state.note);
+  if (!broken) {
+    return null;
+  }
+  return {
+    text: translate('FeinwerkUptimeMonitor_UiHintAddress', `IPv${broken[1]}`,
+      translate(`FeinwerkUptimeMonitor_${broken[2] === 'tls' ? 'Cause_tls'
+        : 'UiHintAddressNoAnswer'}`)),
+    change: false,
+  };
+}

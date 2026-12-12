@@ -101,11 +101,10 @@ export const api = {
     });
   },
   /**
-   * Review of the 5.3.0 fixes, SHOULD 1: the outages open now or ended since yesterday (the
-   * website's days), from both sides, for the one-sided rule (sides.ts aloneDown): an outage the
-   * other side closed after a failing check from before midnight still counts. Newest start first,
-   * so a list cut at the limit may leave out an old open outage (the page then counts them as not
-   * known).
+   * The outages open now or ended since yesterday (the website's days), from both sides, for the
+   * one-sided rule (sides.ts aloneDown): an outage the other side closed after a failing check from
+   * before midnight still counts. Newest start first, so a list cut at the limit may leave out an
+   * old open outage (the page then counts them as not known).
    */
   recentIncidents(idSite: number, timezoneOf = 0): Promise<Incident[]> {
     return getQuietly('getIncidents', {

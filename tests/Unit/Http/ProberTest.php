@@ -226,7 +226,7 @@ class ProberTest extends TestCase
 
     /**
      * Audit T2: libcurl before 7.59.0 takes one address per CURLOPT_RESOLVE entry and drops a list (the pin name then
-     * goes to DNS: every name with A and AAAA records read as a DNS failure). There the pin is one address, IPv4 first.
+     * goes to DNS: every name with A and AAAA records read as a DNS failure). There the pin is one address, IPv4 first, and the other one a second try.
      */
     public function test_oldLibcurl_pinsOneAddress_ipv4First(): void
     {
@@ -238,7 +238,10 @@ class ProberTest extends TestCase
             return $prober->probeAll([new Target(1, 0, 'web1', Kind::WEB, "http://pin.test:$port/ok", 'default')], microtime(true) + 30)[1];
         };
         $this->assertSame(200, $probe(['2001:db8::1', '127.0.0.1'], $old)->status, 'the IPv4 address, not the list');
-        $this->assertSame(Outcome::CONNECT, $probe(['127.0.0.2', '127.0.0.1'], $old)->error, 'one address: no fallback to the second');
+        // curl itself has no second address to go on to there: the check's second try takes it
+        $second = $probe(['127.0.0.2', '127.0.0.1'], $old);
+        $this->assertSame([200, Outcome::IPV4_CONNECT], [$second->status, $second->brokenAddress]);
+        $this->assertSame(Outcome::CONNECT, $probe(['127.0.0.2'], $old)->error);
         $this->assertSame(200, $probe(['127.0.0.2', '127.0.0.1'], new Capabilities(null, 0x073B00))->status, '7.59.0: the list');
         $this->assertGreaterThanOrEqual(0x073B00, (new Capabilities())->curlVersion(), "this host's libcurl");
     }
@@ -512,6 +515,56 @@ class ProberTest extends TestCase
             $this->assertStringStartsWith("CONNECT 127.0.0.1:$port HTTP/1.1", $heads[0]);
             $this->assertStringStartsWith('GET /to-name HTTP/1.1', $heads[1]);
         }
+    }
+
+    /** Through Matomo's [proxy] an allowed next hop is tunnelled to its own approved address, never to its name. */
+    public function test_throughMatomosProxy_anAllowedRedirectHopTunnelsToItsOwnAddress(): void
+    {
+        RawHttpFixtureServer::start();
+        $port = RawHttpFixtureServer::port();
+        $answers = ['start.test' => ['127.0.0.1'], 'next.test' => ['127.0.0.1']];
+        $before = count(RawHttpFixtureServer::requests());
+        $r = static::prober(new AddressGuard(true, static fn(string $host): array => $answers[$host] ?? [], true), 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, "http://start.test:$port/to-name", 'default')], microtime(true) + 30)[1];
+        $this->assertSame([200, 1], [$r->status, $r->redirects]);
+        $heads = array_slice(RawHttpFixtureServer::requests(), $before);
+        $this->assertStringStartsWith("CONNECT 127.0.0.1:$port HTTP/1.1", $heads[2]);
+        $this->assertStringContainsString("Host: next.test:$port", $heads[3]);
+    }
+
+    /** An approved decision without an address to tunnel to is refused: nothing is sent, on every way out. */
+    public function test_throughMatomosProxy_withoutAnApprovedAddress_nothingIsSent(): void
+    {
+        RawHttpFixtureServer::start();
+        $guard = new class implements UrlGuard {
+            public function check(string $url, bool $instanceTarget = false): GuardDecision
+            {
+                return new GuardDecision(true, null, null, 'empty.test', 80, 'http', []);
+            }
+        };
+        $before = count(RawHttpFixtureServer::requests());
+        $r = static::prober($guard, 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+            ->probeAll([new Target(1, 1, 'web1', Kind::WEB, 'http://empty.test/', 'default')], microtime(true) + 30)[1];
+        $this->assertSame([null, Outcome::BLOCKED], [$r->status, $r->error]);
+        $this->assertCount($before, RawHttpFixtureServer::requests());
+    }
+
+    /** A no_proxy in PHP's environment does not send a check around Matomo's proxy. */
+    public function test_throughMatomosProxy_noProxyOfTheEnvironmentDoesNotCount(): void
+    {
+        RawHttpFixtureServer::start();
+        $port = RawHttpFixtureServer::port();
+        $before = count(RawHttpFixtureServer::requests());
+        $saved = getenv('no_proxy');
+        putenv('no_proxy=*');
+        try {
+            $r = static::prober(new AddressGuard(true, static fn(string $host): array => ['127.0.0.1'], true), 2000, 5000, 8, RawHttpFixtureServer::asProxy())
+                ->probeAll([new Target(1, 1, 'web1', Kind::WEB, "http://site.test:$port/ok", 'default')], microtime(true) + 30)[1];
+        } finally {
+            putenv($saved === false ? 'no_proxy' : "no_proxy=$saved");
+        }
+        $this->assertSame(200, $r->status);
+        $this->assertStringStartsWith('CONNECT ', array_slice(RawHttpFixtureServer::requests(), $before)[0]);
     }
 
     public function test_unreachableProxy_isAProxyError(): void

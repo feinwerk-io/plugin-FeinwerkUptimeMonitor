@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
 
 /**
- * Runs the checks now. Meant for a system cron every 1 to 5 minutes (spec 6.3); the hourly task then pauses.
+ * Runs the checks now. Meant for a system cron every 1 to 5 minutes; the hourly task then pauses.
  */
 class Check extends ConsoleCommand
 {

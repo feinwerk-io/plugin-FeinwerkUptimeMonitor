@@ -4,12 +4,12 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Side panel (house UI standard 2): the check targets of one website (idSite 0: Matomo's own),
-  to change an address, switch a target off and on, add another address or a tracking proxy,
-  remove a target set by hand, and adopt what was found on the website. The address is text; the
-  switch is its own control with its own name ("Check <address>") and a small On/Off next to it
-  (F2), so a click on the address never switches a check off. Escape first leaves an open change
-  or removal, then closes the panel; an error shows next to what caused it (L9).
+  Side panel: the check targets of one website (idSite 0: Matomo's own), to change an address,
+  switch a target off and on, add another address or a tracking proxy, remove a target set by hand,
+  and adopt what was found on the website. The address is text; the switch is its own control with
+  its own name ("Check <address>") and a small On/Off next to it, so a click on the address never
+  switches a check off. Escape first leaves an open change or removal, then closes the panel; an
+  error shows next to what caused it.
 -->
 <template>
   <div
@@ -40,7 +40,7 @@
       </div>
 
       <div class="fwum-panel__body">
-        <!-- UI review of 5.4.0, L9: why nothing is found on the website while no check is sent -->
+        <!-- why nothing is found on the website while no check is sent -->
         <p
           v-if="notice"
           class="fwum-muted fwum-panel__notice"
@@ -56,7 +56,9 @@
           role="alert"
         >
           <p class="fwum-inline-error">
-            {{ translate('FeinwerkUptimeMonitor_UiTargetsLoadFailed') }}
+            <!-- with a list already there, a change was saved and only its new state is missing -->
+            {{ translate(targets.length ? 'FeinwerkUptimeMonitor_UiTargetsRefreshFailed'
+              : 'FeinwerkUptimeMonitor_UiTargetsLoadFailed') }}
           </p>
           <button
             ref="retry"
@@ -71,7 +73,7 @@
           role="alert"
         >{{ error }}</p>
 
-        <!-- P3: what was found comes first, adopted with one click -->
+        <!-- what was found comes first, adopted with one click -->
         <section
           v-if="suggestions.length"
           class="fwum-suggestions"
@@ -263,7 +265,7 @@
       <div class="fwum-panel__foot">
         <button
           type="button"
-          class="btn"
+          class="btn fwum-primary"
           :disabled="busy"
           @click="done"
         >{{ translate('FeinwerkUptimeMonitor_UiDone') }}</button>
@@ -285,8 +287,8 @@ export default defineComponent({
     /** the website's name for the title ("Check targets: <name>") */
     siteName: { type: String, default: '' },
     /**
-     * UI review of 5.4.0, L9: one muted line at the top while the checks send nothing (Matomo's
-     * internet features off), which also leaves the suggestions empty; the opener picks the words
+     * one muted line at the top while the checks send nothing (Matomo's internet features off),
+     * which also leaves the suggestions empty; the opener picks the words
      */
     notice: { type: String, default: '' },
   },

@@ -10,12 +10,11 @@
   its bar. Tooltip, keyboard and screen readers are HourStrip's; each text names the span the value
   stands for: in a zone with half hours the UTC hour, with days that are not UTC days the UTC day.
   Without tracking in the period the page passes the tracker endpoint's response times of the checks
-  (checks); an hour in which none of them reached it says so (failed), for it was measured. UI
-  review of 5.6.0: in a dense row (a year: cells of less than one pixel on phones) the bars lie
-  together in one layer, which has the opacity once; in cells of their own, neighbours that share a
-  pixel added up to stripes (L7). Its tooltip opens under the axis, so it never covers the strips it
-  is compared with (B1, uptime.less). The page's one time axis is this row's, with time marks
-  between its ends (5.7.0, P2).
+  (checks); an hour in which none of them reached it says so (failed), for it was measured. In a
+  dense row (a year: cells of less than one pixel on phones) the bars lie together in one layer,
+  which has the opacity once; in cells of their own, neighbours that share a pixel added up to
+  stripes. Its tooltip opens under the axis, so it never covers the strips it is compared with
+  (uptime.less). The page's one time axis is this row's, with time marks between its ends.
 -->
 <template>
   <HourStrip
@@ -83,7 +82,7 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { SeriesPoint, Timeline, TimelineCell } from './types';
 import {
-  dayOf, hourSpan, keepParts, keepUnits, locale, milliseconds, percent,
+  dayOf, hourSpan, keepHyphens, keepParts, keepUnits, locale, milliseconds, percent,
 } from './format';
 import { isDense } from './timeline';
 import { heightOf, pointStart, scaleOf } from './tracker';
@@ -117,6 +116,8 @@ export default defineComponent({
     now: { type: Number, default: 0 },
     /** a narrow page: every second label of the time axis */
     narrow: { type: Boolean, default: false },
+    /** the limit "Slow tracker from (ms)" of the processing time: a slow cell's text names it */
+    limit: { type: Number as PropType<number | null>, default: null },
   },
   computed: {
     /** the strip's cells without its colours */
@@ -147,7 +148,7 @@ export default defineComponent({
         };
       });
     },
-    /** the strip's cells have no gaps (HourStrip): one layer for all bars (L7) */
+    /** the strip's cells have no gaps (HourStrip): one layer for all bars */
     dense(): boolean {
       return isDense(this.timeline.cells);
     },
@@ -199,13 +200,15 @@ export default defineComponent({
           return translate(`FeinwerkUptimeMonitor_${this.checks ? measured : 'UiTrackerCellNone'}`,
             span);
         }
-        // L4: the values stay whole ("95 % up to 90 ms", "2:00 PM"), the text breaks after a comma
-        // or a colon
+        // the values stay whole ("95 % up to 90 ms", "2:00 PM"), the text breaks after a comma or a
+        // colon
         const mark = '\u0001';
+        const note = '\u0002';
         return keepParts(translate('FeinwerkUptimeMonitor_UiTrackerCell', mark,
-          milliseconds(point.p50Ms, this.language), percent(95, this.language, 0),
+          `${milliseconds(point.p50Ms, this.language)}${note}`, percent(95, this.language, 0),
           milliseconds(point.p95Ms, this.language), milliseconds(point.maxMs, this.language),
-          this.count(point))).replace(mark, keepUnits(span));
+          this.count(point)) + this.slowHours(point)).replace(mark, keepUnits(span))
+          .replace(note, this.aboveLimit(point));
       });
     },
   },
@@ -221,6 +224,22 @@ export default defineComponent({
       // more than one day of hours: with the day, as the strip's, but the one the hour begins on
       return this.timeline.cells.length > 25
         ? `${dayOf(new Date(from).toISOString(), this.language, this.timezone)}, ${hours}` : hours;
+    },
+    /** after a slow median: " (above the limit of 1,000 ms)" */
+    aboveLimit(point: SeriesPoint): string {
+      return point.slow === true && this.limit !== null
+        ? ` (${keepHyphens(keepUnits(translate('FeinwerkUptimeMonitor_UiAboveLimit',
+          milliseconds(this.limit, this.language))))})` : '';
+    },
+    /** a day whose median may be fine: ", 5 hours above 1,000 ms" */
+    slowHours({ slowHours }: SeriesPoint): string {
+      if (!slowHours || this.limit === null) {
+        return '';
+      }
+      const ms = milliseconds(this.limit, this.language);
+      return keepHyphens(`, ${slowHours === 1
+        ? translate('FeinwerkUptimeMonitor_UiAboveLimitHoursOne', ms)
+        : translate('FeinwerkUptimeMonitor_UiAboveLimitHoursMany', String(slowHours), ms)}`);
     },
     /** how many requests or checks there were; the values come from the checks that succeeded */
     count({ samples, upSamples }: SeriesPoint): string {

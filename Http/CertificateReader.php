@@ -31,7 +31,7 @@ final class CertificateReader
 
     /**
      * @param array $parsed openssl_x509_parse() of the leaf certificate: its date string first (validTo_time_t overflows
-     *                      on a 32-bit PHP from 2038 on, audit T7), else the timestamp
+     *                      on a 32-bit PHP from 2038 on), else the timestamp
      */
     public static function fromParsedX509(array $parsed): ?string
     {

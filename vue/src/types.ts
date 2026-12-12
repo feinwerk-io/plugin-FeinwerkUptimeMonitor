@@ -90,6 +90,11 @@ export interface SeriesPoint {
    * above the limit "Slow tracker from (ms)", from 20 measured requests on)
    */
   slow?: boolean;
+  /**
+   * days of the processing time: how many of its hours were slow by the same rule; null once the
+   * hourly values are gone
+   */
+  slowHours?: number | null;
 }
 
 /** One cell of the hour strip (API getTimeline): an hour, or a day for longer periods. */
@@ -110,11 +115,11 @@ export interface Timeline {
   cells: TimelineCell[];
   /**
    * the end of the last cell (ISO): the period's end, with UTC days the end of the last one; a
-   * day of a clock change at the period's end has 23 or 25 hours (review of the 5.4.0 fixes, SHOULD
-   * 1). Missing: the last cell is taken as a whole hour or day
+   * day of a clock change at the period's end has 23 or 25 hours. Missing: the last cell is taken
+   * as a whole hour or day
    */
   end?: string;
-  /** the first measured hour of the strip's addresses at any time (null: never); D3 */
+  /** the first measured hour of the strip's addresses at any time (null: never) */
   firstMeasured?: string | null;
 }
 
@@ -129,19 +134,18 @@ export interface AddressRow {
   outcome: string;
   /**
    * its colour: the state, amber (partial) when only the Matomo server finds it down and the
-   * outside reaches it (3a)
+   * outside reaches it
    */
   tone: string;
   /** down only from the Matomo server while the outside reaches it now */
   serverOnlyDown: boolean;
   /**
-   * its response in a few words, as one line shows it (with results from outside, P2: the first
-   * line)
+   * its response in a few words, as one line shows it (with results from outside: the first line)
    */
   text: string;
   /**
-   * polish before 5.4.0: its words with the reason, as the Response's tooltip, while the group's
-   * answer line names that reason and text leaves it out; undefined otherwise
+   * its words with the reason, as the Response's tooltip, while the group's answer line names that
+   * reason and text leaves it out; undefined otherwise
    */
   textTitle?: string;
   title: string;
@@ -153,7 +157,7 @@ export interface AddressRow {
   checkedAt: string;
   /** the address's host ('' when the API sends no address, e.g. Matomo's own to non-super users) */
   host: string;
-  /** a past day or period (D1): the dot follows its uptime, up, partial or none; '' for today */
+  /** a past day or period: the dot follows its uptime, up, partial or none; '' for today */
   dayOutcome: string;
   /** not checkable because the file is larger than the 4 MB the check reads (note too_large) */
   tooLarge: boolean;
@@ -162,6 +166,14 @@ export interface AddressRow {
    * internet_off: nothing was sent; needs_intl: the name needs PHP's intl), else null
    */
   serverNote?: string | null;
+  /**
+   * today, an address that can be reached: what its owner should know (hints.ts), '' for nothing;
+   * hintHref: where an admin changes the address ('' for nobody else, or nothing to change)
+   */
+  hint: string;
+  hintHref: string;
+  /** there is such a hint now, also on the page of a past period (its "Now" line counts them) */
+  hinted: boolean;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
   serverOutcome?: string;
   /** what failed, for the answer line; with results from outside, where (when one side fails) */
@@ -247,9 +259,9 @@ export interface SiteOverview {
   certificateLevel?: 'ok' | 'warning' | 'critical' | 'expired' | null;
   /** Matomo's row: the websites whose Tag Manager container is not reachable */
   containersDown?: Array<{ idSite: number; name: string }>;
-  /** how many of notCheckable cannot be checked from outside either (5.2.0 review B3) */
+  /** how many of notCheckable cannot be checked from outside either */
   notCheckableOutside?: number;
-  /** how many of down only the Matomo server finds down while the outside reaches them (3a) */
+  /** how many of down only the Matomo server finds down while the outside reaches them */
   downFromServerOnly?: number;
   /** how many of down only the outside finds down */
   downFromOutsideOnly?: number;

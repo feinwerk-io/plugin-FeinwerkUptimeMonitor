@@ -14,9 +14,8 @@ export function isDense(cells: TimelineCell[]): boolean {
 
 /**
  * The seconds of each strip cell up to now: up to the next cell's start (a day of 23 or 25 hours
- * on a clock change), the last one up to the API's end (review of the 5.4.0 fixes, SHOULD 1: the
- * Sunday that ends a week of a clock change), without it a whole hour or day; the running cell up
- * to now, a future cell none.
+ * on a clock change), the last one up to the API's end (the Sunday that ends a week of a clock
+ * change), without it a whole hour or day; the running cell up to now, a future cell none.
  *
  * @param end the end of the last cell (getTimeline end, ISO); '' when not known
  */
@@ -44,11 +43,11 @@ export function elapsedSeconds(
 }
 
 /**
- * One strip from two (5.2.0 review B4: the widgets from both sides): each cell sums the measured
- * and reachable seconds of both, as getTimeline with source=all does, and is up only when both
- * found every address up for all their measured time, down when neither did, partial between, none
- * when neither measured it; a future cell stays future. The cells of both have the same times (the
- * same period and group); a cell only one of them has is taken as it is.
+ * One strip from two (the widgets show both sides in one): each cell sums the measured and
+ * reachable seconds of both, as getTimeline with source=all does, and is up only when both found
+ * every address up for all their measured time, down when neither did, partial between, none when
+ * neither measured it; a future cell stays future. The cells of both have the same times (the same
+ * period and group); a cell only one of them has is taken as it is.
  */
 export function combineTimelines(a: Timeline, b: Timeline): Timeline {
   const other: Record<string, TimelineCell> = {};

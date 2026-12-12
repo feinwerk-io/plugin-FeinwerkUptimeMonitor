@@ -21,6 +21,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\FeinwerkUptimeMonitor;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\IncidentStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Schema;
@@ -510,6 +511,20 @@ class ApiTest extends IntegrationTestCase
         self::api('addTarget', ['idSite' => 1, 'kind' => 'proxy', 'url' => 'https://www.shop.example/matomo.php']);
         $this->assertTrue(self::api('deleteTarget', ['idSite' => 1, 'targetKey' => 'proxy'])['deleted']);
         $this->assertBadRequest('deleteTarget', ['idSite' => 0, 'targetKey' => 'ui'], "'ui'");
+    }
+
+    /** Matomo's default address comes back with the next check run, as the docblock says, not only with the hourly sync. */
+    public function test_deleteTarget_aChangedDefault_isBackAfterTheNextRun(): void
+    {
+        self::api('checkNow', ['idSite' => 0]);
+        $default = (new TargetStore())->get(0, Kind::UI)->url;
+        self::api('updateTarget', ['idSite' => 0, 'targetKey' => 'ui', 'url' => self::$base . '/login']);
+        self::api('deleteTarget', ['idSite' => 0, 'targetKey' => 'ui']);
+        $this->assertNull((new TargetStore())->get(0, Kind::UI));
+
+        CheckRunner::create()->run('task', 0);
+        $target = (new TargetStore())->get(0, Kind::UI);
+        $this->assertSame([$default, TargetStore::SOURCE_DEFAULT], [$target?->url, $target?->urlSource]);
     }
 
     public function test_detectTargets_dryRunChangesNothing_applyAdopts(): void

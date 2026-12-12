@@ -23,6 +23,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\AddressGuard;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\CertificateReader;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Http\GuardDecision;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Prober;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\TrustFile;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\CheckStore;
@@ -36,10 +37,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 
 /**
- * One run of the checks (spec 6.2 to 6.4), used by the hourly task, the console command and "check now": sync the
- * default targets, probe the due ones within the time budget (least recently checked first), repeat failures once
- * after 5 seconds, store results, states and outages, note a gap after a long pause, roll up the touched hours, and
- * once a day detect targets, roll up days and delete old rows.
+ * One run of the checks, used by the hourly task, the console command and "check now": sync the default targets, probe
+ * the due ones within the time budget (least recently checked first), repeat failures once after 5 seconds, store
+ * results, states and outages, note a gap after a long pause, roll up the touched hours, and once a day detect targets,
+ * roll up days and delete old rows.
  */
 final class CheckRunner
 {
@@ -58,8 +59,6 @@ final class CheckRunner
     public const OPTION_SYNCED = 'fw_uptimemonitor_synced_at';
     /** DefaultTargets::inputs() at the last sync: a changed setting syncs at once */
     public const OPTION_SYNCED_INPUTS = 'fw_uptimemonitor_synced_inputs';
-    /** the hourly sync, with room for Matomo's hourly task, which comes a few seconds early now and then */
-    private const SYNC_EVERY = 3300;
     /** the hour (its start, unix time) of the last run that rolled up the processing time */
     public const OPTION_PROCESSING_HOUR = 'fw_uptimemonitor_processing_hour';
     /**
@@ -259,12 +258,13 @@ final class CheckRunner
         $previous = $this->checks->lastCheckAt();
         $interval = $this->interval->interval($nowTs);
 
-        // Matomo's websites and containers change rarely: sync at most hourly, for "check now" of a website that has
+        // Matomo's websites and containers change rarely: sync in the first run of each clock hour (Matomo's hourly task
+        // comes earlier or later within its hour, depending on how long archiving takes), for "check now" of a website that has
         // no targets yet, and at once when a setting the defaults are made of changed (a login host saved for single
         // sign-on counts from the next check on)
         $synced = (int) Option::get(self::OPTION_SYNCED);
         $inputs = $this->defaults->inputs();
-        if ($nowTs - $synced >= self::SYNC_EVERY || $synced > $nowTs
+        if (intdiv($nowTs, 3600) !== intdiv($synced, 3600)
             || $inputs !== (string) Option::get(self::OPTION_SYNCED_INPUTS)
             || ($onlyIdSite !== null && $this->targets->forSite($onlyIdSite) === [])
         ) {
@@ -321,15 +321,18 @@ final class CheckRunner
 
         $list = array_values($results);
         $this->rememberDisabledFunctions($list);
+        $confirmed = $this->withConfirmedHints($list);
         $this->checks->insertMany($list);
+        $list = $confirmed;
         $this->states->upsertMany($list, StateStore::LOCAL);
         $this->targets->markChecked($list);
         $this->incidents->apply($list);
         // nothing was sent (Matomo's internet features off, PHP functions disabled, a name that needs PHP intl): these
         // addresses are no longer checked, so an outage that was open ends instead of growing for as long as nothing is
-        // sent; at its last failing check, never at this run's minute (quick UI review before 5.4.0, Q1)
+        // sent; at its last failing check, never at this run's minute
         $stopped = array_values(array_map(static fn(CheckResult $r): int => $r->idTarget,
-            array_filter($list, static fn(CheckResult $r): bool => in_array($r->note, Outcome::NOTHING_SENT, true))));
+            array_filter($list, fn(CheckResult $r): bool => in_array($r->note, Outcome::NOTHING_SENT, true)
+                || $this->notSentThroughProxy($byId[$r->idTarget], $r))));
         $this->incidents->endAtLastFailure($stopped);
 
         if ($previous !== null) {
@@ -360,13 +363,46 @@ final class CheckRunner
     }
 
     /**
-     * The processing time of the hours before the previous one that no run has rolled up since they ended (L8 review of
-     * 5.6.0, SHOULD 1, and part 2, SHOULD 1): from the hour of the last run that rolled any up, which it saw only in part.
-     * All samples since then are still there, however long ago it was: only the daily work of a run deletes any, after
-     * this. At most as far back as missed days are stored (daily()). Without that hour (the first run ever, or the first
-     * one after the update) from the first whole hour of the days the samples are kept, since an older version's Retention
-     * may have deleted a part of an older one. A mark of its own: the latest check does not tell (no address switched on, a
-     * run that ended between its checks and the roll-up). Nothing to do while the checks run at least hourly.
+     * The results as the screens, Sentinel and the API show them: that one of a host's IP addresses does not work counts
+     * once two checks in a row found it, since a single connection can break off anywhere. The checks themselves are
+     * stored with what they found, so the next run knows. (A failure of every address is tried again within the run.)
+     *
+     * @param CheckResult[] $results
+     * @return CheckResult[]
+     */
+    private function withConfirmedHints(array $results): array
+    {
+        $hinted = static fn(?string $note): bool => in_array($note, Outcome::BROKEN_ADDRESS, true);
+        $ids = array_values(array_map(static fn(CheckResult $r): int => $r->idTarget,
+            array_filter($results, static fn(CheckResult $r): bool => $hinted($r->note))));
+        if ($ids === []) {
+            return $results;
+        }
+        $before = $this->checks->latestNotes($ids);
+
+        return array_map(static fn(CheckResult $r): CheckResult => $hinted($r->note) && !$hinted($before[$r->idTarget] ?? null)
+            ? new CheckResult($r->idTarget, $r->outcome, $r->error, null, $r->status, $r->timings, $r->certNotAfter, $r->checkedAt) : $r, $results);
+    }
+
+    /**
+     * Whether nothing was sent for an address that goes through Matomo's proxy: the server has no address for its name, or
+     * none it may connect to. Like a check that sends nothing at all, it says nothing more about an open outage. (A proxy
+     * that refuses the tunnel does not count: the website may still be down.)
+     */
+    private function notSentThroughProxy(Target $target, CheckResult $result): bool
+    {
+        return $result->outcome === Outcome::NOT_CHECKABLE && in_array($result->error, [Outcome::DNS, Outcome::BLOCKED], true)
+            && $this->prober->usesProxyFor((string) parse_url($target->url, PHP_URL_HOST));
+    }
+
+    /**
+     * The processing time of the hours before the previous one that no run has rolled up since they ended: from the
+     * hour of the last run that rolled any up, which it saw only in part. All samples since then are still there,
+     * however long ago it was: only the daily work of a run deletes any, after this. At most as far back as missed days
+     * are stored (daily()). Without that hour (the first run ever, or the first one after the update) from the first
+     * whole hour of the days the samples are kept, since an older version's Retention may have deleted a part of an
+     * older one. A mark of its own: the latest check does not tell (no address switched on, a run that ended between
+     * its checks and the roll-up). Nothing to do while the checks run at least hourly.
      *
      * One UTC day at a time (a large instance takes seconds for one), each marked when its hours are stored, so a catch-up
      * that dies (a time limit of the host) goes on where it stopped, and the run's lock is kept. Without a mark (two days
@@ -429,6 +465,26 @@ final class CheckRunner
     }
 
     /**
+     * The address whose certificate date is read: the first approved one; with a note that one address does not work, one
+     * of the other family, since the date of a certificate nobody should see would stand for the website. Null when there
+     * is none.
+     */
+    public static function certificateIp(GuardDecision $decision, ?string $note): ?string
+    {
+        if (!$decision->allowed || !in_array($note, Outcome::BROKEN_ADDRESS, true)) {
+            return $decision->allowed ? $decision->ip : null;
+        }
+        $brokenIsIpv6 = in_array($note, [Outcome::IPV6_TLS, Outcome::IPV6_CONNECT], true);
+        foreach ($decision->ips as $ip) {
+            if (GuardDecision::isIpv6($ip) !== $brokenIsIpv6) {
+                return $ip;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param array<int, CheckResult> $results
      * @param array<int, Target> $byId
      * @return array<int, CheckResult>
@@ -454,10 +510,11 @@ final class CheckRunner
             }
             $left--;
             $decision = $this->guard->check($url, $byId[$id]->isInstanceAddress());
-            if (!$decision->allowed || $decision->ip === null) {
+            $ip = self::certificateIp($decision, $result->note);
+            if ($ip === null) {
                 continue;
             }
-            $date = CertificateReader::fromHandshake($decision->host, $decision->ip, $decision->port,
+            $date = CertificateReader::fromHandshake($decision->host, $ip, $decision->port,
                 min(5.0, max(1.0, $deadline - ($this->clock)())), $this->capabilities);
             if ($date !== null) {
                 $results[$id] = new CheckResult($result->idTarget, $result->outcome, $result->error, $result->note,

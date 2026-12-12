@@ -179,7 +179,8 @@ work on servers whose own trust store is missing or outdated. When Matomo's file
 certificate, or the certificate is self-signed, the check tries once more with the server's own trust store, so an
 internal CA or a self-signed certificate installed only there keeps working; the response time is then that of the
 second try. Expired, not yet valid and revoked certificates, and certificates for another host name, are reported as
-TLS errors, whichever trust store is used. Certificates and host names are always verified, on the second try too.
+TLS errors, whichever trust store is used (unless another IP address of the host works, see "Websites that work only in
+part"). Certificates and host names are always verified, on the second try too.
 
 ### Matomo's internet features
 
@@ -224,16 +225,39 @@ database write per sampled request. With a smaller number in `tracker_timing_sam
 week, month or year that contains today reads all of today's with every view (260,000 of them take about 0.3 seconds):
 on a busy instance keep 100 or more. With the plugin QueuedTracking it shows the time until a request is queued.
 
+### Websites that work only in part
+
+Two findings are hints under the address, not outages:
+
+- **One IP address does not work.** A host can have several IP addresses, often one for IPv4 and one for IPv6. When the
+  one the check reaches has a certificate error, or takes the connection and then gives no usable answer, the check
+  tries another one. If that works, the address counts as up. Once two checks in a row found such an address, a hint
+  names IPv4 or IPv6 (notes `ipv4_tls`, `ipv4_connect`, `ipv6_tls`, `ipv6_connect`). This holds for Matomo's own addresses
+  too. Visitors whose device uses the broken address still do not reach the page, and their visits are not tracked when
+  it is Matomo's tracker: so do correct the DNS record or the server.
+  What the check cannot tell: an address that takes no connection at all is skipped without a hint (servers without
+  IPv6 could not tell it from their own missing IPv6); one that accepts the request and then stays silent uses up the
+  check's 10 seconds and counts as an outage; an error page from one of the addresses is the website's answer. A broken
+  IP address of another host that a redirect leads to is not named. When the DNS answers name several addresses in
+  changing order, the check does not meet the broken one every time, so the hint can come and go. Through Matomo's
+  proxy only one IP address is checked.
+- **Only https works.** The website's URL in Matomo starts with http, answers there with an error such as 404, and works
+  with https on the same host: it counts as up with the hint to change the URL to https (note `https_only`). Its
+  certificate is checked too.
+
 ### Alerts through Feinwerk Sentinel
 
-With Feinwerk Sentinel 5.0.0 or newer installed, four checks appear in its settings (an older Sentinel gets none, and
+With Feinwerk Sentinel 5.0.0 or newer installed, five checks appear in its settings (an older Sentinel gets none, and
 the admin page asks for its update):
 
 - **U01 Matomo not reachable** (Matomo itself),
 - **U02 Website not reachable** (website, container or tracking proxy, per website),
 - **U03 Certificate expires** (warning from your setting, critical 3 days before),
 - **U04 Slow tracker** (the median of the last hour is above your setting: the processing time of tracking requests when at
-  least 20 were measured in that hour, otherwise the response time of the tracker endpoint).
+  least 20 were measured in that hour, otherwise the response time of the tracker endpoint),
+- **U05 One IP address does not work** (Matomo or a website can be reached, but not on each of its IP addresses; a note
+  in Sentinel, never an alert; each open note takes 5 points off the website's health score, and the check can be
+  switched off per website).
 
 Sentinel sends them by e-mail, Slack or Teams. Without your own cron the checks run at most hourly, with Matomo's
 scheduled tasks, and so does Sentinel: when those run every hour, an alert can come up to two hours after an outage

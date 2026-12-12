@@ -12,8 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Runner;
 use Piwik\Option;
 
 /**
- * The spacing of the checks (spec 6.3, 6.4): one hour with Matomo's hourly task, the observed cron spacing when the
- * console command runs from a system cron. The hourly task skips while the command ran in the last 50 minutes.
+ * The spacing of the checks: one hour with Matomo's hourly task, the observed cron spacing when the console command
+ * runs from a system cron. The hourly task skips while the command ran in the last 50 minutes.
  */
 final class IntervalTracker
 {

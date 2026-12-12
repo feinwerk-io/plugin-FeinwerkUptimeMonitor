@@ -22,9 +22,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
  * or the certificate or its root is self-signed and not in the bundle) is tried once more with the server's trust store
  * (secondTry()): an internal CA or a self-signed certificate installed only there keeps working as in 5.3.3. An
  * expired, not yet valid, revoked or wrongly named certificate whose issuer the bundle knows is a TLS error at once,
- * with one handshake: no trust store changes that (L8 review of 5.4.0, SHOULD 2, and its trust anchor correction). The
- * second try verifies as strictly as the first (peer and host name). A custom_cacert_pem is the administrator's
- * explicit choice and is used alone, as Matomo does. Verification is never switched off.
+ * with one handshake: no trust store changes that. The second try verifies as strictly as the first (peer and host
+ * name). A custom_cacert_pem is the administrator's explicit choice and is used alone, as Matomo does. Verification is
+ * never switched off.
  */
 final class TrustFile
 {

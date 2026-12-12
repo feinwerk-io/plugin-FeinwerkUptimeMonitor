@@ -1,5 +1,34 @@
 # Changelog
 
+## 5.9.0
+
+- An address of which one IP address does not work (a certificate error or no usable answer over IPv6, for example,
+  while IPv4 works) no longer counts as down when another of its IP addresses works. Once two checks in a row found
+  such an address, a hint under it says so and names IPv4 or IPv6. This holds for websites and for Matomo's own
+  addresses. With Feinwerk Sentinel the hint appears as a note under the new check "One IP address does not work"
+  (U05), without an alert. Visitors whose device uses the broken address still do not reach the page, so please
+  correct it; the README names what the check can and cannot tell.
+- A website whose URL in Matomo starts with http but that works only with https (http answers with an error such as
+  404) counts as up, with a hint; administrators of the website get a link to change the URL. Its certificate is
+  checked from now on, so a warning about its expiry can appear.
+- The page of a past day, week or month answers for that period: the tracker's last hour is named in the line "Now"
+  instead of a key figure above. That line also counts the hints, with a link to today.
+- "12 hours above 1,000 ms" under the tracker's median now counts the slow hours of weeks and months too, also when
+  the median of the whole day was fine; each day names its slow hours in its tooltip. Periods with days older than 90
+  days, whose hourly values are gone, count the days instead: those with slow hours, and of the older days those with
+  a slow median. `getResponseTimes` returns the slow hours of each day as `slowHours`.
+- The widget "Uptime: Matomo" takes less height in narrow dashboard columns: the words of each figure flow under its
+  value.
+- When a change of the check targets is saved but the list cannot be refreshed, the panel says exactly that.
+- New websites and Tag Manager containers are checked from the first run of the next hour on, also when Matomo's
+  hourly tasks run a little earlier than the hour before. A deleted address of Matomo comes back as the default with
+  the next check. Matomo's own addresses are always made from the address Matomo has stored for itself.
+- With a proxy: an outage ends at its last failed check when the website's name can no longer be looked up on the
+  Matomo server, instead of growing. A `no_proxy` in PHP's environment no longer sends checks around Matomo's proxy.
+- The filled buttons have a colour with enough contrast for their text, in light and dark mode.
+- After a failed activation of the connector, its page shows the real state and offers to activate it.
+- French: a colon, semicolon, question mark or exclamation mark no longer starts a line.
+
 ## 5.8.2
 
 - Websites are no longer reported down with "TLS certificate error" on Matomo servers whose own domain has a wildcard

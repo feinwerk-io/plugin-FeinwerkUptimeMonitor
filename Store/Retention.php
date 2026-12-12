@@ -12,8 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Store;
 use Piwik\Db;
 
 /**
- * Deletes old rows in chunks (spec 9): raw checks after 14 days, hours after 90, days and closed incidents after
- * 400, tracker samples after 2.
+ * Deletes old rows in chunks: raw checks after 14 days, hours after 90, days and closed incidents after 400, tracker
+ * samples after 2.
  */
 final class Retention
 {

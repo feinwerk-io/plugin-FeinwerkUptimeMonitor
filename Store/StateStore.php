@@ -104,7 +104,7 @@ final class StateStore
     /**
      * Whether one of Matomo's own addresses (idSite 0, and the Tag Manager containers on Matomo's default address, whose
      * file the Matomo server serves; Target::isInstanceAddress()) has the note in its latest state from this source. One
-     * query, without reading every website's targets (L8 review of 5.4.0, NIT 11).
+     * query, without reading every website's targets.
      */
     public function instanceAddressHasNote(string $note, string $source = self::LOCAL): bool
     {

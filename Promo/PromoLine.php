@@ -22,7 +22,7 @@ use Piwik\Translation\Translator;
 use Piwik\View;
 
 /**
- * The Feinwerk promotion kit (docs/promo-kit.md, house rule docs/promotions.md): the messages, their conditions and
+ * The Feinwerk promotion kit: the messages, their conditions and
  * off switches, and the tip line under the plugin's own report. The free placements (admin home banner, context boxes
  * on Matomo's reports) live in PromoPlacements and use the same messages. Everything is shown only to users with admin
  * access to at least one website and to super users, in Matomo's HTML interface only (not in Widgetize embeds, API
@@ -121,7 +121,7 @@ final class PromoLine
     /** the message for the Feinwerk Marketplace Connector (shown about every second time while it is not installed) */
     public const CONNECTOR_MESSAGE = 'connector';
 
-    /** paid plugins prefer this message for their tip line (docs/promotions.md); free plugins rotate (null) */
+    /** the message the tip line prefers (paid plugins: campaigns); null = no preference, the messages rotate */
     public const PREFERRED = null;
 
     /**
@@ -152,7 +152,7 @@ final class PromoLine
     private const CAMPAIGNS_CACHE = 'fwpromo.campaigns.';
 
     /**
-     * The off switches, in this order (docs/promo-kit.md, "Off switches"): promotions = 0 in the plugin's own config
+     * The off switches, in this order: promotions = 0 in the plugin's own config
      * section, promotions = 0 in [FeinwerkMarketplaceConnector] (all Feinwerk plugins, read even without the
      * connector), then the connector's setting in Matomo's UI. A failing connector switch counts as on.
      *
@@ -372,7 +372,7 @@ final class PromoLine
     }
 
     /**
-     * Where the connector message leads (connector session, checked on Matomo 5.14.2 and 6.0.0-rc1):
+     * Where the connector message leads (checked on Matomo 5.14.2 and 6.0.0-rc1):
      * - a super user whose Matomo may install from its Marketplace: the connector's page there, inside Matomo (no
      *   campaign parameters; the popover hash works from Matomo 5.0 to 6);
      * - an admin: the connector's page on plugins.matomo.org, with a note that the super user can install it.
@@ -549,8 +549,9 @@ final class PromoLine
     }
 
     /**
-     * The campaigns tip's step for this website and request, read once per request (Campaign Manager's interface
-     * through class_exists and isPluginActivated, as its session asks). Today's tip on any error. Never throws.
+     * The campaigns tip's step for this website and request, read once per request. Campaign Manager's interface is
+     * used only after isPluginActivated and class_exists, so an inactive or removed Campaign Manager is never loaded.
+     * Today's tip on any error. Never throws.
      *
      * @return array{stage: string, openUrl: string, installUrl: string}
      */

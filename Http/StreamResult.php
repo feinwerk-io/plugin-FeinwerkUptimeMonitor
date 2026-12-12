@@ -16,7 +16,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Http;
  * transfer's start as curl measures them (connect: the TCP connection, tls: from there to the finished handshake, ttfb:
  * the first byte of the answer, total); `trustAnchorProblem`: the CA file it verified with holds no trust anchor for the
  * certificate (or could not be loaded), so the server's trust store may (TrustFile); `lostMs`: time spent on a
- * diagnosis that the times do not report and the check's 10 seconds count.
+ * diagnosis that the times do not report and the check's 10 seconds count; `ip`: the address the connection stood to
+ * (null without one, and through a proxy).
  */
 final class StreamResult
 {
@@ -36,7 +37,8 @@ final class StreamResult
         public readonly int $totalMs = 0,
         public readonly ?string $certNotAfter = null,
         public readonly bool $trustAnchorProblem = false,
-        public readonly int $lostMs = 0
+        public readonly int $lostMs = 0,
+        public readonly ?string $ip = null
     ) {
     }
 }

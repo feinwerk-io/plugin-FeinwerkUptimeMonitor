@@ -2,16 +2,15 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Tip line of the Feinwerk promotion kit (PageFilterReport 0338553, docs/promo-kit.md, footer
-  variant A), a Vue copy of templates/_promo.twig: one sentence, its link and the hide control, in
-  the kit's markup and classes. The shared javascripts/promo.js (loaded by Matomo's asset manager)
-  finds it through its MutationObserver, applies the 30-day hiding and the one-notice-per-page rule
-  and only then shows it (data-fwpromo-ready). The message comes from Promo\PromoLine::current()
-  through ScreenProps: null for users without admin access, in embeds and when promotions are
-  switched off. The line starts with the Feinwerk Plugins logo; on a narrow line only its round mark
-  (promo.css, promo.js). A link with a short form (the connector message) carries both; promo.js 6
-  shows the short one where the full link does not fit even without the sentence, the full text then
-  in the link's title.
+  Tip line of the Feinwerk promotion kit, a Vue copy of templates/_promo.twig: one sentence, its
+  link and the hide control, in the kit's markup and classes. The shared javascripts/promo.js
+  (loaded by Matomo's asset manager) finds it through its MutationObserver, applies the 30-day
+  hiding and the one-notice-per-page rule and only then shows it (data-fwpromo-ready). The message
+  comes from Promo\PromoLine::current() through ScreenProps: null for users without admin access, in
+  embeds and when promotions are switched off. The line starts with the Feinwerk Plugins logo; on a
+  narrow line only its round mark (promo.css, promo.js). A link with a short form (the connector
+  message) carries both; promo.js 6 shows the short one where the full link does not fit even
+  without the sentence, the full text then in the link's title.
 -->
 <template>
   <div

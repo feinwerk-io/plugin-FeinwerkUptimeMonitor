@@ -5,30 +5,28 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   Visitors > Uptime (variant "page") and the dashboard widgets "Uptime: Matomo" (variant "matomo")
-  and "Uptime: Website" (variant "site"). The page (P1 and D2): one answer line for Matomo and the
-  website with its freshness, a row of key figures, the hour strips, one table with the groups
-  Matomo and This website, the outages. The widgets (5a, P4): no inner title, the state first,
-  compact figures, a small strip, and when something is down only the failing rows with a link to
-  the page. All data through the plugin's API. While another plugin adds results checked from
-  outside (config.external active), a group with any such result shows them with the server's (5.2.0
-  review B1: a group without any says so once, a screen without any is as without that plugin). The
-  page has a thin lane from outside under the strip of each group the outside measured and one time
-  axis (P1); the table answers once and names the side only where the sides disagree, the narrow
-  list and the widgets too (P2, sides.ts); an address down only from the Matomo server while the
-  outside reaches it is amber, "not reachable from the Matomo server" (3a; it still counts as down).
-  The widgets have one strip and the lower uptime of both sides (B4); a dot and the answer combine
-  both. A registered source that is not active gives admins one muted line with the link to its
-  settings. Follow-ups: the outage list answers once (D1, outages.ts); on phones both names and
-  uptimes above a strip and its lane (D2); in the widgets a side that cannot check an address adds
-  no line (D3); "the Matomo server" in the answer, the note and the cells while results from outside
-  show (W2). UI review of 5.4.0 (P1 to P4): an answer line of a group nothing can be checked in
-  names the short reason in its detail (P1), each address its own in its Response cell (P3); a past
-  day keeps the current state in its muted Now line, and the line of what cannot be checked and the
-  internet and PHP lines show today only (P4). Polish before 5.4.0: where the answer line names that
-  reason for the whole group, its cells say only "Not checkable" and keep the reason in their
-  tooltip. The tracker's processing time: a row of bars under the strips, in their cells, with the
-  one time axis; the page's key figure has no sparkline (the row shows it) and, without tracking in
-  the last hour, the median of the period shown.
+  and "Uptime: Website" (variant "site"). The page: one answer line for Matomo and the website with
+  its freshness, a row of key figures, the hour strips, one table with the groups Matomo and This
+  website, the outages. The widgets: no inner title, the state first, compact figures, a small
+  strip, and when something is down only the failing rows with a link to the page. All data through
+  the plugin's API. While another plugin adds results checked from outside (config.external active),
+  a group with any such result shows them with the server's (a group without any says so once, a
+  screen without any is as without that plugin). The page has a thin lane from outside under the
+  strip of each group the outside measured and one time axis; the table answers once and names the
+  side only where the sides disagree, the narrow list and the widgets too (sides.ts); an address
+  down only from the Matomo server while the outside reaches it is amber, "not reachable from the
+  Matomo server" (it still counts as down). The widgets have one strip and the lower uptime of both
+  sides; a dot and the answer combine both. A registered source that is not active gives admins one
+  muted line with the link to its settings. The outage list answers once (outages.ts); on phones
+  both names and uptimes stand above a strip and its lane; in the widgets a side that cannot check
+  an address adds no line; "the Matomo server" in the answer, the note and the cells while results
+  from outside show. An answer line of a group nothing can be checked in names the short reason in
+  its detail, each address its own in its Response cell; a past day keeps the current state in its
+  muted Now line, and the line of what cannot be checked and the internet and PHP lines show today
+  only. Where the answer line names that reason for the whole group, its cells say only "Not
+  checkable" and keep the reason in their tooltip. The tracker's processing time: a row of bars
+  under the strips, in their cells, with the one time axis; the page's key figure has no sparkline
+  (the row shows it) and, without tracking in the last hour, the median of the period shown.
 -->
 <template>
   <div
@@ -67,7 +65,7 @@
           <button
             v-if="canCheck"
             type="button"
-            class="btn"
+            class="btn fwum-primary"
             :disabled="checking"
             @click="checkNow"
           >{{ translate(checking ? 'FeinwerkUptimeMonitor_UiChecking'
@@ -91,8 +89,8 @@
       <template v-else>
         <div class="fwum-answer">
           <div class="fwum-answer__text">
-            <!-- B3, D2: a past day states that day first, then the current state in one muted line;
-                 when something is down now, the full "Now" line leads (lines) -->
+            <!-- a past day states that day first, then the current state in one muted line; when
+                 something is down now, the full "Now" line leads (lines) -->
             <p
               v-for="(line, i) in lines"
               :key="line.key"
@@ -108,18 +106,31 @@
                   class="fwum-dot"
                   aria-hidden="true"
                 />
-                <!-- D3 (final review): the first measured day is a link to it -->
+                <!-- the first measured day is a link to it -->
                 <strong class="fwum-state">{{ line.text }}<template v-if="line.link"><a
                   v-if="line.link.href"
                   :href="line.link.href"
                 >{{ line.link.text }}</a><template
                   v-else
-                >{{ line.link.text }}</template>{{ line.link.after }}</template></strong>
+                >{{ line.link.text }}</template>{{ line.link.after }}</template>{{ ' ' }}</strong>
               </template>
               <span
                 v-if="line.detail"
                 class="fwum-answer__detail"
-              >{{ line.detail }}</span>
+              >{{ line.detail }}{{ ' ' }}</span>
+              <!-- a past period: the hints and the tracker's last hour belong to now -->
+              <span
+                v-for="extra in line.extras || []"
+                :key="extra.key"
+                class="fwum-answer__extra"
+                :class="extra.slow ? 'is-warning' : 'fwum-muted'"
+                :title="extra.title || undefined"
+              ><a
+                v-if="extra.href"
+                :href="extra.href"
+              >{{ extra.text }}</a><template
+                v-else
+              >{{ extra.text }}</template>{{ extra.after }}</span>
               <!-- freshness and quiet icons (no labels) wrap as one unit -->
               <span
                 v-if="i === freshnessLine && (freshness || showTools)"
@@ -184,26 +195,31 @@
           :href="cronUrl"
         >{{ cronHint.link }}</a>{{ cronHint.after }}</p>
 
-        <!-- D2: the "Uptime: Matomo" widget in a narrow column: one row per figure, like
-             Matomo's sparkline rows (the tracker first, its sparkline in front, then the value,
-             the label and the rest as one muted clause); about half the height, so the strip and
-             the addresses show -->
-        <dl
+        <!-- the "Uptime: Matomo" widget in a narrow column: one row per figure, like Matomo's
+             sparkline rows: the value in bold with its words flowing after and under it, all at
+             one left edge; the tracker's sparkline at the right end of its row -->
+        <ul
           v-if="figures.length && figureRows"
           class="fwum-figrows"
-          :class="{ 'has-spark': rowSpark }"
+          role="list"
         >
-          <div
-            v-for="(figure, n) in rowFigures"
+          <li
+            v-for="figure in rowFigures"
             :key="figure.key"
           >
-            <dt :style="{ gridRow: `${n + 1}` }">{{ rowLabel(figure) }}<span
+            <span class="fwum-figrows__text">{{ rowWords(figure).before }}<strong
+              v-if="figure.value"
+              class="fwum-figrows__value"
+              :class="figure.level ? `is-${figure.level}` : undefined"
+              :title="figure.measured !== null ? figure.sub : undefined"
+            >{{ figure.value }}</strong>{{ rowWords(figure).after }}<span
               v-if="figure.side"
               class="fwum-muted"
             >, {{ figure.side }}</span><span
-              v-if="figure.sub"
+              v-if="figure.sub && figure.key !== 'cert'"
               :class="figure.measured !== null && !measuredVisible(figure.measured)
                 ? 'fwum-sr' : 'fwum-muted'"
+              :title="figure.subTitle || undefined"
             >, {{ figure.sub }}</span><span
               v-if="figure.note"
               class="fwum-muted"
@@ -211,31 +227,20 @@
               v-if="serverConfigShown"
               class="fwum-limit-link"
               :href="settingsUrl"
-              :title="translate('FeinwerkUptimeMonitor_UiSettings')"
+              :title="translate('FeinwerkUptimeMonitor_SettingSlowTracker')"
             >{{ figure.note.limit }}</a><template
               v-else
-            >{{ figure.note.limit }}</template>{{ figure.note.after }}</span></dt>
-            <dd
-              v-if="figure.value"
-              class="fwum-figrows__value"
-              :class="figure.level ? `is-${figure.level}` : undefined"
-              :title="figure.measured !== null ? figure.sub : undefined"
-              :style="{ gridRow: `${n + 1}` }"
-            >{{ figure.value }}</dd>
-            <dd
+            >{{ figure.note.limit }}</template>{{ figure.note.after }}</span></span>
+            <Sparkline
               v-if="rowSpark && figure.key === 'tracker'"
               class="fwum-figrows__spark"
-              :style="{ gridRow: `${n + 1}` }"
-            >
-              <Sparkline
-                :values="sparkValues"
-                :label="sparkLabel"
-                :width="60"
-                :height="16"
-              />
-            </dd>
-          </div>
-        </dl>
+              :values="sparkValues"
+              :label="sparkLabel"
+              :width="60"
+              :height="16"
+            />
+          </li>
+        </ul>
         <dl
           v-else-if="figures.length"
           class="fwum-figures"
@@ -245,13 +250,13 @@
             :key="figure.key"
           >
             <dt>{{ figure.label }}</dt>
-            <!-- B4: an uptime's measured share only where it matters, always as its tooltip -->
+            <!-- an uptime's measured share only where it matters, always as its tooltip -->
             <dd
               v-if="figure.value"
               :class="figure.level ? `is-${figure.level}` : undefined"
               :title="figure.measured !== null ? figure.sub : undefined"
             >{{ figure.value }}</dd>
-            <!-- B4: the widgets' uptime is the lower side's; from outside, it says so -->
+            <!-- the widgets' uptime is the lower side's; from outside, it says so -->
             <dd
               v-if="figure.side"
               class="fwum-figures__sub fwum-figures__side"
@@ -260,9 +265,10 @@
               v-if="figure.sub"
               :class="figure.measured !== null && !measuredVisible(figure.measured)
                 ? 'fwum-sr' : 'fwum-figures__sub'"
+              :title="figure.subTitle || undefined"
             >{{ figure.sub }}</dd>
-            <!-- P4: why the tracker figure has the warning colour; D3: for super users the limit
-                 is a link to its setting (never in an embed), everyone else reads it as text -->
+            <!-- why the tracker figure has the warning colour; for super users the limit is a link
+                 to its setting (never in an embed), everyone else reads it as text -->
             <dd
               v-if="figure.note"
               class="fwum-figures__sub"
@@ -270,7 +276,7 @@
               v-if="serverConfigShown"
               class="fwum-limit-link"
               :href="settingsUrl"
-              :title="translate('FeinwerkUptimeMonitor_UiSettings')"
+              :title="translate('FeinwerkUptimeMonitor_SettingSlowTracker')"
             >{{ figure.note.limit }}</a><template
               v-else
             >{{ figure.note.limit }}</template>{{ figure.note.after }}</dd>
@@ -293,7 +299,7 @@
           class="fwum-note"
         >{{ translate('FeinwerkUptimeMonitor_UiQueuedTracking') }}</p>
 
-        <!-- D3 (final review): a period without any measurement is its answer line alone -->
+        <!-- a period without any measurement is its answer line alone -->
         <div
           v-if="strips.length && !unmeasured"
           class="fwum-strips"
@@ -303,9 +309,9 @@
             v-for="block in stripBlocks"
             :key="block.key"
           >
-            <!-- D2: on a narrow page a group's strip and its lane from outside as a pair: both
-                 names and uptimes first, then the strip with the lane right under it; the last
-                 lane carries the time axis -->
+            <!-- on a narrow page a group's strip and its lane from outside as a pair: both names
+                 and uptimes first, then the strip with the lane right under it; the last lane
+                 carries the time axis -->
             <div
               v-if="narrow && block.strips.length > 1"
               class="fwum-strips__pair"
@@ -338,8 +344,7 @@
                 >
                   <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiUptime') }}
                     {{ strip.label }}:</span>
-                  <!-- QB1 (quick UI review before 5.3.0): the muted figure is no strong, which
-                       Morpheus makes bold with !important -->
+                  <!-- the muted figure is no strong, which Morpheus makes bold with !important -->
                   <span
                     v-if="strip.uptime.muted"
                     class="fwum-strips__figure"
@@ -360,7 +365,7 @@
                 v-bind="stripProps(strip)"
               />
             </div>
-            <!-- P1: a group's lane from outside right under its strip; the next group set apart -->
+            <!-- a group's lane from outside right under its strip; the next group set apart -->
             <template v-else>
               <div
                 v-for="strip in block.strips"
@@ -383,7 +388,7 @@
                   >{{ strip.vantage }}</span>
                 </div>
                 <HourStrip v-bind="stripProps(strip)" />
-                <!-- D3: uptime ends the strip -->
+                <!-- uptime ends the strip -->
                 <div
                   v-if="strip.uptime"
                   class="fwum-strips__uptime"
@@ -403,7 +408,7 @@
                     v-else
                     class="fwum-strips__figure"
                   >{{ strip.uptime.value }}</strong>
-                  <!-- P2: one number; the measured share only where it matters -->
+                  <!-- one number; the measured share only where it matters -->
                   <span
                     :class="measuredVisible(strip.uptime.measured)
                       ? 'fwum-strips__measured' : 'fwum-sr'"
@@ -433,13 +438,14 @@
               :timezone="config.timezone || ''"
               :now="tick"
               :narrow="narrow"
+              :limit="seriesIsProcessing ? (matomo?.processing?.limitMs ?? null) : null"
             />
             <div class="fwum-strips__uptime fwum-strips__uptime--muted">
               <span class="fwum-sr">{{ trackerLabel }}:</span>
               <span class="fwum-strips__figure">{{ trackerMedian }}</span>
               <span class="fwum-strips__measured">{{ trackerMedianLabel }}</span>
-              <!-- D1: how long the tracker was above the limit, in the warning colour; the bars
-                   stay neutral -->
+              <!-- how long the tracker was above the limit, in the warning colour; the bars stay
+                   neutral -->
               <span
                 v-if="trackerSlowCells"
                 class="fwum-strips__slow"
@@ -466,7 +472,7 @@
           v-if="isPage && !unmeasured"
           class="fwum-table-wrap"
         >
-          <!-- P1: narrow, the addresses as the widgets' list -->
+          <!-- narrow: the addresses as the widgets' list -->
           <div
             v-if="narrow"
             class="fwum-narrow-list"
@@ -475,7 +481,7 @@
               v-for="group in groups"
               :key="group.key"
             >
-              <!-- B2, L2: the heading names the one certificate of all its addresses -->
+              <!-- the heading names the one certificate of all its addresses -->
               <div class="fwum-group-head">
                 <div
                   class="fwum-group-head__name"
@@ -488,7 +494,7 @@
                   :class="`is-${group.cert.level}`"
                 >{{ translate('FeinwerkUptimeMonitor_UiCertificateValue', group.cert.text) }}</span>
               </div>
-              <!-- B1: the screen shows results from outside, this group has none (a div: a card's
+              <!-- the screen shows results from outside, this group has none (a div: a card's
                    paragraphs get Matomo's margins) -->
               <div
                 v-if="showOutside && !group.outside && group.rows.length"
@@ -529,16 +535,16 @@
             class="dataTable fwum-table"
             :class="{ 'fwum-table--outside': showOutside }"
           >
-            <!-- P2: the same columns with results from outside; a cell names the side
-                 only where the sides disagree -->
+            <!-- the same columns with results from outside; a cell names the side only where the
+                 sides disagree -->
             <thead>
               <tr>
                 <th
                   scope="col"
                   class="label"
                 >{{ translate('FeinwerkUptimeMonitor_UiAddress') }}</th>
-                <!-- D1: a past day has no Response column (the latest answer is not that day's);
-                     D4: no Uptime column when nothing was measured -->
+                <!-- a past day has no Response column (the latest answer is not that day's); no
+                     Uptime column when nothing was measured -->
                 <th
                   v-if="!past"
                   scope="col"
@@ -558,7 +564,7 @@
               :key="group.key"
             >
               <tr class="fwum-group-row">
-                <!-- B1: the screen shows results from outside, this group has none: said once -->
+                <!-- the screen shows results from outside, this group has none: said once -->
                 <th
                   :colspan="columnCount"
                   scope="rowgroup"
@@ -616,6 +622,13 @@
                         :key="p"
                       >{{ part }}<wbr></template></span>
                     </span>
+                    <span
+                      v-if="row.hint"
+                      class="fwum-targets__hint"
+                    >{{ keepHyphens(row.hint) }}<template v-if="row.hintHref">{{ ' ' }}<a
+                      :href="row.hintHref"
+                    >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
+                    }}</a></template></span>
                   </td>
                   <template v-if="!showOutside">
                     <td
@@ -623,14 +636,13 @@
                       class="column fwum-targets__text"
                       :title="row.textTitle || undefined"
                     >{{ keepHyphens(row.text) }}</td>
-                    <!-- quick UI review before 5.4.0, R1: "Not measured" on a past day, as the
-                         two-sided cells -->
+                    <!-- "Not measured" on a past day, as the two-sided cells -->
                     <td
                       v-if="hasUptime"
                       class="column"
                     >{{ uptimeOrNone(row.uptime) }}</td>
                   </template>
-                  <!-- D2: a row the sides disagree on keeps its values for its sub-rows below -->
+                  <!-- a row the sides disagree on keeps its values for its sub-rows below -->
                   <template v-else-if="splitOf(row)">
                     <td
                       v-if="!past"
@@ -641,8 +653,8 @@
                       class="column"
                     />
                   </template>
-                  <!-- P2: one line per value where the sides agree; the tooltip names both sides
-                       and why the outside cannot check it (B5) -->
+                  <!-- one line per value where the sides agree; the tooltip names both sides and
+                       why the outside cannot check it -->
                   <template v-else>
                     <td
                       v-if="!past"
@@ -674,16 +686,16 @@
                     :class="`is-${row.certLevel}`"
                   >{{ row.cert }}</td>
                 </tr>
-                <!-- D2: one indented sub-row per side, the side that sets the dot first (on a
-                     past day the lower uptime): its name, its plain values; a container too large
-                     for any server names no side -->
+                <!-- one indented sub-row per side, the side that sets the dot first (on a past day
+                     the lower uptime): its name, its plain values; a container too large for any
+                     server names no side -->
                 <tr
                   v-for="(side, n) in splitOf(row) || []"
                   :key="`${row.key}-${side.key}`"
                   class="fwum-subrow"
                   :class="{ 'fwum-subrow--last': n === (splitOf(row) || []).length - 1 }"
                 >
-                  <!-- QL4 (quick UI review before 5.3.0): the address first, for screen readers -->
+                  <!-- the address first, for screen readers -->
                   <td class="label fwum-subrow__side"><span class="fwum-sr">{{
                     row.label }}{{ side.tooLarge ? '' : ', ' }}</span>{{
                     side.tooLarge ? '' : sideName(side) }}</td>
@@ -738,8 +750,8 @@
           >{{ translate('FeinwerkUptimeMonitor_UiOutsideSettings') }}</a>
         </p>
 
-        <!-- P4 (UI review of 5.4.0): the current state's notes show today only; a past day keeps
-             them inside its muted Now line -->
+        <!-- the current state's notes show today only; a past day keeps them inside its muted Now
+             line -->
         <div
           v-if="notCheckableCount && !past"
           class="fwum-nc"
@@ -779,12 +791,11 @@
           v-if="config.internetOff && !past"
           class="fwum-internet-note"
         >
-          <!-- UI review of 5.4.0, L3: the server's configuration for super users only -->
+          <!-- the server's configuration for super users only -->
           <p class="fwum-note">{{ translate(serverConfigShown
             ? 'FeinwerkUptimeMonitor_UiInternetOff'
             : 'FeinwerkUptimeMonitor_UiInternetOffNeutral') }}</p>
-          <!-- quick UI review before 5.4.0, L2: the hint ends with the line as the admin page's
-               chip (one form for one line) -->
+          <!-- the hint ends with the line as the admin page's chip (one form for one line) -->
           <template v-if="serverHintsShown">
             <p class="fwum-note fwum-muted">{{
               translate('FeinwerkUptimeMonitor_UiAdminInternetOffHint') }}</p>
@@ -795,8 +806,8 @@
           </template>
         </div>
 
-        <!-- UI review of 5.4.0, B1: the server's PHP cannot send the checks; super users read
-             why (the admin page's lines), and on the page what to do -->
+        <!-- the server's PHP cannot send the checks; super users read why (the admin page's lines),
+             and on the page what to do -->
         <div
           v-if="phpDisabledShown.length && !past"
           class="fwum-internet-note fwum-php-note"
@@ -867,8 +878,8 @@
     </template>
     <!-- the kit's card on dashboards: after the widget's whole content, the outages
          too, also while it loads, after a failed load and before the first check; the server sends
-         it for widgets only; the page has the tip line. One place on a dashboard (L5): only the
-         widget that cardPlace.ts names, decided again when a widget is minimised or restored -->
+         it for widgets only; the page has the tip line. One place on a dashboard: only the widget
+         that cardPlace.ts names, decided again when a widget is minimised or restored -->
     <PromoCard
       v-if="cardHere && config.promoCard"
       :card="config.promoCard"
@@ -887,12 +898,13 @@ import {
 } from './types';
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, clockOrDate, dateTime, dayKey, duration,
-  errorText, hostOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
+  errorText, hostOf, hourOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
   sharePercent, shiftDay, sidedStatusOf, targetLabel,
 } from './format';
 import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
+import { hintOf } from './hints';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
@@ -928,25 +940,37 @@ interface Group {
   /** what a group without switched-on addresses says instead of its rows */
   note: string;
   state: State;
-  /** B2: the certificate all its addresses share, named once in the heading; else null */
+  /** the certificate all its addresses share, named once in the heading; else null */
   cert: { text: string; level: string } | null;
-  /** 5.2.0 review B1: its addresses show results from outside (it has some) */
+  /** its addresses show results from outside (it has some) */
   outside: boolean;
-  /** UI review of 5.4.0, P1: the short reason its addresses cannot be checked, if they share one */
+  /** the short reason its addresses cannot be checked, if they share one */
   reason: string;
+}
+
+/** a part of a past period's "Now" line; slow: above the limit; after: what follows it */
+interface NowExtra {
+  key: string;
+  text: string;
+  href?: string;
+  title?: string;
+  slow?: boolean;
+  after?: string;
 }
 
 interface AnswerLine {
   key: string;
-  /** up, down, partial ...; warn: a past day's finished outages (D2: not red) */
+  /** up, down, partial ...; warn: a past day's finished outages (not red) */
   outcome: string;
   text: string;
   detail: string;
-  /** B3: the muted line with the current state under a past day's answer (all fine now) */
+  /** the muted line with the current state under a past day's answer (all fine now) */
   now?: boolean;
   /** the text after the freshness ("checked 4 minutes ago" and the icons, kept as one unit) */
   after?: string;
-  /** D3: a link after the text (no href: the words alone, in an embed), then more text */
+  /** a past period's "Now" line: how many hints there are, the tracker's last hour */
+  extras?: NowExtra[];
+  /** a link after the text (no href: the words alone, in an embed), then more text */
   link?: { text: string; href: string; after: string };
 }
 
@@ -963,12 +987,14 @@ interface Figure {
   value: string;
   sub: string;
   level: string;
-  /** an uptime figure's measured share (percent; B4); null for the other figures */
+  /** an uptime figure's measured share (percent); null for the other figures */
   measured: number | null;
-  /** 5.2.0 review B4: "from outside" when the uptime is that side's (the lower one) */
+  /** "from outside" when the uptime is that side's (the lower one) */
   side: string;
-  /** P4: one more line under it, "above the limit of 1,000 ms", around the limit (D3 links it) */
+  /** one more line under it, "above the limit of 1,000 ms", split around the limit (a link) */
   note?: LimitNote | null;
+  /** the time sub stands for, as its tooltip ("7:33 PM to 8:33 PM") */
+  subTitle?: string;
 }
 
 /** an uptime figure: its text and the number behind it */
@@ -992,18 +1018,18 @@ interface Strip {
   timeline: Timeline;
   targets: number;
   /**
-   * the group's uptime at the end of its strip (page only, D3); muted: the higher of a group's two
-   * uptimes (UI review of 5.3.0, D1: the lower one is bold)
+   * the group's uptime at the end of its strip (page only); muted: the higher of a group's two
+   * uptimes (the lower one is bold)
    */
   uptime: (Uptime & { muted?: boolean }) | null;
-  /** P1: the thin lane from outside under its group's strip */
+  /** the thin lane from outside under its group's strip */
   lane: boolean;
   /**
    * it carries the time axis: a widget's strip its own; on the page the last strip the page's one
-   * axis with its marks, unless the tracker row under the strips carries it (NIT 4, P1)
+   * axis with its marks, unless the tracker row under the strips carries it
    */
   axis: boolean;
-  /** P1: the first strip of a group after the first one (set apart from the lane above) */
+  /** the first strip of a group after the first one (set apart from the lane above) */
   next: boolean;
 }
 
@@ -1037,9 +1063,9 @@ interface Vantage {
   tooLarge: boolean;
   /** the note of a current result that cannot check the address, else null */
   note: string | null;
-  /** B5: why the outside cannot check it (its cell's tooltip); '' otherwise */
+  /** why the outside cannot check it (its cell's tooltip); '' otherwise */
   title: string;
-  /** UI review of 5.4.0, P3: the server's short reason it sends nothing for it (shortReason); '' */
+  /** the server's short reason it sends nothing for it (shortReason); '' */
   reason: string;
 }
 
@@ -1056,7 +1082,7 @@ interface TrackerRow {
   label: string;
 }
 
-/** 5.2.0 review B1: what a group has from outside */
+/** what a group has from outside */
 interface GroupOutside {
   /** its addresses show the outside's results: one of them has any (also "cannot check it") */
   cells: boolean;
@@ -1065,8 +1091,8 @@ interface GroupOutside {
 }
 
 /**
- * B11 part 2: the server's side of an address it never checks (getStatus serverRefuses) before its
- * first check: not checkable, without a check time (it never counts as a recent check)
+ * The server's side of an address it never checks (getStatus serverRefuses) before its first check:
+ * not checkable, without a check time (it never counts as a recent check)
  */
 const REFUSED: TargetState = {
   outcome: 'not_checkable',
@@ -1080,7 +1106,7 @@ const REFUSED: TargetState = {
 
 const MATOMO_KINDS = ['ui', 'tracker', 'js'];
 /**
- * B5: why the outside cannot check an address, by its error: the outside's own words where this
+ * Why the outside cannot check an address, by its error: the outside's own words where this
  * plugin's would be wrong ("blocked by the settings"), else the cause's
  */
 const OUTSIDE_REASONS: Record<string, string> = {
@@ -1089,8 +1115,8 @@ const OUTSIDE_REASONS: Record<string, string> = {
   content: 'UiOutsideReasonTooLarge',
 };
 /**
- * P2, B4: the measured share shows at the strip end and in the widgets' uptime figure only below
- * this (percent, compared rounded as shown)
+ * The measured share shows at the strip end and in the widgets' uptime figure only below this
+ * (percent, compared rounded as shown)
  */
 const MEASURED_SHOWN = 95;
 /**
@@ -1103,8 +1129,7 @@ const ORDER = KIND_ORDER;
 const SEVERITY = ['down', 'partial', 'stale', 'not_checkable', 'none', 'off', 'up'];
 /**
  * notes of a result that sent nothing (Outcome::NOTHING_SENT): the server's PHP, Matomo's internet
- * features, a name only PHP's intl converts. Such a result is no check (UI review of 5.4.0, B2).
- */
+ * features, a name only PHP's intl converts. Such a result is no check. */
 const NOTHING_SENT = ['php_disabled', 'internet_off', 'needs_intl'];
 /** notes of a result that cannot be checked for a reason of its own, not a firewall or setting */
 const NOT_EXPLAINED = NOTHING_SENT;
@@ -1136,7 +1161,7 @@ export default defineComponent({
       failed: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
       narrow: false,
-      /** narrower than ROWS_PX: the Matomo widget's figures as rows (D2) */
+      /** narrower than ROWS_PX: the Matomo widget's figures as rows */
       slim: false,
       /** what screen readers hear about a check: that it runs, then the new freshness */
       announce: '',
@@ -1155,14 +1180,13 @@ export default defineComponent({
       matomoOutsideTimeline: null as Timeline | null,
       siteOutsideTimeline: null as Timeline | null,
       /**
-       * outages still open now, for "since when" in the answer line and 3a (sides.ts aloneDown);
-       * while results from outside come in also those ended since yesterday (review of the 5.3.0
-       * fixes, SHOULD 1)
+       * outages still open now, for "since when" in the answer line and for the one-sided rule
+       * (sides.ts aloneDown); while results from outside come in also those ended since yesterday
        */
       openIncidents: [] as Incident[],
       /**
        * the open outages could not be loaded, or their list was cut at the API's limit: nothing
-       * reads as one-sided (L8 review of 5.3.0)
+       * reads as one-sided
        */
       openFailed: false,
       /** the period's outages as loaded, newest first (the list shows the first ones) */
@@ -1179,7 +1203,7 @@ export default defineComponent({
       tick: Date.now(),
       timer: 0,
       uid: `fwum-${Math.random().toString(36).slice(2, 8)}`,
-      /** this widget shows the dashboard's one card (L5, cardPlace.ts) */
+      /** this widget shows the dashboard's one card (cardPlace.ts) */
       cardHere: false,
       /** lets go of the dashboard watch that decides cardHere again (minimise, restore) */
       cardWatch: null as (() => void) | null,
@@ -1219,7 +1243,7 @@ export default defineComponent({
         .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)
           || a.targetKey.localeCompare(b.targetKey));
     },
-    /** B1: what Matomo's group has from outside */
+    /** what Matomo's group has from outside */
     matomoOutside(): GroupOutside {
       return this.outsideOf(this.matomoTargets, [...this.matomoUptimeRows, ...this.siteUptimeRows],
         this.matomoOutsideTimeline);
@@ -1228,8 +1252,8 @@ export default defineComponent({
       return this.outsideOf(this.siteTargets, this.siteUptimeRows, this.siteOutsideTimeline);
     },
     /**
-     * B1: some group of the screen has results from outside: both sides show; else the screen is
-     * as without results from outside
+     * Some group of the screen has results from outside: both sides show; else the screen is as
+     * without results from outside
      */
     showOutside(): boolean {
       return (this.showMatomo && this.matomoOutside.cells)
@@ -1248,15 +1272,15 @@ export default defineComponent({
     },
     canCheck(): boolean {
       // the Matomo widget checks Matomo's own addresses: super users only; while Matomo's internet
-      // features are off a check sends nothing either (UI review of 5.4.0, B2)
+      // features are off a check sends nothing either
       const allowed = this.config.variant === 'matomo' ? this.config.isSuperUser : this.config.isAdmin;
       return allowed && !this.config.embedded && !this.config.internetOff;
     },
-    /** the server's configuration (settings, PHP functions): super users, never in an embed (L3) */
+    /** the server's configuration (settings, PHP functions): super users, never in an embed */
     serverConfigShown(): boolean {
       return !!this.config.isSuperUser && !this.config.embedded;
     },
-    /** what the server administrator can do: on the page only, not in widgets (UI review, L4) */
+    /** what the server administrator can do: on the page only, not in widgets */
     serverHintsShown(): boolean {
       return this.serverConfigShown && this.isPage && !this.config.inWidget;
     },
@@ -1264,8 +1288,8 @@ export default defineComponent({
      * Cron hints: one muted line under the answer while no system cron runs the checks, around its
      * link to the admin page (%1$s ... %2$s). With gaps (an address of the screen without a recent
      * check from the Matomo server) it names the missing cron as the likely reason. Super users on
-     * the page (the server sends cron there only), today only as the other current-state notes
-     * (P4), never while Matomo's internet features are off (nothing is sent; that line explains).
+     * the page (the server sends cron there only), today only as the other current-state notes,
+     * never while Matomo's internet features are off (nothing is sent; that line explains).
      */
     cronHint(): { before: string; link: string; after: string } | null {
       const { cron } = this.config;
@@ -1279,7 +1303,7 @@ export default defineComponent({
       const [link, after = ''] = rest.split('\u0002');
       return { before, link, after };
     },
-    /** B1: the PHP functions the checks miss, while an address here reads php_disabled */
+    /** the PHP functions the checks miss, while an address here reads php_disabled */
     phpDisabledShown(): string[] {
       if (!this.serverConfigShown
         || !this.notCheckableRows.some((r) => r.serverNote === 'php_disabled')) {
@@ -1290,8 +1314,8 @@ export default defineComponent({
       return names.filter((name, i) => names.indexOf(name) === i);
     },
     /**
-     * UI review of 5.4.0, L9: why the target panel finds nothing while Matomo's internet features
-     * are off: the internet line, for super users with the setting (L3)
+     * Why the target panel finds nothing while Matomo's internet features are off: the internet
+     * line, for super users with the setting
      */
     panelNotice(): string {
       if (!this.config.internetOff) {
@@ -1300,7 +1324,7 @@ export default defineComponent({
       return translate(this.serverConfigShown ? 'FeinwerkUptimeMonitor_UiInternetOff'
         : 'FeinwerkUptimeMonitor_UiInternetOffNeutral');
     },
-    /** L7: those functions are missing because PHP's curl extension is not installed */
+    /** those functions are missing because PHP's curl extension is not installed */
     curlMissing(): boolean {
       return !!(this.matomo?.curlExtensionMissing || this.site?.curlExtensionMissing);
     },
@@ -1332,7 +1356,7 @@ export default defineComponent({
         date: this.period.date,
       })}`;
     },
-    /** UI review of 5.6.0, L3: the cron hint's link: straight to the cron row of that page */
+    /** the cron hint's link: straight to the cron row of that page */
     cronUrl(): string {
       return `${this.adminUrl}${CRON_HASH}`;
     },
@@ -1352,7 +1376,7 @@ export default defineComponent({
       ];
       return own.length > 0 && own.every((t) => !t.enabled);
     },
-    /** L8 review 5: an address the server never checks is not checkable at once, no first check */
+    /** an address the server never checks is not checkable at once, no first check */
     nothingChecked(): boolean {
       const all = [...(this.matomo?.targets || []), ...(this.site?.targets || [])];
       return all.every((t) => !t.states.local && !t.states.external
@@ -1387,9 +1411,9 @@ export default defineComponent({
           reason: this.reasonOf(this.siteRows),
         });
       }
-      // polish before 5.4.0: a group whose answer line names its one reason (P1) leaves it out of
-      // its cells; quick UI review before 5.4.0, L1: with results from outside so does every
-      // server cell on the screen whose reason a line names (an answer line, else the count line)
+      // a group whose answer line names its one reason leaves it out of its cells; with results
+      // from outside so does every server cell on the screen whose reason a line names (an answer
+      // line, else the count line)
       const named = this.screenReasons(out);
       return out.map((g) => {
         if (this.namesReason(g)) {
@@ -1400,8 +1424,8 @@ export default defineComponent({
       });
     },
     /**
-     * L1: the reason the count line names for every address the server cannot check; '' when an
-     * answer line names one (the count line does not repeat it) or they do not share one
+     * The reason the count line names for every address the server cannot check; '' when an answer
+     * line names one (the count line does not repeat it) or they do not share one
      */
     countReason(): string {
       if (this.groups.some((g) => this.namesReason(g))) {
@@ -1409,15 +1433,15 @@ export default defineComponent({
       }
       return this.screenReasons(this.groups)[0] || '';
     },
-    /** L2: the opt-in's line, as the admin page's chip */
+    /** the opt-in's line, as the admin page's chip */
     internetLine(): string {
       return INTERNET_LINE;
     },
     /**
      * One answer for the screen: "Everything reachable" when every group answers; else each
      * group's state, the worst first, with since when and why for an outage. On the page a group
-     * with exactly one address down names it (D2): "This website: example.com/shop not
-     * reachable since 18:06 (HTTP status 404)".
+     * with exactly one address down names it: "This website: example.com/shop not reachable since
+     * 18:06 (HTTP status 404)".
      */
     answer(): AnswerLine[] {
       const { groups } = this;
@@ -1437,9 +1461,9 @@ export default defineComponent({
         .sort((a, b) => SEVERITY.indexOf(a.state.outcome) - SEVERITY.indexOf(b.state.outcome))
         .map((g) => {
           const down = g.rows.filter((r) => r.outcome === 'down');
-          // F1 (final review): a line that names a down address is red, also when the rest of its
-          // group answers; a count ("2 of 4 addresses") and the widgets' count stay amber. 3a: down
-          // only from the Matomo server while the outside reaches it: amber, and it says so
+          // a line that names a down address is red, also when the rest of its group answers; a
+          // count ("2 of 4 addresses") and the widgets' count stay amber. Down only from the Matomo
+          // server while the outside reaches it: amber, and it says so
           const one = this.isPage && down.length === 1;
           const serverOnly = one && down[0].serverOnlyDown;
           const state = one
@@ -1455,18 +1479,17 @@ export default defineComponent({
             text: this.isPage
               ? translate('FeinwerkUptimeMonitor_UiAnswerGroup', g.name, state)
               : g.state.text,
-            // P1 (UI review of 5.4.0): nothing of the group can be checked for one reason: it
-            // follows in a few words, where an outage's cause goes
+            // nothing of the group can be checked for one reason: it follows in a few words, where
+            // an outage's cause goes
             detail: this.namesReason(g) ? `(${g.reason})` : this.downDetail(g.rows),
           };
         });
-      // L8 review of 5.3.0, NIT 2: the worst line first by its own colour (a red line naming an
-      // address before an amber count or 3a line), the groups' order on a tie; since part 1 of the
-      // robustness release also without results from outside
+      // the worst line first by its own colour (a red line naming an address before an amber one),
+      // the groups' order on a tie; also without results from outside
       return lines.sort((a, b) => SEVERITY.indexOf(a.outcome) - SEVERITY.indexOf(b.outcome));
     },
     /**
-     * B3: on a past day or a longer period the answer states that period first, "Nov 24: no outage"
+     * On a past day or a longer period the answer states that period first, "Nov 24: no outage"
      * (with the measured share below 95 %) or its outages; the current state follows in one muted
      * line (lines). Null today and in the widgets (they show the current state).
      */
@@ -1476,7 +1499,7 @@ export default defineComponent({
       }
       const { language } = this.config;
       const label = this.periodLabel;
-      // F1: only the parts inside the period, overlapping outages of several addresses as one
+      // only the parts inside the period, overlapping outages of several addresses as one
       const outages = outagesInPeriod(this.incidents);
       if (outages.length) {
         const { count, seconds } = outageTotals(outages);
@@ -1489,7 +1512,7 @@ export default defineComponent({
           text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label,
             String(count), duration(seconds, language));
         }
-        // P3: the part of that time only the outside saw (a cut list has no sum)
+        // the part of that time only the outside saw (a cut list has no sum)
         const only = this.showOutside && !this.incidentsMore ? onlyFromOutside(outages) : 0;
         if (only > 0) {
           text = `${text} ${translate('FeinwerkUptimeMonitor_UiPastOnlyOutside',
@@ -1503,8 +1526,7 @@ export default defineComponent({
         const names = keys.length <= 3 ? this.namedOutages(outages) : '';
         return {
           key: 'past',
-          // D2: a finished outage is no alarm: the warning colour; a running one leads in red
-          // (lines)
+          // a finished outage is no alarm: the warning colour; a running one leads in red (lines)
           outcome: 'warn',
           text,
           detail: names && causes.length === 1 && causes[0] ? `${names} (${causes[0]})` : names,
@@ -1512,13 +1534,13 @@ export default defineComponent({
       }
       const shares = this.measuredShares;
       if (!shares.length) {
-        // nothing measured is no "no outage"; D3: before the first measurement, the day it starts
+        // nothing measured is no "no outage"; before the first measurement, the day it starts
         const first = this.firstMeasured;
         if (first !== '' && this.periodEnd > 0 && new Date(first).getTime() >= this.periodEnd) {
           const day = dayKey(first, this.config.timezone || '');
           const today = dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
-          // UI review of 5.6.0, L11: with the year unless it is today's and the viewed period's (a
-          // range's last day; today and yesterday have today's)
+          // with the year unless it is today's and the viewed period's (a range's last day; today
+          // and yesterday have today's)
           const dated = /(\d{4})-\d{2}-\d{2}$/.exec(this.period.date);
           const viewed = dated ? dated[1] : today.slice(0, 4);
           const mark = '\u0001';
@@ -1552,11 +1574,11 @@ export default defineComponent({
           ? translate('FeinwerkUptimeMonitor_UiMeasured', sharePercent(lowest, language)) : '',
       };
     },
-    /** D3: the viewed period has no measurement at all (its answer line stands alone) */
+    /** the viewed period has no measurement at all (its answer line stands alone) */
     unmeasured(): boolean {
       return !!this.past && this.past.outcome === 'none';
     },
-    /** D3: the first measured moment of the screen's groups (API getTimeline firstMeasured) */
+    /** the first measured moment of the screen's groups (API getTimeline firstMeasured) */
     firstMeasured(): string {
       const timelines = [
         this.showMatomo ? this.matomoTimeline : null,
@@ -1602,13 +1624,13 @@ export default defineComponent({
       });
       return out;
     },
-    /** something is not reachable now: on a past day the full "Now" line leads (D2) */
+    /** something is not reachable now: on a past day the full "Now" line leads */
     downNow(): boolean {
       return this.groups.some((g) => g.state.outcome === 'down' || g.state.outcome === 'partial');
     },
     /**
      * The current state of every address of the screen in a few words, for the "Now:" line; one
-     * address down is named (D1): "Matomo: Interface not reachable"
+     * address down is named: "Matomo: Interface not reachable"
      */
     nowState(): string {
       const { groups } = this;
@@ -1629,9 +1651,9 @@ export default defineComponent({
       return this.groupState(rows, false).text;
     },
     /**
-     * F1: the Now line's colour by today's rule: red when it names the one down address or a group
-     * does not answer at all ("This website: Not reachable" today); amber when every group with an
-     * outage is partly reachable, or the one it names is down only from the Matomo server (3a)
+     * The Now line's colour by today's rule: red when it names the one down address or a group does
+     * not answer at all ("This website: Not reachable" today); amber when every group with an
+     * outage is partly reachable, or the one it names is down only from the Matomo server
      */
     nowOutcome(): string {
       const down = this.groups.flatMap((g) => g.rows).filter((r) => r.outcome === 'down');
@@ -1646,8 +1668,8 @@ export default defineComponent({
     /**
      * The answer as shown: today's lines; on a past day, when something is down now, the full
      * "Now" line first (its dot, since when and why, as today's answer line), then that day's
-     * answer; else the day first and the current state in one muted "Now:" line (D2). Not
-     * checkable, no recent check or not measured are no outage: the day first.
+     * answer; else the day first and the current state in one muted "Now:" line. Not checkable, no
+     * recent check or not measured are no outage: the day first.
      */
     lines(): AnswerLine[] {
       if (!this.past) {
@@ -1655,30 +1677,41 @@ export default defineComponent({
       }
       if (this.downNow) {
         const rows = this.groups.flatMap((g) => g.rows);
-        // F1 (final review): one rule with today's lines: red when it names the down address or
-        // nothing answers, amber for a count of partly reachable addresses
+        // one rule with today's lines: red when it names the down address or nothing answers, amber
+        // for a count of partly reachable addresses
         return [{
           key: 'now',
           outcome: this.nowOutcome,
           text: translate('FeinwerkUptimeMonitor_UiNow', this.nowState),
           detail: this.downDetail(rows),
+          extras: this.nowExtras.map((extra) => ({ ...extra, after: ' ' })),
         }, this.past];
       }
       const mark = '\u0001';
       const fresh = this.checking || this.freshness !== '';
+      const { nowExtras } = this;
       const text = fresh
         ? translate('FeinwerkUptimeMonitor_UiNowChecked', this.nowQuiet, mark)
-        : translate('FeinwerkUptimeMonitor_UiNow', this.nowQuiet);
+        : translate('FeinwerkUptimeMonitor_UiNow', this.nowQuiet) + (nowExtras.length ? ', ' : '');
       const [before, after = ''] = text.split(mark);
       return [this.past, {
-        key: 'now', outcome: 'now', text: before, detail: '', now: true, after,
+        key: 'now',
+        outcome: 'now',
+        text: before,
+        detail: '',
+        now: true,
+        after,
+        // between the state and the freshness
+        extras: nowExtras.map((extra, i) => ({
+          ...extra, after: fresh || i < nowExtras.length - 1 ? ', ' : '',
+        })),
       }];
     },
     /**
-     * P4 (UI review of 5.4.0): the muted Now line's state. With addresses that cannot be checked
-     * now (their line shows today only) they stay in it: "Matomo reachable, 1 address not
-     * checkable", "Reachable, 2 addresses not checkable" when every group answers; when nothing
-     * can be checked, the state with its short reason (P1). Without them, nowState as before.
+     * The muted Now line's state. With addresses that cannot be checked now (their line shows today
+     * only) they stay in it: "Matomo reachable, 1 address not checkable", "Reachable, 2 addresses
+     * not checkable" when every group answers; when nothing can be checked, the state with its
+     * short reason. Without them, nowState as before.
      */
     nowQuiet(): string {
       const rows = this.groups.flatMap((g) => g.rows);
@@ -1747,7 +1780,7 @@ export default defineComponent({
     /** uptime Matomo, uptime website, the tracker's processing time, the soonest certificate */
     figures(): Figure[] {
       const out: Figure[] = [];
-      // the page shows the uptime of each group at the end of its strip (D3); without a strip here
+      // the page shows the uptime of each group at the end of its strip; without a strip here
       const stripped = (key: string) => this.isPage && this.strips.some((s) => s.key === key);
       const matomo = this.showMatomo && !stripped('matomo')
         ? this.lowerUptime(this.matomoRows, [...this.matomoUptimeRows, ...this.siteUptimeRows],
@@ -1771,6 +1804,14 @@ export default defineComponent({
           ...site,
         });
       }
+      if (this.isPage && this.past) {
+        // a past period: the current values are in the "Now" line (nowTracker); the period's own
+        // median is at the end of the tracker row, here only without that row
+        if (!this.trackerRow && this.trackerMedian) {
+          out.push(this.periodTracker);
+        }
+        return out;
+      }
       if (this.trackerTime) {
         out.push({
           key: 'tracker',
@@ -1781,19 +1822,12 @@ export default defineComponent({
           measured: null,
           side: '',
           note: this.trackerSlow ? this.limitNote : null,
+          subTitle: this.lastHour,
         });
       } else if (this.isPage) {
         // no tracking in the last hour: the median of the period shown, named as such
         if (this.trackerMedian) {
-          out.push({
-            key: 'tracker',
-            label: this.trackerLabel,
-            value: this.trackerMedian,
-            sub: this.trackerMedianLabel,
-            level: '',
-            measured: null,
-            side: '',
-          });
+          out.push(this.periodTracker);
         }
       } else if (this.showMatomo && this.sparkValues.length > 1) {
         // no tracking traffic in the last hour: the endpoint's response times per hour
@@ -1816,6 +1850,64 @@ export default defineComponent({
       }
       return out;
     },
+    /** the tracker's median of the period shown, named as such */
+    periodTracker(): Figure {
+      return {
+        key: 'tracker',
+        label: this.trackerLabel,
+        value: this.trackerMedian,
+        sub: this.trackerMedianLabel,
+        level: '',
+        measured: null,
+        side: '',
+      };
+    },
+    /**
+     * The page of a past day or period answers for that period: the tracker's last hour is said in
+     * its "Now" line, not as a key figure (the certificates are in the table).
+     */
+    nowTracker(): { text: string; title: string; slow: boolean } | null {
+      if (!this.isPage || !this.past || !this.showMatomo || !this.trackerTime) {
+        return null;
+      }
+      const text = translate('FeinwerkUptimeMonitor_UiNowTracker', this.trackerTime);
+      const { before, limit, after } = this.limitNote;
+      return {
+        text: keepUnits(this.trackerSlow ? `${text}, ${before}${limit}${after}` : text),
+        title: this.lastHour,
+        slow: this.trackerSlow,
+      };
+    },
+    /**
+     * What else is said about now on the page of a past period: the hints under today's addresses
+     * (a link to today), the tracker's last hour.
+     */
+    nowExtras(): NowExtra[] {
+      const out: NowExtra[] = [];
+      const hints = this.isPage && this.past
+        ? this.groups.flatMap((g) => g.rows).filter((r) => r.hinted).length : 0;
+      if (hints) {
+        out.push({
+          key: 'hints',
+          text: hints === 1 ? translate('FeinwerkUptimeMonitor_UiNowHintOne')
+            : translate('FeinwerkUptimeMonitor_UiNowHintMany', String(hints)),
+          href: this.config.embedded ? '' : this.pageUrl('day', 'today'),
+        });
+      }
+      if (this.nowTracker) {
+        out.push({ key: 'tracker', ...this.nowTracker });
+      }
+      return out;
+    },
+    /** the 60 minutes behind the tracker's last hour: "7:33 PM to 8:33 PM" */
+    lastHour(): string {
+      const processing = this.matomo?.processing;
+      if (!processing || !processing.from || !processing.to) {
+        return '';
+      }
+      const clock = (iso: string) => hourOf(iso, this.config.language, this.config.timezone || '');
+      return translate('FeinwerkUptimeMonitor_UiTimeSpan', clock(processing.from), clock(processing.to));
+    },
     /** the median processing time of real tracking requests in the last hour */
     trackerTime(): string {
       const processing = this.matomo?.processing;
@@ -1833,7 +1925,7 @@ export default defineComponent({
       const processing = this.matomo?.processing;
       return !!processing && processing.slow === true && typeof processing.limitMs === 'number';
     },
-    /** the note under a slow tracker figure, split around the limit so it can be a link (D3) */
+    /** the note under a slow tracker figure, split around the limit so it can be a link */
     limitNote(): LimitNote {
       const mark = '\u0001';
       const [before, after = ''] = translate('FeinwerkUptimeMonitor_UiAboveLimit', mark)
@@ -1842,35 +1934,46 @@ export default defineComponent({
       return { before, limit, after };
     },
     /**
-     * D1: how long the tracker was above the limit in the period shown, "12 hours above 1,000 ms"
-     * (days for longer periods): the row's cells whose hour or day the server judges slow
-     * (getResponseTimes slow, the rule of the key figure applied to each cell). '' when none is,
-     * for the checks' response times (the limit is the processing time's) and without the limit.
+     * How long the tracker was above the limit in the period shown, "12 hours above 1,000 ms":
+     * the row's hours the server judges slow (getResponseTimes slow, the rule of the key figure
+     * applied to each cell), for longer periods the slow hours of its days (slowHours), so a slow
+     * morning counts although the day's median is fine. With days older than 90 days, whose hourly
+     * values are gone, the days with a slow hour or median ("on 2 days at times above"). '' when
+     * none is, for the checks' response times (the limit is the processing time's) and without the
+     * limit.
      */
     trackerSlowCells(): string {
       const limit = this.matomo?.processing?.limitMs;
       if (!this.trackerRow || !this.seriesIsProcessing || typeof limit !== 'number') {
         return '';
       }
-      const count = this.trackerRow.points.filter((point) => !!point && point.slow === true).length;
+      const points = this.trackerRow.points.filter((point): point is SeriesPoint => !!point);
+      const hourly = this.trackerRow.timeline.grain === 'hour';
+      const known = hourly ? [] : points.filter((point) => typeof point.slowHours === 'number');
+      const byHours = known.length > 0 && known.length === points.length;
+      const count = byHours ? points.reduce((sum, point) => sum + (point.slowHours || 0), 0)
+        : points.filter((point) => point.slow === true || !!point.slowHours).length;
       if (!count) {
         return '';
       }
-      const unit = this.trackerRow.timeline.grain === 'hour' ? 'Hours' : 'Days';
+      // a longer period, the hours of only some of its days known: the days with any slow hour
+      const partly = known.length ? 'Partly' : 'Days';
+      const unit = hourly || byHours ? 'Hours' : partly;
       const ms = milliseconds(limit, this.config.language);
-      return keepUnits(count === 1 ? translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}One`, ms)
-        : translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}Many`, String(count), ms));
+      const text = count === 1 ? translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}One`, ms)
+        : translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}Many`, String(count), ms);
+      // "above 1,000 ms" stays together, as "12 hours" does
+      return keepHyphens(keepUnits(text.replace(` ${ms}`, `\u00a0${ms}`)));
     },
-    /** D2: the Matomo widget in a column narrower than ROWS_PX shows its figures as rows */
+    /** the Matomo widget in a column narrower than ROWS_PX shows its figures as rows */
     figureRows(): boolean {
       return this.config.variant === 'matomo' && this.slim;
     },
-    /** D2: the rows' order: the tracker first, then the uptime and the certificate */
+    /** the rows' order: the uptime, the tracker, the certificate */
     rowFigures(): Figure[] {
-      return [...this.figures.filter((f) => f.key === 'tracker'),
-        ...this.figures.filter((f) => f.key !== 'tracker')];
+      return this.figures;
     },
-    /** D2: the tracker row has its sparkline in front (the rows then keep a column for it) */
+    /** the tracker row has its sparkline, at the right end */
     rowSpark(): boolean {
       return this.figures.some((f) => f.key === 'tracker') && this.sparkValues.length > 1;
     },
@@ -1945,8 +2048,8 @@ export default defineComponent({
       ) => {
         const [local, external] = timelines;
         if (!this.isPage) {
-          // B4: a widget's one strip from both sides while the outside measured the group: a cell
-          // is up only when every side found every address up (as getTimeline source=all)
+          // a widget's one strip from both sides while the outside measured the group: a cell is up
+          // only when every side found every address up (as getTimeline source=all)
           const both = outside.strip && !!local && !!external;
           const timeline = both && local && external ? combineTimelines(local, external) : local;
           if (timeline && timeline.cells.length) {
@@ -1967,11 +2070,10 @@ export default defineComponent({
           }
           return;
         }
-        // the page with results from outside (P1): the group's strip, named once, and a thin lane
-        // from outside right under it only where the outside measured the group (B1), naming its
-        // share (B2); screen readers hear the side of each
-        // W7 (UI review): the lane says its share in short words ("from outside (1 of 2)"), its
-        // name for screen readers in full
+        // the page with results from outside: the group's strip, named once, and a thin lane from
+        // outside right under it only where the outside measured the group, naming its share;
+        // screen readers hear the side of each. The lane says its share in short words ("from
+        // outside (1 of 2)"), its name for screen readers in full
         type StripSide = [string, Timeline | null, 'local' | 'external', string, string, boolean];
         const sides: StripSide[] = [
           [key, local, 'local', this.showOutside ? translate('FeinwerkUptimeMonitor_UiFromServer') : '',
@@ -2001,8 +2103,8 @@ export default defineComponent({
             first = false;
           }
         });
-        // D1: of a group's two uptimes the lower one is bold, whichever row it is on, as in the
-        // widgets and the table; the other muted; the server's bold on a tie
+        // of a group's two uptimes the lower one is bold, whichever row it is on, as in the widgets
+        // and the table; the other muted; the server's bold on a tie
         const [server, lane] = out.slice(start).map((strip) => strip.uptime);
         if (server && lane) {
           const laneLower = lane.value !== server.value && lane.uptime < server.uptime;
@@ -2022,8 +2124,8 @@ export default defineComponent({
       }
       if (this.isPage) {
         // the page's one time axis with its marks: under the tracker row when there is one, else
-        // under the last strip (NIT 4; P1: the last lane); with results from outside each group
-        // after the first set apart (P1)
+        // under the last strip (the last lane); with results from outside each group after the
+        // first set apart
         out.forEach((strip, i) => {
           Object.assign(strip, {
             axis: !this.trackerRow && i === out.length - 1,
@@ -2033,7 +2135,7 @@ export default defineComponent({
       }
       return out;
     },
-    /** D2: the strips by group, a group's strip and its lane from outside together */
+    /** the strips by group, a group's strip and its lane from outside together */
     stripBlocks(): Array<{ key: string; strips: Strip[] }> {
       const out: Array<{ key: string; strips: Strip[] }> = [];
       this.strips.forEach((strip) => {
@@ -2049,12 +2151,12 @@ export default defineComponent({
     hasCerts(): boolean {
       return this.groups.some((g) => g.rows.some((r) => r.cert !== ''));
     },
-    /** D4: a period without any measurement shows no empty Uptime column */
+    /** a period without any measurement shows no empty Uptime column */
     hasUptime(): boolean {
       return this.groups.some((g) => g.rows.some((r) => r.uptime !== ''
         || (!!r.outside && r.outside.uptime !== '')));
     },
-    /** P2: the same columns with and without results from outside */
+    /** the same columns with and without results from outside */
     columnCount(): number {
       return 1 + (this.past ? 0 : 1) + (this.hasUptime ? 1 : 0) + (this.hasCerts ? 1 : 0);
     },
@@ -2092,8 +2194,8 @@ export default defineComponent({
         return '';
       }
       const names = listOf(failing.map((r) => r.label), this.config.language);
-      // 3a: every one of them only from the Matomo server, while the outside reaches it (one rule
-      // with the rows, sides.ts serverOnlyDown)
+      // every one of them only from the Matomo server, while the outside reaches it (one rule with
+      // the rows, sides.ts serverOnlyDown)
       const side = this.outside && failing.every((r) => r.serverOnlyDown) ? 'FromServer' : '';
       return translate(`FeinwerkUptimeMonitor_UiContainerDown${failing.length === 1 ? 'One' : 'Many'}${
         side}`, names);
@@ -2138,12 +2240,12 @@ export default defineComponent({
     whyAvailable(): boolean {
       return this.notCheckableExplained || this.notCheckableTooLarge || this.notCheckableNeedsIntl;
     },
-    /** B5: of those this server cannot reach, the ones the outside cannot check either */
+    /** of those this server cannot reach, the ones the outside cannot check either */
     notCheckableOutsideToo(): Row[] {
       return this.notCheckableRows.filter((r) => !r.tooLarge && !!r.outside
         && r.outside.outcome === 'not_checkable');
     },
-    /** B5, L8 review 7: no side can check any of them (the answer line says so too) */
+    /** no side can check any of them (the answer line says so too) */
     notCheckableEither(): boolean {
       const unreached = this.notCheckableRows.filter((r) => !r.tooLarge);
       return unreached.length > 0 && this.notCheckableOutsideToo.length === unreached.length;
@@ -2157,7 +2259,7 @@ export default defineComponent({
         if (!(this.config.isSuperUser && !this.config.embedded) && !this.config.allowPrivate) {
           parts.push(translate('FeinwerkUptimeMonitor_UiNotCheckableSettings'));
         }
-        // B5: the outside's reasons for those it cannot check either
+        // the outside's reasons for those it cannot check either
         if (this.notCheckableOutsideToo.length) {
           parts.push(translate('FeinwerkUptimeMonitor_UiNotCheckableOutsideHelp'));
         }
@@ -2167,20 +2269,20 @@ export default defineComponent({
       }
       if (this.notCheckableNeedsIntl) {
         parts.push(translate('FeinwerkUptimeMonitor_UiNotCheckableNeedsIntl'));
-        // UI review of 5.4.0, L5: what the server administrator can do
+        // what the server administrator can do
         if (this.serverHintsShown) {
           parts.push(translate('FeinwerkUptimeMonitor_UiNotCheckableNeedsIntlHint'));
         }
       }
-      // "4 MB" stays together (D4)
+      // "4 MB" stays together
       return keepUnits(parts.join(' '));
     },
     /**
-     * D2 (final review): only too large containers, which no server could check: without "from
-     * this server"; while results from outside show, "from the Matomo server" (follow-up W2)
+     * Only too large containers, which no server could check: without "from this server"; while
+     * results from outside show, "from the Matomo server"
      */
     notCheckableText(): string {
-      // L1: with results from outside, the one cause of them all, once
+      // with results from outside, the one cause of them all, once
       const reason = this.countReason;
       if (reason) {
         return this.notCheckableCount === 1
@@ -2189,7 +2291,7 @@ export default defineComponent({
             String(this.notCheckableCount), reason);
       }
       const anywhere = !this.notCheckableUnreached;
-      // B5: no side can check them: both named, as in the answer line
+      // no side can check them: both named, as in the answer line
       const side = this.showOutside ? 'FromServer' : '';
       let keys = [`UiNotCheckableOne${side}`, `UiNotCheckableMany${side}`];
       if (anywhere) {
@@ -2201,7 +2303,7 @@ export default defineComponent({
         ? translate(`FeinwerkUptimeMonitor_${keys[0]}`)
         : translate(`FeinwerkUptimeMonitor_${keys[1]}`, String(this.notCheckableCount));
     },
-    /** D1: the outage list's rows, overlapping outages of one group as one */
+    /** the outage list's rows, overlapping outages of one group as one */
     outageList(): OutageRow[] {
       return outageRows(this.incidents, !!this.past);
     },
@@ -2266,10 +2368,9 @@ export default defineComponent({
     keepHyphens,
     sideWords,
     /**
-     * UI review of 5.4.0, P1 and P3: why the server sends nothing for an address, in a few words.
-     * The server's configuration for super users only, never in an embed (L3): everyone else reads
-     * that the checks are switched off, and nothing about PHP. A name that needs intl: for
-     * everyone, as its reason behind "Why?" is.
+     * Why the server sends nothing for an address, in a few words. The server's configuration for
+     * super users only, never in an embed: everyone else reads that the checks are switched off,
+     * and nothing about PHP. A name that needs intl: for everyone, as its reason behind "Why?" is.
      */
     shortReason(note: string | null): string {
       if (note === 'needs_intl') {
@@ -2285,8 +2386,8 @@ export default defineComponent({
       return '';
     },
     /**
-     * P1: the one short reason that every address of rows that cannot be checked shares; '' when
-     * they differ, one has none (a firewall, a container too large) or the outside cannot check it
+     * The one short reason that every address of rows that cannot be checked shares; '' when they
+     * differ, one has none (a firewall, a container too large) or the outside cannot check it
      * either (the line then names both sides)
      */
     reasonOf(rows: Row[]): string {
@@ -2294,16 +2395,15 @@ export default defineComponent({
         .map((r) => (r.outside && r.outside.outcome === 'not_checkable' ? '' : r.server.reason || ''));
       return reasons.length && reasons.every((r) => r !== '' && r === reasons[0]) ? reasons[0] : '';
     },
-    /** P1: the group's answer line names the one reason nothing of it can be checked */
+    /** the group's answer line names the one reason nothing of it can be checked */
     namesReason(group: Group): boolean {
       return group.state.outcome === 'not_checkable' && group.reason !== '';
     },
     /**
-     * Quick UI review before 5.4.0, L1: with results from outside, the short reasons a line on the
-     * screen names, so that the server's cells with one of them leave it out: each answer line's
-     * (P1), else the count line's, the one reason every address it counts shares (reasonOf). None
-     * on a past day (no count line, no Response cells) and without results from outside (P3: each
-     * cell names its own)
+     * With results from outside, the short reasons a line on the screen names, so that the server's
+     * cells with one of them leave it out: each answer line's, else the count line's, the one
+     * reason every address it counts shares (reasonOf). None on a past day (no count line, no
+     * Response cells) and without results from outside (each cell names its own)
      */
     screenReasons(groups: Group[]): string[] {
       // a past day as past() has it, without reading it: its answer reads the groups
@@ -2328,13 +2428,12 @@ export default defineComponent({
       return down.length ? down : group.rows;
     },
     /**
-     * Polish before 5.4.0: an address of a group whose answer line names its reason (namesReason,
-     * 'group') says only "Not checkable"; its words with the reason (P3) become the cell's tooltip.
-     * L1 ('screen', another group's answer line or the count line names the reason): a server
-     * that cannot check the address for one of those reasons says "Not checkable from the Matomo
-     * server" in one line and "Not checkable" on its side line, also where the outside reaches it,
-     * the reason in the tooltip. The reason stays on the server's side for the past day's Now line
-     * (reasonOf).
+     * An address of a group whose answer line names its reason (namesReason, 'group') says only
+     * "Not checkable"; its words with the reason become the cell's tooltip. 'screen' (another
+     * group's answer line or the count line names the reason): a server that cannot check the
+     * address for one of those reasons says "Not checkable from the Matomo server" in one line and
+     * "Not checkable" on its side line, also where the outside reaches it, the reason in the
+     * tooltip. The reason stays on the server's side for the past day's Now line (reasonOf).
      */
     withReasonAbove(row: Row, where: 'group' | 'screen', reasons: string[] = []): Row {
       const cannot = where === 'group' ? row.outcome === 'not_checkable'
@@ -2344,8 +2443,8 @@ export default defineComponent({
       }
       const server: Side = { ...row.server, reasonAbove: where };
       if (row.outcome !== 'not_checkable') {
-        // L1: the outside reaches it: the row's own words are the outside's, the server's side
-        // line leaves the reason to the line that names it
+        // the outside reaches it: the row's own words are the outside's, the server's side line
+        // leaves the reason to the line that names it
         return { ...row, server, textTitle: namedCause(row.server) };
       }
       return {
@@ -2356,11 +2455,11 @@ export default defineComponent({
         textTitle: row.text,
       };
     },
-    /** B4: a measured share is shown below MEASURED_SHOWN %, compared as it reads (rounded) */
+    /** a measured share is shown below MEASURED_SHOWN %, compared as it reads (rounded) */
     measuredVisible(measured: number): boolean {
       return Math.round(measured) < MEASURED_SHOWN;
     },
-    /** the certificate all rows share (same days and level), else null (B2) */
+    /** the certificate all rows share (same days and level), else null */
     sharedCert(rows: Row[]): { text: string; level: string } | null {
       const first = rows[0];
       if (!first || first.certDays === null) {
@@ -2381,17 +2480,17 @@ export default defineComponent({
       const { period } = this;
       const requests: Promise<unknown>[] = [];
       const open: Promise<Incident[]>[] = [];
-      // L8 review of 5.3.0: without the outages open now nothing reads as one-sided (fail closed)
+      // without the outages open now nothing reads as one-sided (fail closed)
       let openFailed = false;
       const noneOpen = () => {
         openFailed = true;
         return [] as Incident[];
       };
-      // outages from outside only while their source delivers (B10): else the page as before
+      // outages from outside only while their source delivers: else the page as before
       const source = this.incidentSource;
-      // review of the 5.3.0 fixes, SHOULD 1: with results from outside also the outages ended since
-      // yesterday (the one-sided rule); a list cut at the limit is not known either. Without a
-      // source the request for the outages open now, as before
+      // with results from outside also the outages ended since yesterday (the one-sided rule); a
+      // list cut at the limit is not known either. Without a source the request for the outages
+      // open now, as before
       const current = (id: number, timezoneOf: number) => (this.outside
         ? api.recentIncidents(id, timezoneOf).then((list) => {
           if (list.length >= RECENT_LIMIT) {
@@ -2407,7 +2506,7 @@ export default defineComponent({
         // the strip is an addition: without it the page still answers
         requests.push(api.timeline(idSite, period, 'matomo').catch(() => null)
           .then((t) => { this.matomoTimeline = t; }));
-        // B4: the widgets too, for their strip and uptime from both sides
+        // the widgets too, for their strip and uptime from both sides
         if (this.outside) {
           requests.push(api.timeline(idSite, period, 'matomo', 'external').catch(() => null)
             .then((t) => { this.matomoOutsideTimeline = t; }));
@@ -2489,8 +2588,8 @@ export default defineComponent({
       const zone = this.config.idSite;
       // the page's row: one value for each cell of the strip
       const grain = this.isPage ? 'timeline' : '';
-      // UI review of 5.6.0, L1: only an answer without a value says that there was no tracking; a
-      // request that failed shows nothing instead (no row, no figure of the checks)
+      // only an answer without a value says that there was no tracking; a request that failed shows
+      // nothing instead (no row, no figure of the checks)
       return api.responseTimes(0, period, 'processing', zone, grain)
         .then((points) => {
           if (points.some((p) => p.p50Ms !== null)) {
@@ -2555,9 +2654,9 @@ export default defineComponent({
       }
     },
     /**
-     * One address of a group; sides: the group shows results from outside (B1), so the address has
-     * its outside side. On a screen with results from outside the server's words are short ("Not
-     * checkable") and the cells name the side where needed (P2, sides.ts)
+     * One address of a group; sides: the group shows results from outside, so the address has its
+     * outside side. On a screen with results from outside the server's words are short ("Not
+     * checkable") and the cells name the side where needed (sides.ts)
      */
     row(target: TargetStatus, uptimeRows: UptimeRow[], sides = false): Row {
       const of = (source: string) => uptimeRows.find((r) => r.targetKey === target.targetKey
@@ -2571,16 +2670,15 @@ export default defineComponent({
       // nothing to the dot, the answer and the freshness; its cell still says so
       const counted = outside && outside.outcome !== 'not_checkable' ? outside : null;
       const outcome = combined(server.outcome, outside ? outside.outcome : null);
-      // L8 review of 5.3.0: each side's outage open for the address and since when (sides.ts
-      // aloneDown); not known when they could not be loaded
+      // each side's outage open for the address and since when (sides.ts aloneDown); not known when
+      // they could not be loaded
       const outages = (external: boolean) => this.openIncidents
         .filter((i) => i.type === 'outage' && i.targetKey === target.targetKey
           && (i.source === 'external') === external);
       const opened = (external: boolean) => outages(external).filter((i) => i.open)
         .map((i) => i.start)
         .sort();
-      // review of the 5.3.0 fixes: the end of each side's latest ended outage (SHOULD 1) and the
-      // server's margin (SHOULD 2)
+      // the end of each side's latest ended outage and the server's margin
       const ended = (external: boolean) => outages(external)
         .map((i) => (i.open ? '' : i.end || ''))
         .sort()
@@ -2617,8 +2715,8 @@ export default defineComponent({
         outageEnd: ended(true),
         margin,
       } : null;
-      // L8 review 8: a past day's dot follows that day's results from outside whenever there are
-      // any, also when the outside cannot check the address now
+      // a past day's dot follows that day's results from outside whenever there are any, also when
+      // the outside cannot check the address now
       const day = outside && outside.dayOutcome !== 'none' ? outside : null;
       let { dayOutcome } = server;
       if (day && (server.dayOutcome === 'partial' || day.dayOutcome === 'partial')) {
@@ -2626,30 +2724,35 @@ export default defineComponent({
       } else if (day && day.dayOutcome === 'up') {
         dayOutcome = 'up';
       }
+      // a past day's address says nothing about now: there the "Now" line counts the hints
+      const hint = hintOf(local);
       return {
         key: target.targetKey,
         label: targetLabel(target),
         outcome,
-        // 3a: down only from the Matomo server while the outside reaches it: amber, still down
+        // down only from the Matomo server while the outside reaches it: amber, still down
         tone: toneOf(serverSide, outsideSide),
         serverOnlyDown: serverOnlyDown(serverSide, outsideSide),
-        // one line's words; with results from outside the first line of the cell (P2)
+        // one line's words; with results from outside the first line of the cell
         text: twoSided ? responseLines(serverSide, outsideSide)[0].text : server.text,
-        // B3: the address as entered, an international name also in its ASCII form
+        // the address as entered, an international name also in its ASCII form
         title: addressTitle(target.url, targetLabel(target)),
         uptime: server.uptime,
         cert: target.certificate ? this.certText(target.certificate) : '',
         certLevel: target.certificate ? target.certificate.level : '',
         certDays: target.certificate ? target.certificate.daysLeft : null,
         // the newer of the two sides' current results; a result of the server that sent nothing is
-        // no check (UI review of 5.4.0, B2)
+        // no check
         checkedAt: [NOTHING_SENT.includes(server.note || '') ? '' : server.checkedAt,
           counted ? counted.checkedAt : ''].sort().pop() || '',
         host: hostOf(target.url),
-        // D1: a past day's dot follows that day's uptime: all of it, part of it, nothing measured
+        // a past day's dot follows that day's uptime: all of it, part of it, nothing measured
         dayOutcome,
         tooLarge: server.tooLarge,
         serverNote: server.note,
+        hint: !this.past && hint ? hint.text : '',
+        hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
+        hinted: !!hint,
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
         server: serverSide,
@@ -2672,7 +2775,7 @@ export default defineComponent({
       let title = '';
       let reason = '';
       if (!state) {
-        // B2: no result from outside may never come (a limit, an address it skips): not "yet"
+        // no result from outside may never come (a limit, an address it skips): not "yet"
         text = translate(fromOutside ? 'FeinwerkUptimeMonitor_UiNotChecked'
           : 'FeinwerkUptimeMonitor_UiNotMeasuredYet');
       } else if (state.stale) {
@@ -2682,18 +2785,18 @@ export default defineComponent({
       } else if (state.outcome === 'up') {
         text = milliseconds(state.responseMs, language);
       } else if (state.outcome === 'not_checkable') {
-        // D2 (final review): a container larger than 4 MB says so in a few words
+        // a container larger than 4 MB says so in a few words
         // both sides shown: their headings say from where, the cell says it in two words
         let words = translate(short ? 'FeinwerkUptimeMonitor_UiNotCheckableShort'
           : 'FeinwerkUptimeMonitor_UiNotCheckable');
-        // UI review of 5.4.0, P3: the server's short reason; with both sides on the screen in its
-        // own field (sides.ts sideWords), so the sides agree and split as before
+        // the server's short reason; with both sides on the screen in its own field (sides.ts
+        // sideWords), so the sides agree and split as before
         reason = fromOutside ? '' : this.shortReason(state.note);
         if (reason && !short) {
           words = translate('FeinwerkUptimeMonitor_UiNotCheckableCause', reason);
         }
         if (state.note === 'too_large') {
-          // UI review of 5.3.0, L3: "(over 4 MB)" stays whole
+          // "(over 4 MB)" stays whole
           words = keepBrackets(keepUnits(translate('FeinwerkUptimeMonitor_UiTooLargeToCheck')));
         }
         text = words;
@@ -2722,7 +2825,7 @@ export default defineComponent({
         reason,
       };
     },
-    /** B5: "Not checkable from outside: a private or reserved address, or a port ..." */
+    /** "Not checkable from outside: a private or reserved address, or a port ..." */
     outsideReason(state: TargetState): string {
       const key = state.error ? OUTSIDE_REASONS[state.error] : undefined;
       const reason = key ? translate(`FeinwerkUptimeMonitor_${key}`) : causeText(state.error, null);
@@ -2731,9 +2834,9 @@ export default defineComponent({
         : translate('FeinwerkUptimeMonitor_UiNotCheckableFromOutside');
     },
     /**
-     * B1: what a group has from outside (only while a source of such results is active): a strip
-     * when the outside measured some of the period; its cells when it has any result for one of
-     * its addresses (also that it cannot check it), an uptime in the period or a strip
+     * What a group has from outside (only while a source of such results is active): a strip when
+     * the outside measured some of the period; its cells when it has any result for one of its
+     * addresses (also that it cannot check it), an uptime in the period or a strip
      */
     outsideOf(targets: TargetStatus[], uptimeRows: UptimeRow[], timeline: Timeline | null):
       GroupOutside {
@@ -2749,8 +2852,8 @@ export default defineComponent({
       return { cells, strip };
     },
     /**
-     * B2: "from outside", or "from outside, 1 of 4 addresses" when it covers less than the server;
-     * short: the lane's label, "from outside (1 of 4)", its brackets kept together (W7)
+     * "from outside", or "from outside, 1 of 4 addresses" when it covers less than the server;
+     * short: the lane's label, "from outside (1 of 4)", its brackets kept together
      */
     outsideVantage(rows: Row[], short = false): string {
       const outside = this.measurableCount(rows, 'external');
@@ -2766,9 +2869,9 @@ export default defineComponent({
     },
     /**
      * What failed, for the answer line: the server's words; with results from outside, where it
-     * failed when one side alone finds the address down ("HTTP 502, from outside"; L8 review of
-     * 5.3.0: by sides.ts aloneDown, so no side is named while the other has not checked it since
-     * the failure began or still sees an outage of its own)
+     * failed when one side alone finds the address down ("HTTP 502, from outside"; by sides.ts
+     * aloneDown, so no side is named while the other has not checked it since the failure began or
+     * still sees an outage of its own)
      */
     causeOf(server: Side, outside: Side | null): string {
       if (!outside || server.outcome === 'down') {
@@ -2782,32 +2885,32 @@ export default defineComponent({
         ? `${outside.text}, ${translate('FeinwerkUptimeMonitor_UiFromOutside')}` : outside.text;
     },
     /**
-     * D2: the sides of a table row they disagree on, in order, for its sub-rows (sides.ts split,
-     * the narrow list's rule); null where one line says it all
+     * The sides of a table row they disagree on, in order, for its sub-rows (sides.ts split, the
+     * narrow list's rule); null where one line says it all
      */
     splitOf(row: Row): Side[] | null {
       return this.showOutside && row.outside ? split(row.server, row.outside, !!this.past) : null;
     },
-    /** D2: a sub-row's name, "Matomo server" or "Outside" (the server's name whole, W8) */
+    /** a sub-row's name, "Matomo server" or "Outside" (the server's name whole) */
     sideName(side: Side): string {
       return keepServer(translate(side.key === 'server' ? 'FeinwerkUptimeMonitor_UiSourceServer'
         : 'FeinwerkUptimeMonitor_UiSourceOutside'));
     },
-    /** D2: a sub-row's uptime; "Not measured" on a past day where nothing was */
+    /** a sub-row's uptime; "Not measured" on a past day where nothing was */
     subUptime(side: Side): string {
       return this.uptimeOrNone(side.uptime);
     },
-    /** an Uptime cell's value; "Not measured" on a past day where nothing was (D2, R1) */
+    /** an Uptime cell's value; "Not measured" on a past day where nothing was */
     uptimeOrNone(uptime: string): string {
       return uptime || (this.past ? translate('FeinwerkUptimeMonitor_UiNotMeasured') : '');
     },
-    /** D2 with NIT 3: the outside's words only while it has a current answer */
+    /** the outside's words only while it has a current answer */
     hasWords(side: Side): boolean {
       return side.key === 'server' || speaks(side);
     },
     /**
-     * D2: a sub-row's response in red for a failure, amber for 3a; muted for a side's "up" that
-     * the one-sided rule does not count (quick UI review before 5.3.0, QL2); '' otherwise
+     * A sub-row's response in red for a failure, amber when only the Matomo server finds the
+     * address down; muted for a side's "up" that the one-sided rule does not count; '' otherwise
      */
     failureTone(side: Side, row: Row): string {
       const other = side.key === 'server' ? row.outside : row.server;
@@ -2817,20 +2920,32 @@ export default defineComponent({
       }
       return uncounted(side, other) ? 'fwum-line--muted' : '';
     },
-    /** P2: the Response cell's lines (sides.ts) */
+    /** the Response cell's lines (sides.ts) */
     responseLinesOf(row: Row): Line[] {
       return responseLines(row.server, row.outside);
     },
-    /** W5: an agreeing row's value from outside, for screen readers (sides.ts aside) */
+    /** an agreeing row's value from outside, for screen readers (sides.ts aside) */
     asideOf(row: Row): string {
       return aside(row.server, row.outside);
     },
-    /** D2: a figure's label in its row: the tracker's short name before its clause */
-    rowLabel(figure: Figure): string {
-      return figure.key === 'tracker' && figure.value
-        ? translate('FeinwerkUptimeMonitor_UiTrackerRow') : figure.label;
+    /** a figure row's words around its value: "100 % Uptime", "Certificate 63 days" */
+    rowWords(figure: Figure): { before: string; after: string } {
+      if (figure.key === 'cert') {
+        const mark = '\u0001';
+        const [before, after = ''] = translate('FeinwerkUptimeMonitor_UiCertificateValue', mark)
+          .split(mark);
+        return { before, after };
+      }
+      if (!figure.value) {
+        return { before: figure.label, after: '' };
+      }
+      return {
+        before: '',
+        after: ` ${figure.key === 'tracker' ? translate('FeinwerkUptimeMonitor_UiTrackerRow')
+          : figure.label}`,
+      };
     },
-    /** one strip's HourStrip (a row, or a pair's strip on a narrow page: D2) */
+    /** one strip's HourStrip (a row, or a pair's strip on a narrow page) */
     stripProps(strip: Strip): StripProps {
       return {
         cells: strip.timeline.cells,
@@ -2843,21 +2958,21 @@ export default defineComponent({
         small: !this.isPage,
         lane: strip.lane,
         axis: strip.axis,
-        // the page's axis has the tracker row's marks, every second one on a narrow page (NIT 4)
+        // the page's axis has the tracker row's marks, every second one on a narrow page
         marks: this.isPage,
         narrow: this.narrow,
         now: this.tick,
         end: strip.timeline.end || '',
       };
     },
-    /** P2: the Uptime cell's lines (sides.ts) */
+    /** the Uptime cell's lines (sides.ts) */
     uptimeLinesOf(row: Row): Line[] {
       return uptimeLines(row.server, row.outside, !!this.past);
     },
     /**
-     * P2: what each side says, as the Response cell's tooltip (the detail one line leaves out); the
-     * outside's reason when it cannot check the address (B5); the server's words with the reason
-     * the group's answer line names (polish before 5.4.0, textTitle)
+     * What each side says, as the Response cell's tooltip (the detail one line leaves out); the
+     * outside's reason when it cannot check the address; the server's words with the reason the
+     * group's answer line names (textTitle)
      */
     responseTitle(row: Row): string | undefined {
       if (!row.outside) {
@@ -2871,10 +2986,9 @@ export default defineComponent({
       return `${server}\n${outside}`;
     },
     /**
-     * D3: the certificate figure under its days: the host when the figure stands for all the
-     * addresses and every one of them has that host (UI review of 5.6.0, L6: viewers get Matomo's
-     * addresses without their URLs, so no host names them all), else the address whose certificate
-     * expires first
+     * The certificate figure under its days: the host when the figure stands for all the addresses
+     * and every one of them has that host (viewers get Matomo's addresses without their URLs, so no
+     * host names them all), else the address whose certificate expires first
      */
     certFigureSub(withCert: Row[], soonest: Row): string {
       const shared = withCert.every((r) => r.certDays === soonest.certDays
@@ -2895,9 +3009,9 @@ export default defineComponent({
           : { outcome: 'none', text: translate('FeinwerkUptimeMonitor_UiNotMeasuredYet') };
       }
       const count = (outcome: string) => rows.filter((r) => r.outcome === outcome).length;
-      // 3a: every address that is down only from the Matomo server, while the outside reaches it:
+      // every address that is down only from the Matomo server, while the outside reaches it:
       // amber, "not reachable from the Matomo server"; the answer line's cause names the side else
-      // W2: while results from outside show, "Not checkable from the Matomo server", as the cells
+      // while results from outside show, "Not checkable from the Matomo server", as the cells
       const state = sidedStatusOf({
         total: rows.length,
         off: 0,
@@ -2934,8 +3048,7 @@ export default defineComponent({
           : dateTime(starts[0], this.config.language, this.config.timezone || '');
         parts.push(translate('FeinwerkUptimeMonitor_UiSince', since));
       }
-      // 3a: when every one of them fails only from the Matomo server, the line before names the
-      // side
+      // when every one of them fails only from the Matomo server, the line before names the side
       const cause = down.every((r) => r.serverOnlyDown) ? down[0].server.text
         : (down[0].cause ?? down[0].text);
       if (cause) {
@@ -2944,11 +3057,11 @@ export default defineComponent({
       return parts.join(' ');
     },
     /**
-     * The group's uptime from its hour strip (F1): reachable seconds / measured seconds of the
-     * cells up to now, exact and the same as the strip by construction; measured share = measured
-     * seconds / seconds of the period up to now of the addresses this server can check, as the
-     * strip's tooltip counts. Without the strip: the addresses' uptimes weighted by how long each
-     * was measured, rounded to 3 decimals (float sums never show 99.99 % for 100 %).
+     * The group's uptime from its hour strip: reachable seconds / measured seconds of the cells up
+     * to now, exact and the same as the strip by construction; measured share = measured seconds /
+     * seconds of the period up to now of the addresses this server can check, as the strip's
+     * tooltip counts. Without the strip: the addresses' uptimes weighted by how long each was
+     * measured, rounded to 3 decimals (float sums never show 99.99 % for 100 %).
      */
     uptimeOf(
       rows: Row[],
@@ -2991,7 +3104,7 @@ export default defineComponent({
       };
     },
     /**
-     * B4: a group's uptime figure: the server's, or the outside's when the group has results from
+     * A group's uptime figure: the server's, or the outside's when the group has results from
      * outside and that side is lower (or the only one), named "from outside"
      */
     lowerUptime(
@@ -3018,9 +3131,9 @@ export default defineComponent({
     /**
      * measurable() without its floor of 1: from outside, the addresses with a result it can check
      * now, and on a past day those with an uptime that day (today an address the outside stopped
-     * checking has hours earlier today, but no longer counts: L8 review 1). Today without any such
-     * result (the outside stopped checking all of them), those with an uptime today: never "0 of 2
-     * addresses" next to a measured lane (review of the 5.2.0 fixes, NIT 2)
+     * checking has hours earlier today, but no longer counts). Today without any such result (the
+     * outside stopped checking all of them), those with an uptime today: never "0 of 2 addresses"
+     * next to a measured lane
      */
     measurableCount(rows: Row[], source: 'local' | 'external'): number {
       if (source === 'external') {
@@ -3043,6 +3156,24 @@ export default defineComponent({
         ? translate('FeinwerkUptimeMonitor_UiCertificateDay')
         : translate('FeinwerkUptimeMonitor_UiCertificateDays', String(cert.daysLeft)));
     },
+    /**
+     * Where an admin of the website changes an address stored with http: Matomo's default comes
+     * from the website's URL (Administration > Websites > Manage, the link opens the website's
+     * form), so it changes there; one set by hand in the panel behind the pencil. '' for everyone
+     * else and in an embed.
+     */
+    changeUrl(target: TargetStatus): string {
+      if (!this.config.isAdmin || this.config.embedded || target.urlSource !== 'default') {
+        return '';
+      }
+      return `?${MatomoUrl.stringify({
+        module: 'SitesManager',
+        action: 'index',
+        idSite: String(this.config.idSite),
+        period: this.period.period,
+        date: this.period.date,
+      })}#?editsiteid=${this.config.idSite}`;
+    },
     /** Visitors > Uptime of this website for a period and date */
     pageUrl(period: string, date: string): string {
       const params = { idSite: String(this.config.idSite), period, date };
@@ -3052,8 +3183,8 @@ export default defineComponent({
         })}`;
     },
     /**
-     * D4 (final review): the addresses of the day's outages, each group named once, "Matomo:
-     * JavaScript tracker, Interface and Tracker endpoint", then the website's
+     * The addresses of the day's outages, each group named once, "Matomo: JavaScript tracker,
+     * Interface and Tracker endpoint", then the website's
      */
     namedOutages(outages: Incident[]): string {
       const { language } = this.config;

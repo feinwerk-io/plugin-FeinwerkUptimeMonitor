@@ -22,9 +22,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\ContainerSource;
 
 /**
- * The seam for results checked from outside (spec 9): the paid Pro plugin reads the targets and writes hour rows,
- * outages with their exact start and end, and the latest state per target, always with source `external`. The free
- * plugin itself never calls the outside service. A shared interface: change only with VERSION and an announcement.
+ * The seam for results checked from outside: the paid Pro plugin reads the targets and writes hour rows, outages with
+ * their exact start and end, and the latest state per target, always with source `external`. The free plugin itself
+ * never calls the outside service. A shared interface: change only with VERSION and an announcement.
  *
  * VERSION 2: targets(); writeHours() also recomputes the day rows of the past days it wrote; sources()
  * gives every entry the same keys, with settingsUrl, alerts (whether the source itself sends alerts for outages;

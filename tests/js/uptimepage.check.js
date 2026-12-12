@@ -583,12 +583,14 @@ function pageSetup(en, nowIso, others) {
             // rows (value, label and the muted clause as seen, the clause with what screen readers hear too, a sparkline);
             // NIT 4 which strips carry an axis, and its classes
             limitLinks: Array.from(root.querySelectorAll('a.fwum-limit-link')).map((a) => [clean(a), a.getAttribute('href'), a.getAttribute('title')]),
-            figureRows: Array.from(root.querySelectorAll('dl.fwum-figrows > div')).map((d) => [flat(d.querySelector('.fwum-figrows__value')),
-                flat(d.querySelector('dt')), !!d.querySelector('.fwum-figrows__spark svg')]),
-            figureRowsHeard: Array.from(root.querySelectorAll('dl.fwum-figrows > div > dt')).map((dt) => dt.textContent.replace(/\s+/g, ' ').trim()),
-            figureRowsSpark: (() => { const dl = root.querySelector('dl.fwum-figrows'); return dl ? dl.classList.contains('has-spark') : null; })(),
-            figureRowValueClasses: Array.from(root.querySelectorAll('dl.fwum-figrows .fwum-figrows__value')).map((e) => e.className),
-            figureRowSparkSizes: Array.from(root.querySelectorAll('dl.fwum-figrows .fwum-figrows__spark svg')).map((e) => [e.getAttribute('width'), e.getAttribute('height')]),
+            figureRows: Array.from(root.querySelectorAll('ul.fwum-figrows > li')).map((d) => {
+                const value = flat(d.querySelector('.fwum-figrows__value'));
+                const text = flat(d.querySelector('.fwum-figrows__text'));
+                return [value, value ? text.replace(value, '').trim() : text, !!d.querySelector('svg.fwum-figrows__spark')];
+            }),
+            figureRowsHeard: Array.from(root.querySelectorAll('ul.fwum-figrows > li > .fwum-figrows__text')).map((e) => e.textContent.replace(/\s+/g, ' ').trim()),
+            figureRowValueClasses: Array.from(root.querySelectorAll('ul.fwum-figrows .fwum-figrows__value')).map((e) => e.className),
+            figureRowSparkSizes: Array.from(root.querySelectorAll('ul.fwum-figrows svg.fwum-figrows__spark')).map((e) => [e.getAttribute('width'), e.getAttribute('height')]),
             axisStrips: Array.from(root.querySelectorAll('.fwum-strips .fwum-strip')).map((e) => !!e.querySelector('.fwum-strip__axis')),
             axisClasses: Array.from(root.querySelectorAll('.fwum-strip__axis')).map((e) => e.className),
         };
@@ -2895,7 +2897,8 @@ async function trackerHours(browser) {
         ['Tracker processing time', '42 ms', 'median of the hours shown']);
     s = await mounted(browser, day({ processing: null, period: 'week', date: '2026-11-26', cellsAt: WEEK,
         series: { processing: daily('2026-11-23T00:00:00Z', [40, 41, 50, 45]) } }));
-    check('tracker figure: a week: the median of the days', s.figures[0], ['Tracker processing time', '41 ms', 'median of the days shown']);
+    check('tracker figure: a week: the median of the days is at the row\'s end, no key figure', [s.tracker && s.tracker.end.slice(1), s.figures],
+        [['41 ms', 'median of the days shown'], []]);
     const CHECKS = { processing: [], tracker: hourly(TODAY, [20, 22, 21], (v) => v + 8).concat([point(TODAY, 999, 999, 999, 60, 'external')]) };
     s = await mounted(browser, day({ processing: null, series: CHECKS, config: { queuedTracking: true } }));
     check('tracker figure: no tracking in the period: the endpoint\'s, named as such', s.figures[0],
@@ -3002,11 +3005,11 @@ async function trackerHours(browser) {
         s.seriesRequests.map((r) => [r.targetKey, 'grain' in r]), s.notes.includes(QUEUED)],
     [[['Tracker endpoint response time per hour (median)']], 1, [['processing', false], ['tracker', false]], false]);
     s = await mounted(browser, widget({ width: 380 }));
-    check('small widget, narrow (D2): the same request, the figure as a row with its sparkline', [s.seriesRequests, s.figureRows[0]],
+    check('small widget, narrow (D2): the same request, the figure as a row with its sparkline', [s.seriesRequests, s.figureRows[1]],
         [[{ idSite: 0, period: 'day', date: 'today', targetKey: 'processing', timezoneOf: 1 }], ['43 ms', 'Tracker, median of the last hour', true]]);
     s = await mounted(browser, widget({ width: 380, processing: null, series: CHECKS }, { queuedTracking: true }));
     check('small widget, narrow (D2): the checks\' response times as a row without a value, no queued note',
-        [s.figureRows[0], s.notes.includes(QUEUED)], [[null, 'Tracker endpoint response time per hour (median)', true], false]);
+        [s.figureRows[1], s.notes.includes(QUEUED)], [[null, 'Tracker endpoint response time per hour (median)', true], false]);
     s = await mounted(browser, day({ width: 380, config: { variant: 'site' } }));
     check('small widget of the website: no series request, as before', [s.seriesRequests, s.tracker], [[], null]);
 }
@@ -3027,8 +3030,7 @@ async function listLimit(browser) {
         cellsAt: { grain: 'day', days: 'utc', end: '2027-01-01T00:00:00Z', starts: startsOf('2026-01-01T00:00:00Z', 365, 86400000) } }));
     check('list limit: a year of the tracker row: every day has its bar', s.tracker && [s.tracker.bars.filter((b) => b !== '').length, s.tracker.texts[329]],
         [330, 'Nov 26: median 60 ms, 95% up to 90 ms, maximum 120 ms, 12 requests measured']);
-    check('list limit: ... its end and the key figure are those of all days', [s.tracker && s.tracker.end[1], s.figures[0]],
-        ['60 ms', ['Tracker processing time', '60 ms', 'median of the days shown']]);
+    check('list limit: ... its end is that of all days', s.tracker && s.tracker.end.slice(1), ['60 ms', 'median of the days shown']);
 
     // the outages of a day: 150 of them, one minute every four
     const outages = Array.from({ length: 150 }, (x, n) => ({ idSite: 1, targetKey: WEB, kind: 'web', start: iso(Date.parse('2026-11-25T01:00:00Z') + n * 240000),
@@ -3102,7 +3104,7 @@ async function review560(browser) {
     check('L1 the small widget: no figure of the checks either', [tracker(s), s.sparks, s.figures.length > 0], [[], 0, true]);
     s = await mounted(browser, scenario({ width: 380, config: { variant: 'matomo' }, processing: null, series: CHECKS, failSeries: ['processing'] }));
     check('L1 the small widget, narrow (D2 of the quick UI review of 5.7.0): no row of the checks either, no sparkline',
-        [s.figureRows.filter((r) => r[1].indexOf('Tracker') === 0), s.figureRowsSpark, s.figureRows.length > 0], [[], false, true]);
+        [s.figureRows.filter((r) => r[1].indexOf('Tracker') === 0), s.figureRowSparkSizes, s.figureRows.length > 0], [[], [], true]);
 
     // L3: the cron hint's link leads to the cron row of the admin page, below its list, with the focus; only with that hash
     const row = (idSite) => ({ idSite, name: idSite ? 'Website ' + idSite : 'Matomo', timezone: 'UTC', targets: 1, off: 0, up: 1, down: 0, notCheckable: 0,
@@ -3256,8 +3258,8 @@ async function release570(browser) {
         ['00:00', '06:00', '12:00', '18:00', '23:00']);
     check('P2 a fixed offset (UTC-5.5)', await axis(day('2026-03-14T05:30:00Z', 24, { date: '2026-03-14', config: { timezone: 'UTC-5.5' } })),
         ['12:00 AM', '6:00 AM', '12:00 PM', '6:00 PM', '11:00 PM']);
-    check('P2 Havana, midnight comes twice: marked once', await axis(day('2026-11-01T04:00:00Z', 25, { date: '2026-11-01', config: { timezone: 'America/Havana', language: 'de' } })),
-        ['00:00 GMT-4', '06:00', '12:00', '18:00', '23:00']);
+    check('P2 Azores, midnight comes twice: marked once', await axis(day('2026-10-25T00:00:00Z', 25, { date: '2026-10-25', config: { timezone: 'Atlantic/Azores', language: 'de' } })),
+        ['00:00 GMT+0', '06:00', '12:00', '18:00', '23:00']);
 
     // P2: longer periods
     const week = (extra) => axis(Object.assign({ period: 'week', date: '2026-11-26', cellsAt: { grain: 'day', end: '2026-11-30T00:00:00Z',
@@ -3401,7 +3403,6 @@ async function release570(browser) {
         [['4,100 ms', 'median of the hours shown'], '']);
     check('P4 the checks\' response times stay neutral', await figure({ processing: null, series: { processing: [], tracker: series(TODAY, [4000, 4200, 4100], HOUR).processing } }),
         [['4,100 ms', 'median of the hours shown'], '']);
-    check('P4 a past day: the figure is the last hour\'s there too', (await figure({ date: '2026-11-25', processing: hour(1240, true) }))[1], 'is-warning');
     check('P4 the Matomo widget has the same figure', await figure({ processing: hour(1240, true), width: 420, config: { variant: 'matomo' } }),
         [['1,240 ms', 'median of the last hour', 'above the limit of 1,000 ms'], 'is-warning']);
     s = await mounted(browser, scenario({ processing: hour(1240, true), series: { processing: series(TODAY, [40, 42, 2400], HOUR).processing } }));
@@ -3415,7 +3416,7 @@ async function release570(browser) {
     s = await mounted(browser, scenario({ fail: ['getStatus'] }));
     check('buttons: Try again is outlined', s.buttons, [['Try again', 'btn btn-outline']]);
     s = await mounted(browser, scenario({ status: { 0: [], 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { unchecked: true })] } }));
-    check('buttons: before the first check one filled, the other outlined', s.buttons, [['Check now', 'btn'], ['Edit check targets', 'btn btn-outline fwum-icon-button']]);
+    check('buttons: before the first check one filled, the other outlined', s.buttons, [['Check now', 'btn fwum-primary'], ['Edit check targets', 'btn btn-outline fwum-icon-button']]);
 }
 
 /**
@@ -3432,7 +3433,7 @@ async function design570(browser) {
     const DAY = 86400000;
     const TODAY = '2026-11-26T00:00:00Z';
     const SETTINGS = '?module=CoreAdminHome&action=generalSettings#/FeinwerkUptimeMonitor';
-    const SETTINGS_TITLE = 'Settings (tracker address, private addresses, thresholds)';
+    const SETTINGS_TITLE = 'Slow tracker from (ms)';
     /** the last hour as getStatus sends it: the limit and the server's verdict */
     const hour = (p50, slow, limitMs) => ({ samples: 31, p50Ms: p50, p95Ms: 2 * p50, maxMs: 3 * p50, from: '2026-11-26T09:00:00Z', to: NOW,
         limitMs: limitMs === undefined ? 1000 : limitMs, slow });
@@ -3486,6 +3487,70 @@ async function design570(browser) {
     s = await mounted(browser, today(DAY_HOURS, { width: 390 }));
     check('D1 narrow: the same line', s.tracker && s.tracker.slow, '3 hours above 1,000 ms');
 
+    // P2: longer periods count the slow hours of their days, also of a day whose own median is fine; once the hourly values
+    // of a day are gone, the days whose own median is slow
+    const withHours = (data, hours) => { data.series.processing.forEach((p, i) => { p.slowHours = hours[i]; }); return data; };
+    s = await mounted(browser, withHours(week([FAST, SLOW, FAST, FAST]), [2, 9, 0, 1]));
+    check('P2 a week: the slow hours of its days', s.tracker && s.tracker.slow, '12 hours above 1,000 ms');
+    s = await mounted(browser, withHours(week([FAST, FAST]), [0, 1]));
+    check('P2 one slow hour in a week whose days are all fine', s.tracker && s.tracker.slow, '1 hour above 1,000 ms');
+    s = await mounted(browser, withHours(week([FAST, FAST]), [0, 0]));
+    check('P2 no slow hour: no line', s.tracker && s.tracker.slow, null);
+    s = await mounted(browser, withHours(week([SLOW, FAST, SLOW]), [null, 3, 4]));
+    check('P2 hourly values gone for one of the days: the days with a slow hour or median', s.tracker && s.tracker.slow, 'on 3 days at times above 1,000 ms');
+    s = await mounted(browser, withHours(week([SLOW, FAST, FAST]), [null, 0, 0]));
+    check('P2 ... one day', s.tracker && s.tracker.slow, 'on 1 day at times above 1,000 ms');
+    s = await mounted(browser, withHours(week([SLOW, FAST, SLOW]), [null, null, null]));
+    check('P2 ... all hourly values gone: the days whose median is slow', s.tracker && s.tracker.slow, '2 days above 1,000 ms');
+
+    // W1: a counted cell's text says so; W4: the limit stays with its word; W5: which hour the key figure stands for
+    const cellTexts = async (data) => {
+        const { page, context } = await open(browser, false);
+        try {
+            return await page.evaluate(async (d) => {
+                const { root } = await window.fwumMount(d);
+                return {
+                    cells: Array.from(root.querySelectorAll('.fwum-strips__row--tracker [role="listitem"], .fwum-strips__row--tracker li'))
+                        .map((e) => (e.getAttribute('aria-label') || e.textContent).replace(/\s+/g, ' ').trim()),
+                    slow: (root.querySelector('.fwum-strips__slow') || {}).textContent,
+                    sub: Array.from(root.querySelectorAll('.fwum-figures__sub[title]')).map((e) => [e.textContent.trim(), e.getAttribute('title').replace(/\s/g, ' ')]),
+                };
+            }, data);
+        } finally {
+            await context.close();
+        }
+    };
+    const seen = await cellTexts(today([FAST, SLOW]));
+    check('W1 a slow hour names the limit, the others do not', seen.cells.slice(0, 2).map((t) => /median 1,500 ms \(above the limit of 1,000 ms\), 95%/.test(t)), [false, true]);
+    const days = await cellTexts(withHours(week([FAST, SLOW]), [5, 1]));
+    check('W1 a day names its slow hours, also when its median is fine', [/, 5 hours above 1,000 ms$/.test(days.cells[0]), /, 1 hour above 1,000 ms$/.test(days.cells[1])], [true, true]);
+    check('W4 "above 1,000 ms" stays in one piece', seen.slow.trim(), '1\u00a0hour above\u00a01,000\u00a0ms');
+    check('W5 the key figure\'s hour as its tooltip', seen.sub, [['median of the last hour', '9:00 AM to 10:00 AM']]);
+
+    // P1: the page of a past period answers for that period: no key figures of now, the tracker's last hour in the Now line
+    const past = async (processing, extra) => {
+        const { page, context } = await open(browser, false);
+        try {
+            return await page.evaluate(async (d) => {
+                const { root } = await window.fwumMount(d);
+                const now = root.querySelector('.fwum-answer__now') || root.querySelector('.fwum-answer__text > p');
+                const tracker = root.querySelector('.fwum-answer__extra');
+                return [Array.from(root.querySelectorAll('.fwum-figures > div > dt')).map((e) => e.textContent.trim()),
+                    now ? now.innerText.replace(/\s+/g, ' ').trim() : null,
+                    tracker ? [tracker.classList.contains('is-warning'), tracker.getAttribute('title').replace(/\s/g, ' ')] : null];
+            }, today([FAST, FAST], Object.assign({ date: '2026-11-25', processing,
+                cellsAt: { grain: 'hour', end: '2026-11-26T00:00:00Z', starts: starts('2026-11-25T00:00:00Z', 24, HOUR) },
+                series: { processing: flagged('2026-11-25T00:00:00Z', HOUR, [FAST, FAST]) } }, extra)));
+        } finally {
+            await context.close();
+        }
+    };
+    check('P1 a past day: no key figures, the tracker in the Now line', await past(hour(43, false)),
+        [[], 'Now: Everything reachable, tracker 43 ms in the last hour, checked 5 minutes ago', [false, '9:00 AM to 10:00 AM']]);
+    check('P1 ... slow: in the warning colour, with the limit', await past(hour(1240, true)),
+        [[], 'Now: Everything reachable, tracker 1,240 ms in the last hour, above the limit of 1,000 ms, checked 5 minutes ago', [true, '9:00 AM to 10:00 AM']]);
+    check('P1 ... no tracking in the last hour: the state alone', (await past(null)).slice(0, 3), [[], 'Now: Everything reachable, checked 5 minutes ago', null]);
+
     // D3: for super users the limit in the slow note links to the setting; everyone else reads it as text
     const slowNote = (config, extra) => scenario(Object.assign({ processing: hour(1240, true), series: { processing: flagged(TODAY, HOUR, [FAST, FAST]) },
         config }, extra));
@@ -3507,14 +3572,14 @@ async function design570(browser) {
     // label and the rest as one muted clause
     const matomoWidget = (width, extra, config) => scenario(Object.assign({ width, processing: hour(1240, true),
         series: { processing: flagged(TODAY, HOUR, [FAST, FAST, FAST]) }, config: Object.assign({ variant: 'matomo' }, config) }, extra));
-    const ROWS = [['1,240 ms', 'Tracker, median of the last hour, above the limit of 1,000 ms', true], ['100%', 'Uptime', false],
-        ['63 days', 'Certificate, matomo.example.org', false]];
+    const ROWS = [['100%', 'Uptime', false], ['1,240 ms', 'Tracker, median of the last hour, above the limit of 1,000 ms', true],
+        ['63 days', 'Certificate', false]];
     s = await mounted(browser, matomoWidget(380));
-    check('D2 380 px: the figures as rows, the tracker first', [s.figureRows, s.figures], [ROWS, []]);
+    check('D2 380 px: the figures as rows, the uptime first', [s.figureRows, s.figures], [ROWS, []]);
     check('D2 ... the tracker\'s value in the warning colour, the others without (is-ok has no colour, as in the figures)', s.figureRowValueClasses,
-        ['fwum-figrows__value is-warning', 'fwum-figrows__value', 'fwum-figrows__value is-ok']);
-    check('D2 ... a small sparkline in front of the tracker row only', [s.figureRowsSpark, s.figureRowSparkSizes, s.sparks], [true, [['60', '16']], 0]);
-    check('D2 ... screen readers hear the measured share as before', s.figureRowsHeard[1], 'Uptime, measured 100% of the time');
+        ['fwum-figrows__value', 'fwum-figrows__value is-warning', 'fwum-figrows__value is-ok']);
+    check('D2 ... a small sparkline in front of the tracker row only', [s.figureRowSparkSizes, s.sparks], [[['60', '16']], 0]);
+    check('D2 ... screen readers hear the measured share as before', [s.figureRowsHeard[0], s.figureRowsHeard[2]], ['100% Uptime, measured 100% of the time', 'Certificate 63 days']);
     check('D2 ... the limit links for super users (D3)', s.limitLinks, [['1,000 ms', SETTINGS, SETTINGS_TITLE]]);
     s = await mounted(browser, matomoWidget(300, {}, { isSuperUser: false, isAdmin: false }));
     check('D2 300 px, a viewer: the same rows, the limit as text', [s.figureRows, s.limitLinks], [ROWS, []]);
@@ -3522,11 +3587,11 @@ async function design570(browser) {
     check('D2 420 px: the figures as before, no rows', [s.figureRows, s.figures.map((f) => f.slice(0, 2)), s.sparks],
         [[], [['Uptime', '100%'], ['Tracker processing time', '1,240 ms'], ['Certificate', '63 days']], 1]);
     s = await mounted(browser, matomoWidget(380, { processing: null }));
-    check('D2 no tracking in the last hour: the sparkline\'s row without a value', s.figureRows[0], [null, 'Tracker processing time per hour (median)', true]);
+    check('D2 no tracking in the last hour: the sparkline\'s row without a value', s.figureRows[1], [null, 'Tracker processing time per hour (median)', true]);
     s = await mounted(browser, matomoWidget(380, { processing: null, series: {} }));
-    check('D2 no sparkline at all: no column for it', [s.figureRows.map((r) => r[0]), s.figureRowsSpark], [['100%', '63 days'], false]);
+    check('D2 no sparkline at all', [s.figureRows.map((r) => r[0]), s.figureRowSparkSizes], [['100%', '63 days'], []]);
     s = await mounted(browser, matomoWidget(380, { processing: hour(43, false) }));
-    check('D2 not slow: no clause about the limit', [s.figureRows[0], s.figureRowValueClasses[0]],
+    check('D2 not slow: no clause about the limit', [s.figureRows[1], s.figureRowValueClasses[1]],
         [['43 ms', 'Tracker, median of the last hour', true], 'fwum-figrows__value']);
     s = await mounted(browser, scenario({ width: 300, processing: hour(1240, true), config: { variant: 'site' } }));
     check('D2 the website widget stays as it is', [s.figureRows, s.figures.map((f) => f[0])], [[], ['Uptime', 'Certificate']]);
@@ -3535,7 +3600,7 @@ async function design570(browser) {
     {
         const { page, context } = await open(browser, false);
         try {
-            const read = () => page.evaluate(() => [document.querySelectorAll('dl.fwum-figrows > div').length,
+            const read = () => page.evaluate(() => [document.querySelectorAll('ul.fwum-figrows > li').length,
                 document.querySelectorAll('dl.fwum-figures > div').length]);
             await page.evaluate((data) => window.fwumMount(data).then((m) => { window.fwumHost = m.host; }), matomoWidget(1000));
             const at = [await read()];
@@ -3583,6 +3648,54 @@ async function design570(browser) {
             [['12:00 AM', '12:00 PM', '11:00 PM']]]);
     s = await mounted(browser, scenario({ width: 380, config: { variant: 'matomo' } }));
     check('NIT 4 the small widgets keep their two labels', [s.stripAxes, s.axisClasses], [[['12:00 AM', '11:00 PM']], ['fwum-strip__axis']]);
+}
+
+/**
+ * Hints under an address that can be reached: one broken IP address, a website that works only with https. Today only, in
+ * the table, the narrow list and the widget; never for a result that no longer counts.
+ */
+async function hints590(browser) {
+    const read = async (data) => {
+        const { page, context } = await open(browser, false);
+        try {
+            return await page.evaluate(async (d) => {
+                const { root } = await window.fwumMount(d);
+                const line = root.querySelector('.fwum-answer__now') || root.querySelector('.fwum-answer__line');
+                return {
+                    hints: Array.from(root.querySelectorAll('.fwum-targets__hint')).map((e) => [e.textContent.replace(/\s+/g, ' ').trim(),
+                        e.querySelector('a') ? e.querySelector('a').getAttribute('href') : null]),
+                    line: line ? line.textContent.replace(/\s+/g, ' ').trim() : null,
+                    links: Array.from(root.querySelectorAll('.fwum-answer__extra a')).map((a) => [a.textContent.trim(), /date=today/.test(a.getAttribute('href'))]),
+                };
+            }, data);
+        } finally {
+            await context.close();
+        }
+    };
+    const web = (more) => ({ status: { 0: matomoTargets(), 1: [target(WEB, 'web', 'https://www.example.com/', 'up', Object.assign({ days: 41 }, more))] } });
+    const of = (more, extra) => read(scenario(Object.assign(web(more), extra)));
+    const BROKEN = [['Not reachable for everyone: one IPv6 address does not work (TLS certificate error)', null]];
+    const HTTPS = 'Works only with https, but is stored with http.';
+    check('hint: the table says what a broken address means', (await of({ note: 'ipv6_tls' })).hints, BROKEN);
+    check('hint: the narrow list too', (await of({ note: 'ipv6_tls' }, { width: 360 })).hints, BROKEN);
+    check('hint: the website widget too', (await of({ note: 'ipv6_tls' }, { width: 300, config: { variant: 'site' } })).hints, BROKEN);
+    check('hint: IPv4 without a usable answer', (await of({ note: 'ipv4_connect' })).hints[0][0],
+        'Not reachable for everyone: one IPv4 address does not work (no usable answer)');
+    const [text, href] = (await of({ note: 'https_only' })).hints[0];
+    check('hint: only https works, an admin gets the way to the website\'s URL', [text, /module=SitesManager&action=index/.test(href)], [`${HTTPS} Change the address`, true]);
+    check('hint: ... a viewer reads it without the link', (await of({ note: 'https_only' }, { config: { isSuperUser: false, isAdmin: false } })).hints, [[HTTPS, null]]);
+    check('hint: ... nor does an embed', (await of({ note: 'https_only' }, { config: { embedded: true } })).hints, [[HTTPS, null]]);
+    check('hint: none for an old result', (await of({ note: 'ipv6_tls', stale: true })).hints, []);
+    check('hint: none for another note', (await of({ note: 'protected' })).hints, []);
+    let s = await of({ note: 'ipv6_tls' }, { date: '2026-11-25' });
+    check('hint: a past day keeps its rows clean, its "Now" line counts it, with the way to today', [s.hints, s.line, s.links],
+        [[], 'Now: Everything reachable, 1 hint, checked 5 minutes ago', [['1 hint', true]]]);
+    s = await of({ note: 'ipv6_tls' }, { date: '2026-11-25', config: { embedded: true } });
+    check('hint: ... in an embed without the link', [/, 1 hint, /.test(s.line), s.links], [true, []]);
+    s = await read(scenario({ date: '2026-11-25', processing: { samples: 31, p50Ms: 43, p95Ms: 86, maxMs: 129, from: '2026-11-26T09:00:00Z', to: NOW, limitMs: 1000, slow: false },
+        status: { 0: matomoTargets(), 1: [target(WEB, 'web', 'https://www.example.com/', 'up', { note: 'ipv6_tls' }),
+            target('web:shop', 'web', 'https://shop.example.com/', 'down', {})] } }));
+    check('a past day while something is down now: the parts of the line stay apart', [/ 1 hint tracker 43 ms in the last hour checked 5 minutes ago/.test(s.line), s.line], [true, s.line]);
 }
 
 /**
@@ -3882,6 +3995,7 @@ async function cardItself(browser) {
         await release570(browser);
         await design570(browser);
         await release580(browser);
+        await hints590(browser);
         await card(browser);
         await cardItself(browser);
     } catch (e) {

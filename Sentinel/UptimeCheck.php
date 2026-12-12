@@ -17,10 +17,10 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 
 /**
- * Base of the checks this plugin adds to Feinwerk Sentinel (shared interface `FeinwerkSentinel.registerChecks`,
- * spec 8). Uses only what Sentinel 5.0.0 offers: Check, CheckResult::firing/normal/unknown and CheckContext's
- * idSite(), isInstance(), now(), param(). Reads stored results only: the HTTP checks run in this plugin's own task.
- * Only what is still down at check time goes to Sentinel; outages that are already over stay in this plugin's pages.
+ * Base of the checks this plugin adds to Feinwerk Sentinel (shared interface `FeinwerkSentinel.registerChecks`). Uses
+ * only what Sentinel 5.0.0 offers: Check, CheckResult::firing/normal/unknown and CheckContext's idSite(), isInstance(),
+ * now(), param(). Reads stored results only: the HTTP checks run in this plugin's own task. Only what is still down at
+ * check time goes to Sentinel; outages that are already over stay in this plugin's pages.
  */
 abstract class UptimeCheck implements Check
 {

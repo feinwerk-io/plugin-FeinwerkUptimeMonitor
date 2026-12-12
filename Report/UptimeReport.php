@@ -22,6 +22,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Math\UptimeMath;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\Freshness;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\IncidentStore;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Retention;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
@@ -45,7 +46,7 @@ final class UptimeReport
     public const HOUR_ROWS_DAYS = 31;
     /**
      * a clock change makes a local day up to 2 hours longer (1 hour almost everywhere, 2 on Antarctica/Troll): a month
-     * of 31 local days, or a range of two, can be that much longer and still counts as such (L8 review of 5.4.0)
+     * of 31 local days, or a range of two, can be that much longer and still counts as such
      */
     public const CLOCK_CHANGE = 7200;
     /**
@@ -202,8 +203,8 @@ final class UptimeReport
         $cells = [];
         $grain = $hourly ? 'hour' : 'day';
         $days = $hourly ? null : 'local';
-        // the end of the last cell: the period's end (review of the 5.4.0 fixes, SHOULD 1: a week's Sunday with a clock
-        // change has 23 or 25 hours, which the cells' starts alone cannot tell)
+        // the end of the last cell: the period's end (a week's Sunday with a clock change has 23 or 25 hours, which the
+        // cells' starts alone cannot tell)
         $end = $range['to'];
         $readTo = min($range['to'], $now);
         $hourRows = ($hourly || $localDays) && $ids !== [] && $readTo > $range['from']
@@ -212,14 +213,13 @@ final class UptimeReport
         if ($hourly) {
             // one cell per local hour from local midnight: on the UTC hour in whole-hour zones; in zones with half or
             // quarter hours (Asia/Kolkata, Asia/Kathmandu, UTC+5.5) each UTC hour row counts in the two cells it overlaps
-            // with its part in each (audit D4), so the day has 24 cells (23 or 25 on a daylight saving day)
+            // with its part in each, so the day has 24 cells (23 or 25 on a daylight saving day)
             $cells = $this->spread($hourRows, LocalClock::hourStarts($range['from'], $range['to'], $timezone), $range['to'], $now);
         } elseif ($localDays && ($hourRows !== [] || $readTo <= $range['from'] || $ids === []
             || $rollups->days($ids, gmdate('Y-m-d', $range['from'] + 43200), gmdate('Y-m-d', $readTo + 43200), $source) === [])) {
             // UTC days only when the hourly values are gone but day values exist (older than 90 days)
-            // local days from local midnight to the next local midnight, also after a clock change (L8 review of 5.4.0,
-            // BLOCKER 1); an hour row across local midnight (zones with half or quarter hours) counts in both days with
-            // its part in each
+            // local days from local midnight to the next local midnight, also after a clock change; an hour row across
+            // local midnight (zones with half or quarter hours) counts in both days with its part in each
             $cells = $this->spread($hourRows, LocalClock::dayStarts($range['from'], $range['to'], $timezone), $range['to'], $now);
         } else {
             // long periods, and short ones whose hourly values are gone (kept 90 days): UTC days, like uptime()
@@ -252,7 +252,7 @@ final class UptimeReport
             $out[] = ['time' => self::iso($t), 'measuredSeconds' => $measured, 'upSeconds' => $up, 'state' => $state];
         }
 
-        // final review D3: a period before the first measurement names the day the measurements start
+        // a period before the first measurement names the day the measurements start
         $first = $rollups->firstMeasured($ids, $source);
 
         return ['grain' => $grain, 'days' => $days, 'cells' => $out, 'end' => self::iso($end),
@@ -273,10 +273,10 @@ final class UptimeReport
     }
 
     /**
-     * Sums hour rows into cells [start, next start), each row with the part of it that lies in a cell (audit D4): a row
-     * of the hour h counts in every cell it overlaps, the cell its start falls into and the ones after it up to h + 1
-     * hour. The part is measured against the part of the hour that had passed by now (the current hour row holds only
-     * the seconds up to now), so whole-hour cells get whole rows, as before.
+     * Sums hour rows into cells [start, next start), each row with the part of it that lies in a cell: a row of the
+     * hour h counts in every cell it overlaps, the cell its start falls into and the ones after it up to h + 1 hour.
+     * The part is measured against the part of the hour that had passed by now (the current hour row holds only the
+     * seconds up to now), so whole-hour cells get whole rows, as before.
      *
      * @param array[] $rows hour rows (hour, measured_seconds, up_seconds)
      * @param int[] $starts the cells' starts, ascending
@@ -315,7 +315,7 @@ final class UptimeReport
 
     /**
      * The measured and up seconds of hour or day rows inside the range: day rows whole; hour rows with their part inside
-     * [from, to) (audit D4: a day in a zone with half or quarter hours borrows no UTC hour from its neighbours).
+     * [from, to): a day in a zone with half or quarter hours borrows no UTC hour from its neighbours.
      *
      * @param array[] $rows
      * @param array{from: int, to: int, grain: string} $range as rows() left it
@@ -365,11 +365,12 @@ final class UptimeReport
      * running day, and the day before until the first run after midnight) are made as they will be stored
      * (RollupStore::unstoredDays()). With a grain, each point of the processing time also says whether it counts as slow,
      * by the rule of the last hour's key figure (Thresholds::processingSlow()) applied to that hour or day, so the page
-     * can say how long the tracker was above the limit.
+     * can say how long the tracker was above the limit; a day also says how many of its hours were slow (slowHours, null
+     * once its hour rows are no longer all there).
      *
      * @param array{from: int, to: int, grain: string} $range grain auto: cut at now; else the whole period
      * @param string $period for grain timeline
-     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float, upSamples?: int, slow?: bool}>
+     * @return list<array{time: string, source: string, samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, uptimePercent: ?float, upSamples?: int, slow?: bool, slowHours?: ?int}>
      *         upSamples with a grain other than auto, whose answer stays as it was; slow too, for the processing time only
      */
     public function responseTimes(Target $target, array $range, string $source, string $grain = 'auto', string $period = ''): array
@@ -389,6 +390,15 @@ final class UptimeReport
         }
         // the limit "Slow tracker from (ms)", read once for every point
         $limit = $counted && $isProcessing ? self::settings()['slowTrackerMs'] : 0;
+        // a day's slow hours, also when its own median is not slow; the hour rows of a day are whole only as long as none of
+        // them is deleted
+        $slowHours = null;
+        $wholeFrom = gmdate('Y-m-d', $this->now() - Retention::HOUR_DAYS * 86400 + 86399);
+        if ($counted && $isProcessing && $grain === 'day' && $rows !== []) {
+            $days = array_column($rows, 'day');
+            $slowHours = (new RollupStore())->slowHoursByDay($target->id, max($wholeFrom, (string) min($days)),
+                gmdate('Y-m-d', (int) strtotime(max($days) . ' UTC') + 86400), $limit);
+        }
         $out = [];
         foreach ($rows as $row) {
             $time = (string) ($row['hour'] ?? $row['day'] . ' 00:00:00');
@@ -408,6 +418,9 @@ final class UptimeReport
             }
             if ($counted && $isProcessing) {
                 $point['slow'] = Thresholds::processingSlow($point['samples'], $point['p50Ms'], $limit);
+                if ($slowHours !== null) {
+                    $point['slowHours'] = $row['day'] >= $wholeFrom ? ($slowHours[$row['day']] ?? 0) : null;
+                }
             }
             $out[] = $point;
         }
@@ -571,9 +584,8 @@ final class UptimeReport
      * else the one from outside, and the last check the newer of both; notCheckableOutside counts the targets of
      * notCheckable whose current result from outside is not checkable too; downFromServerOnly the targets of down that
      * only the server finds down while the latest result from outside reaches them (amber on the screens),
-     * and downFromOutsideOnly those that only the outside finds down, both by aloneDown() (L8 review of 5.3.0, the
-     * review of its fixes; aloneDown() names the limit). Four queries for all websites, a fifth for the outages, open or
-     * recently ended, of the targets one side finds down.
+     * and downFromOutsideOnly those that only the outside finds down, both by aloneDown(), which names the limit. Four
+     * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down.
      *
      * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int}>
      */
@@ -635,7 +647,7 @@ final class UptimeReport
                 $row['up'] += $outcome === Outcome::UP ? 1 : 0;
                 $row['down'] += $outcome === Outcome::DOWN ? 1 : 0;
                 $row['notCheckable'] += $outcome === Outcome::NOT_CHECKABLE ? 1 : 0;
-                // UI review B3: the outside said it cannot check it either (counting() drops that side above)
+                // the outside said it cannot check it either (counting() drops that side above)
                 $row['notCheckableOutside'] += $outcome === Outcome::NOT_CHECKABLE
                     && self::outcomeOf($both[StateStore::EXTERNAL] ?? null, $staleOutside, $now) === Outcome::NOT_CHECKABLE ? 1 : 0;
                 if ($target->kind === Kind::CONTAINER && $outcome === Outcome::DOWN) {
@@ -644,7 +656,7 @@ final class UptimeReport
                 }
                 foreach ($sides as $source => $state) {
                     if ($source === StateStore::LOCAL && self::sentNothing($state)) {
-                        // UI review of 5.4.0, B2: nothing was sent, so nothing was checked
+                        // nothing was sent, so nothing was checked
                         continue;
                     }
                     $checked = self::iso((int) strtotime($state['checked_at'] . ' UTC'));
@@ -664,8 +676,8 @@ final class UptimeReport
         }
         if ($oneSided !== []) {
             // one query for the outages of every target that one side finds down, open or ended since the oldest failing
-            // result that can still be current (from outside: $staleOutside, at least the server's $staleAfter); review
-            // of the 5.3.0 fixes, SHOULD 1 (index open, idtarget first)
+            // result that can still be current (from outside: $staleOutside, at least the server's $staleAfter); index
+            // open, idtarget first
             $outages = (new IncidentStore())->openOrEndedSince(array_column($oneSided, 1), self::utc($now - $staleOutside));
             $margin = Freshness::sidesMargin();
             foreach ($oneSided as [$idRow, $id, $local, $external, $sides]) {
@@ -687,8 +699,8 @@ final class UptimeReport
     }
 
     /**
-     * Processing time of real tracking requests over the last hour (spec 6.6), with the limit "Slow tracker from (ms)" and
-     * whether the median is above it (Thresholds::processingSlow(): from SLOW_TRACKER_MIN_SAMPLES requests on).
+     * Processing time of real tracking requests over the last hour, with the limit "Slow tracker from (ms)" and whether
+     * the median is above it (Thresholds::processingSlow(): from SLOW_TRACKER_MIN_SAMPLES requests on).
      *
      * @return array{samples: int, p50Ms: ?int, p95Ms: ?int, maxMs: ?int, from: string, to: string, limitMs: int, slow: bool}
      */
@@ -770,7 +782,7 @@ final class UptimeReport
      * The certificate expiry of a target (Y-m-d): the server's, else the one from outside (sides() order), else null.
      * The server's date counts only while its checks send requests: a result that sent nothing (Outcome::NOTHING_SENT:
      * internet features off, PHP functions disabled, a name only intl converts) confirms no date, which could be
-     * renewed long since (L8 review of 5.4.0, SHOULD 3; Sentinel's U03 answers unknown then).
+     * renewed long since (Sentinel's U03 answers unknown then).
      */
     private static function certOf(array $sides): ?string
     {
@@ -803,20 +815,19 @@ final class UptimeReport
     }
 
     /**
-     * Whether one side alone finds a target down (L8 review of 5.3.0 and the review of its fixes, SHOULD 1 and 2). The
-     * failing side finds it down and the other does not. The other side has no outage of its own open for it, nor one
-     * that ended at or after the failing side's latest failing result: the failing side has not checked the target
-     * since the other side's recovery (an outage from outside stays open until two good minutes in a row, so its latest
-     * "up" can lie inside it). When the other side reaches the target, its result is newer than the start of the
-     * failure (the failing side's open outage, else its failing result) by more than $margin: an older "up" says
-     * nothing about the failure, and the server stamps a run's results with the run's start (Freshness::sidesMargin()).
-     * An other side without a current result, or one that cannot check the target, leaves it to the failing side.
-     * vue/src/sides.ts aloneDown() is the same rule for the screens.
+     * Whether one side alone finds a target down. The failing side finds it down and the other does not. The other side
+     * has no outage of its own open for it, nor one that ended at or after the failing side's latest failing result:
+     * the failing side has not checked the target since the other side's recovery (an outage from outside stays open
+     * until two good minutes in a row, so its latest "up" can lie inside it). When the other side reaches the target,
+     * its result is newer than the start of the failure (the failing side's open outage, else its failing result) by
+     * more than $margin: an older "up" says nothing about the failure, and the server stamps a run's results with the
+     * run's start (Freshness::sidesMargin()). An other side without a current result, or one that cannot check the
+     * target, leaves it to the failing side. vue/src/sides.ts aloneDown() is the same rule for the screens.
      *
      * Limit: the other side's latest result is the newest one Matomo has. Results from outside arrive when their source
      * delivers them (up to 2 h 15 min old, ExternalResults::STALE_AFTER), so a target that goes down for everyone while
-     * the server alone already failed (the lasting 3a case) reads as down from the server only until the source
-     * delivers a newer result from outside.
+     * the server alone already failed reads as down from the server only until the source delivers a newer result from
+     * outside.
      *
      * @param array{0: ?string, 1: ?array, 2: ?array} $failing the failing side: its outcome (outcomeOf()), its latest
      *        state (StateStore row), its outage of the target that is open or ended last (IncidentStore::openOrEndedSince())

@@ -2,20 +2,18 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The kit's card in a dashboard widget (Page Filter Report docs/footer.md "The card in dashboard
-  widgets"): the dashboard's one card place, pausable (kit promocard.js 5, Page Filter Report
-  templates/_premiumCard.twig 2b6e3f5: an x hides the whole place for 30 days). promoCard =
-  Promo\PromoCard::fromLine() through ScreenProps: the tip line's message of the day, its title as
-  the bold name, its sentence and a short link; the id ends in -card, so card and line hide
-  independently.
+  The kit's card in a dashboard widget: the dashboard's one card place, pausable (promocard.js,
+  version 5: an x hides the whole place for 30 days). promoCard = Promo\PromoCard::fromLine()
+  through ScreenProps: the tip line's message of the day, its title as the bold name, its sentence
+  and a short link; the id ends in -card, so card and line hide independently.
 
-  Vue renders only the slot div and never its children (L5): promocard.js removes and adds nodes
-  in there. The kit's markup travels as an inert native <template>, which a Vue template cannot
-  emit, so it is built here with createElement, setAttribute and textContent (no raw HTML).
-  promocard.js finds the group through its observer and unpacks the card only inside a dashboard
-  (data-fwpromo-only-in), so Widgetize and the uptime page never show it. Pause days 0 (demo
-  mode): a plain rotation group, hidden for the browser session only. The mark is the kit's card
-  mark, inline; no Feinwerk logo in the card.
+  Vue renders only the slot div and never its children: promocard.js removes and adds nodes in
+  there. The kit's markup travels as an inert native <template>, which a Vue template cannot emit,
+  so it is built here with createElement, setAttribute and textContent (no raw HTML). promocard.js
+  finds the group through its observer and unpacks the card only inside a dashboard
+  (data-fwpromo-only-in), so Widgetize and the uptime page never show it. Pause days 0 (demo mode):
+  a plain rotation group, hidden for the browser session only. The mark is the kit's card mark,
+  inline; no Feinwerk logo in the card.
 -->
 <template>
   <div

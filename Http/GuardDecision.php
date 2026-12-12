@@ -55,4 +55,53 @@ final class GuardDecision
 
         return $ips[0] ?? null;
     }
+
+    /**
+     * The decisions for another try after $failed, one of its addresses, did not work, in the order to try them: the
+     * approved addresses of the other family, then the remaining ones of its own (each only when there are any).
+     *
+     * @param bool $last with $failed itself as the last try, if it is one of the addresses
+     * @return list<self>
+     */
+    public function without(string $failed, bool $last = false): array
+    {
+        if (!$this->allowed) {
+            return [];
+        }
+        $rest = array_values(array_filter($this->ips, static fn($ip): bool => is_string($ip)
+            && filter_var($ip, FILTER_VALIDATE_IP) !== false && !self::same($ip, $failed)));
+        $family = self::isIpv6($failed);
+        $groups = [
+            array_values(array_filter($rest, static fn(string $ip): bool => self::isIpv6($ip) !== $family)),
+            array_values(array_filter($rest, static fn(string $ip): bool => self::isIpv6($ip) === $family)),
+            $last ? array_values(array_filter($this->ips, static fn($ip): bool => is_string($ip) && self::same($ip, $failed))) : [],
+        ];
+
+        return array_map(
+            fn(array $ips): self => new self(true, $ips[0], null, $this->host, $this->port, $this->scheme, $ips, 0, $this->answerMs),
+            array_values(array_filter($groups, static fn(array $ips): bool => $ips !== []))
+        );
+    }
+
+    /** Whether the address is one of the approved ones. */
+    public function has(string $ip): bool
+    {
+        return array_filter($this->ips, static fn($one): bool => is_string($one) && self::same($one, $ip)) !== [];
+    }
+
+    /** Whether two texts are one address: DNS answers and curl may write an IPv6 address differently. */
+    private static function same(string $a, string $b): bool
+    {
+        if (strcasecmp($a, $b) === 0 || !function_exists('inet_pton')) {
+            return strcasecmp($a, $b) === 0;
+        }
+
+        return filter_var($a, FILTER_VALIDATE_IP) !== false && filter_var($b, FILTER_VALIDATE_IP) !== false
+            && inet_pton($a) === inet_pton($b);
+    }
+
+    public static function isIpv6(string $ip): bool
+    {
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+    }
 }

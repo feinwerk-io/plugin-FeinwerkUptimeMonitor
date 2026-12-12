@@ -11,12 +11,13 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Store;
 
 use Piwik\Db;
 use Piwik\Option;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Math\UptimeMath;
 
 /**
- * Hour and day rows, the display grain for both sources (spec 9): samples, coverage, response time percentiles and
- * the certificate date. Local rows come from the raw checks and the tracker samples; external rows are written by Pro
+ * Hour and day rows, the display grain for both sources: samples, coverage, response time percentiles and the
+ * certificate date. Local rows come from the raw checks and the tracker samples; external rows are written by Pro
  * (hours) and summed into days here.
  */
 final class RollupStore
@@ -141,7 +142,7 @@ final class RollupStore
      * day is rolled again without them: OPTION_TRUE_DAYS names the earliest day that has one, so from that day on a stored
      * value is kept, and before it only approximations are stored, which give way. The option is set before the row is
      * written, so a true value is never stored without it, and read from the database after the samples, so two runs at
-     * once (the lock was lost) only ever move it back (NIT 4 of the L8 review of 5.6.0, part 2).
+     * once (the lock was lost) only ever move it back.
      */
     public function rollProcessingDays(string $fromDay, string $toDay, int $processingTargetId): void
     {
@@ -169,8 +170,8 @@ final class RollupStore
 
     /**
      * OPTION_TRUE_DAYS as the database has it now (another run may have moved it); '' when none is noted, or the option is
-     * no date (edited by hand): MySQL 8 refuses to compare a day with anything else, and the daily work would fail in every
-     * run (NIT 1 of the L8 review of 5.6.0, part 2).
+     * no date (edited by hand): MySQL 8 refuses to compare a day with anything else, and the daily work would fail in
+     * every run.
      */
     public static function firstTrueDay(): string
     {
@@ -232,6 +233,23 @@ final class RollupStore
     public function days(array $idTargets, string $from, string $to, string $source = 'all'): array
     {
         return $this->read(Schema::DAY, 'day', $idTargets, $from, $to, $source);
+    }
+
+    /**
+     * How many hours of each UTC day count as slow for one target's processing time, by the rule of the hours shown one by
+     * one (Thresholds::processingSlow()). Read from the hour rows in one query; days without a slow hour are not in it.
+     *
+     * @param string $fromDay the first UTC day (Y-m-d)
+     * @param string $toDay the day after the last one
+     * @return array<string, int> slow hours by UTC day
+     */
+    public function slowHoursByDay(int $idTarget, string $fromDay, string $toDay, int $limitMs): array
+    {
+        $rows = Db::fetchAll('SELECT DATE(`hour`) AS `day`, COUNT(*) AS `slow` FROM ' . Schema::table(Schema::HOUR)
+            . ' WHERE idtarget = ? AND `hour` >= ? AND `hour` < ? AND source = ? AND samples >= ? AND ms_p50 > ? GROUP BY DATE(`hour`)',
+            [$idTarget, $fromDay . ' 00:00:00', $toDay . ' 00:00:00', StateStore::LOCAL, Thresholds::SLOW_TRACKER_MIN_SAMPLES, $limitMs]);
+
+        return array_map('intval', array_column($rows, 'slow', 'day'));
     }
 
     /**

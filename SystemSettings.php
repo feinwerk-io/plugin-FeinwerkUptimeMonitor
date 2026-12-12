@@ -15,8 +15,8 @@ use Piwik\Settings\FieldConfig;
 use Piwik\Settings\Plugin\SystemSetting;
 
 /**
- * Super user settings (spec 12). The addresses of the three Matomo targets themselves are changed as targets
- * (API `updateTarget` with idSite 0), so that there is one write path per value.
+ * Super user settings. The addresses of the three Matomo targets themselves are changed as targets (API `updateTarget`
+ * with idSite 0), so that there is one write path per value.
  */
 class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
 {

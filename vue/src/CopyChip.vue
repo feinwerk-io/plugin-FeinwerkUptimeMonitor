@@ -5,11 +5,11 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   One line for the server administrator to copy (the cron line, a line for config/config.ini.php)
-  as a code chip with Copy: the admin page and Visitors > Uptime (quick UI review before 5.4.0,
-  L2). L3: the button's name says which line it copies ("Copy checkWithInternetFeaturesOff = 1"),
-  and "Copied" is said in a polite region that is there, empty, before the click; a second click
-  empties it and fills it again, so screen readers say it again. The button itself reads "Copied"
-  once its line is copied. The parent gives the chip its class (fwum-chip, fwum-cron).
+  as a code chip with Copy: the admin page and Visitors > Uptime. The button's name says which line
+  it copies ("Copy checkWithInternetFeaturesOff = 1"), and "Copied" is said in a polite region that
+  is there, empty, before the click; a second click empties it and fills it again, so screen readers
+  say it again. The button itself reads "Copied" once its line is copied. The parent gives the chip
+  its class (fwum-chip, fwum-cron).
 -->
 <template>
   <div>

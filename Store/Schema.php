@@ -14,7 +14,7 @@ use Piwik\Db;
 use Piwik\DbHelper;
 
 /**
- * The plugin's own tables (spec 9). Times are UTC.
+ * The plugin's own tables. Times are UTC.
  */
 final class Schema
 {

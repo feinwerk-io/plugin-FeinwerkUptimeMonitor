@@ -4,34 +4,31 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Administration > Diagnostic > Uptime Monitor (super users), spec 10: every website in one list,
-  Matomo's own targets, the cron line for checks every minute, the alert status. The last check
-  reads "3 minutes ago" (it follows the clock), its hover the time in the row's own timezone with
-  the zone named, since the rows' timezones differ (L3). Websites that cannot be checked from this
-  server fold into one line below the table (D4), like the uptime page's line for addresses; "Show"
-  brings their rows back, pencil included. Narrower than a phone (B5) the table becomes stacked
-  rows: name and pencil, the status, then certificate and last check, muted and named. While another
-  plugin adds results checked from outside, the status rows name it (delivering, with the time of
-  its latest results, or not active) with the link to its settings; without such a plugin nothing
-  about it shows. While it delivers, the table combines both sides (API getSitesOverview), so only
-  websites no side can check are folded (named "from the Matomo server", follow-up W2, unless the
-  outside said it cannot check them either, 5.2.0 review B3), and a status names the side of a
-  one-sided failure (only from the Matomo server while the outside reaches it is amber). P4 (UI
-  review 5.2.0): the row for the checks from outside comes right under the cron row and says when it
-  sends alerts itself; Sentinel's row follows when Sentinel sends alerts, never "No alerts" while
-  that plugin sends them. 5.3.1: when the server's PHP disables functions the checks need, one line
+  Administration > Diagnostic > Uptime Monitor (super users): every website in one list, Matomo's
+  own targets, the cron line for checks every minute, the alert status. The last check reads "3
+  minutes ago" (it follows the clock), its hover the time in the row's own timezone with the zone
+  named, since the rows' timezones differ. Websites that cannot be checked from this server fold
+  into one line below the table, like the uptime page's line for addresses; "Show" brings their rows
+  back, pencil included. Narrower than a phone the table becomes stacked rows: name and pencil, the
+  status, then certificate and last check, muted and named. While another plugin adds results
+  checked from outside, the status rows name it (delivering, with the time of its latest results, or
+  not active) with the link to its settings; without such a plugin nothing about it shows. While it
+  delivers, the table combines both sides (API getSitesOverview), so only websites no side can check
+  are folded (named "from the Matomo server", unless the outside said it cannot check them either),
+  and a status names the side of a one-sided failure (only from the Matomo server while the outside
+  reaches it is amber). The row for the checks from outside comes right under the cron row and says
+  when it sends alerts itself; Sentinel's row follows when Sentinel sends alerts, never "No alerts"
+  while that plugin sends them. When the server's PHP disables functions the checks need, one line
   above the table names them with a hint for the server administrator; the fold then has no "Why?"
   and no "Allow private addresses", which are not the reason. The same while Matomo's internet
   features are off (with the opt-in), and a hint when Matomo's own addresses answer only after the
-  redirect to https (audit D2). Robustness part 2: a neutral row when the checks go out one after
-  the other through curl_exec or through PHP's streams (no curl). UI review of 5.4.0 (P1 to P4):
-  those server rows are one list with the dividers of "Checks and alerts", and each line for
-  config/config.ini.php is a chip with Copy, as the cron line (P2); the line alone, never a section
-  header, which would replace the section already in the file; the tracker address field is named
-  and linked as the settings page names it (L6); while Matomo's internet features are off the cron
-  row is neutral and says the checks send nothing (L8), and the target panel says so too (L9). Quick
-  UI review before 5.4.0, L3: each chip's Copy is named with its line and says "Copied" in a polite
-  region (CopyChip.vue).
+  redirect to https. A neutral row when the checks go out one after the other through curl_exec or
+  through PHP's streams (no curl). Those server rows are one list with the dividers of "Checks and
+  alerts", and each line for config/config.ini.php is a chip with Copy, as the cron line; the line
+  alone, never a section header, which would replace the section already in the file; the tracker
+  address field is named and linked as the settings page names it; while Matomo's internet features
+  are off the cron row is neutral and says the checks send nothing, and the target panel says so
+  too. Each chip's Copy is named with its line and says "Copied" in a polite region (CopyChip.vue).
 -->
 <template>
   <div
@@ -41,12 +38,12 @@
     <ContentBlock :content-title="translate('FeinwerkUptimeMonitor_MenuTitle')">
       <p>{{ translate(outside ? 'FeinwerkUptimeMonitor_UiAdminIntroOutside'
         : 'FeinwerkUptimeMonitor_UiAdminIntro') }}</p>
-      <!-- P2 (UI review of 5.4.0): the server's rows in one list, as "Checks and alerts" below -->
+      <!-- the server's rows in one list, as "Checks and alerts" below -->
       <ul
         v-if="phpDisabled.length || config.internetOff || config.httpsRedirect || transportText"
         class="fwum-checks fwum-admin__server"
       >
-        <!-- 5.3.1: the server's PHP disables functions the checks need: the reason, once -->
+        <!-- the server's PHP disables functions the checks need: the reason, once -->
         <li
           v-if="phpDisabled.length"
           class="fwum-admin__php is-warn"
@@ -58,7 +55,7 @@
           <div>
             <p>{{ translate('FeinwerkUptimeMonitor_UiAdminPhpDisabled',
                             phpDisabled.join(', ')) }}</p>
-            <!-- UI review of 5.4.0, L7: a missing curl extension, not disable_functions -->
+            <!-- a missing curl extension, not disable_functions -->
             <p class="fwum-muted">{{ translate(config.curlMissing
               ? 'FeinwerkUptimeMonitor_UiAdminCurlMissingHint'
               : 'FeinwerkUptimeMonitor_UiAdminPhpDisabledHint') }}</p>
@@ -83,7 +80,7 @@
             />
           </div>
         </li>
-        <!-- robustness part 2: the checks work, through curl_exec or PHP's streams: an info row -->
+        <!-- the checks work, through curl_exec or PHP's streams: an info row -->
         <li
           v-if="transportText"
           class="fwum-admin__transport is-info"
@@ -96,8 +93,8 @@
             <p>{{ transportText }}</p>
           </div>
         </li>
-        <!-- audit D2: Matomo's address stored as http behind a proxy that handles https; UI review
-             of 5.4.0, B4: it works, so an info row, as Matomo's System Check -->
+        <!-- Matomo's address stored as http behind a proxy that handles https: it works, so an info
+             row, as Matomo's System Check -->
         <li
           v-if="config.httpsRedirect"
           class="fwum-admin__https is-info"
@@ -306,10 +303,10 @@
       >{{ translate('FeinwerkUptimeMonitor_UiFirstCheck') }}</p>
     </ContentBlock>
 
-    <!-- P2: status rows like Diagnostic > System Check -->
+    <!-- status rows like Diagnostic > System Check -->
     <ContentBlock :content-title="translate('FeinwerkUptimeMonitor_UiChecksAndAlerts')">
       <ul class="fwum-checks">
-        <!-- UI review of 5.4.0, L8: no green tick while the checks send nothing -->
+        <!-- no green tick while the checks send nothing -->
         <li
           :id="cronRow"
           ref="cron"
@@ -336,8 +333,8 @@
             >{{ translate('FeinwerkUptimeMonitor_UiCronInternetOff') }}</p>
           </div>
         </li>
-        <!-- results checked from outside: only while a plugin that adds them is there; P4: right
-             under the cron row -->
+        <!-- results checked from outside: only while a plugin that adds them is there; right under
+             the cron row -->
         <li
           v-if="config.external"
           class="fwum-checks__outside"
@@ -371,7 +368,7 @@
           <div v-if="alertsOk">
             <template v-if="config.sentinel === 'active'">
               <p>{{ translate('FeinwerkUptimeMonitor_UiSentinelActive') }}</p>
-              <!-- P3: the link on the words that name Sentinel's settings -->
+              <!-- the link on the words that name Sentinel's settings -->
               <p class="fwum-muted">{{ sentinelFacts.before }}<a
                 v-if="config.sentinelSettings && sentinelFacts.link"
                 :href="config.sentinelSettings"
@@ -451,7 +448,7 @@ export default defineComponent({
       /** the screen's clock: "3 minutes ago" follows it every minute */
       tick: Date.now(),
       timer: 0,
-      /** narrower than a phone (B5): stacked rows instead of the table */
+      /** narrower than a phone: stacked rows instead of the table */
       narrow: false,
       resize: null as ResizeObserver | null,
       cronRow: CRON_ROW,
@@ -471,7 +468,7 @@ export default defineComponent({
       return [...this.rows].sort((a, b) => Number(b.idSite === 0) - Number(a.idSite === 0)
         || rank(a) - rank(b) || a.idSite - b.idSite);
     },
-    /** websites (never Matomo) this server cannot check: one line below the table (D4) */
+    /** websites (never Matomo) this server cannot check: one line below the table */
     foldedRows(): SiteOverview[] {
       return this.sorted.filter((row) => row.idSite > 0 && this.status(row).outcome === 'not_checkable');
     },
@@ -481,15 +478,15 @@ export default defineComponent({
       const rest = this.sorted.filter((row) => !folded.includes(row.idSite));
       return this.showFolded ? [...rest, ...this.foldedRows] : rest;
     },
-    /** B3: the outside said it cannot check any of the folded websites either */
+    /** the outside said it cannot check any of the folded websites either */
     foldedEither(): boolean {
       return this.outside && this.foldedRows.length > 0
         && this.foldedRows.every((row) => this.eitherSide(row));
     },
     /**
      * up to three websites by name (the answer without a click), more as a count; "from this
-     * server" unless no side can check them (B3); while results from outside come in "from the
-     * Matomo server", as the status rows say (follow-up W2)
+     * server" unless no side can check them; while results from outside come in "from the Matomo
+     * server", as the status rows say
      */
     foldedText(): string {
       const count = this.foldedRows.length;
@@ -533,7 +530,7 @@ export default defineComponent({
     outside(): boolean {
       return !!this.config.external && this.config.external.active;
     },
-    /** P4: one row: checked from outside, when the latest results arrived, and its alerts */
+    /** one row: checked from outside, when the latest results arrived, and its alerts */
     outsideRowText(): string {
       return this.outsideAlerts ? `${this.outsideText} ${this.outsideAlertsText}` : this.outsideText;
     },
@@ -553,7 +550,7 @@ export default defineComponent({
     cronOk(): boolean {
       return !!this.config.cron?.active;
     },
-    /** L8: the cron runs, but while Matomo's internet features are off the checks send nothing */
+    /** the cron runs, but while Matomo's internet features are off the checks send nothing */
     cronClass(): string {
       if (!this.cronOk) {
         return 'is-warn';
@@ -566,15 +563,15 @@ export default defineComponent({
       }
       return this.config.internetOff ? 'icon-info' : 'icon-ok';
     },
-    /** P2: the opt-in's line for [FeinwerkUptimeMonitor] (configLines.ts) */
+    /** the opt-in's line for [FeinwerkUptimeMonitor] (configLines.ts) */
     internetLine(): string {
       return INTERNET_LINE;
     },
-    /** P2: the line for [General] (never its header: the section holds Matomo's salt) */
+    /** the line for [General] (never its header: the section holds Matomo's salt) */
     httpsLine(): string {
       return 'assume_secure_protocol = 1';
     },
-    /** L6: UiAdminHttpsTrackerAddress around the field's name (%1$s ... %2$s), linked */
+    /** UiAdminHttpsTrackerAddress around the field's name (%1$s ... %2$s), linked */
     trackerFacts(): { before: string; link: string; after: string } {
       const [before, rest = ''] = translate('FeinwerkUptimeMonitor_UiAdminHttpsTrackerAddress',
         '\u0001', '\u0002').split('\u0001');
@@ -601,8 +598,8 @@ export default defineComponent({
         ? `${help} ${translate('FeinwerkUptimeMonitor_UiNotCheckableOutsideHelp')}` : help;
     },
     /**
-     * checked from outside too, with the time of the latest results (L8 review 6: resultsAt, not
-     * reachedAt, which a push of settings moves too); or not active
+     * checked from outside too, with the time of the latest results (resultsAt, not reachedAt,
+     * which a push of settings moves too); or not active
      */
     outsideText(): string {
       const source = this.config.external;
@@ -659,8 +656,8 @@ export default defineComponent({
   methods: {
     translate,
     /**
-     * UI review of 5.6.0, L3: the cron hint of Visitors > Uptime leads here: to the row and with
-     * the focus on it, once the list above it has loaded (it moves the row several screens down)
+     * the cron hint of Visitors > Uptime leads here: to the row and with the focus on it, once the
+     * list above it has loaded (it moves the row several screens down)
      */
     toCronRow(): void {
       const row = this.$refs.cron as HTMLElement | undefined;
@@ -695,8 +692,8 @@ export default defineComponent({
     },
     /**
      * the same rule as the cards of the uptime page (format.ts sidedStatusOf): a one-sided failure
-     * names its side (3a: only from the Matomo server, amber); not checkable from either side (the
-     * outside says so too): both named, as the page's answer line does (B3)
+     * names its side (only from the Matomo server: amber); not checkable from either side (the
+     * outside says so too): both named, as the page's answer line does
      */
     status(row: SiteOverview): { outcome: string; text: string; side?: string } {
       const state = sidedStatusOf({
@@ -712,7 +709,7 @@ export default defineComponent({
         ? { outcome: state.outcome, text: translate('FeinwerkUptimeMonitor_UiNotCheckableEither') }
         : state;
     },
-    /** B3: the outside cannot check any of the row's addresses that this server cannot check */
+    /** the outside cannot check any of the row's addresses that this server cannot check */
     eitherSide(row: SiteOverview): boolean {
       return row.notCheckable > 0 && (row.notCheckableOutside || 0) >= row.notCheckable;
     },

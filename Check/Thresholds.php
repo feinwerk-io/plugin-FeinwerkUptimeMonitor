@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
 
 /**
- * Thresholds (spec 6.5): defaults of the super user settings and the fixed critical certificate limit.
+ * Thresholds: defaults of the super user settings and the fixed critical certificate limit.
  */
 final class Thresholds
 {

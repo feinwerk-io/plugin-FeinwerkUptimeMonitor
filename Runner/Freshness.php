@@ -36,11 +36,11 @@ final class Freshness
     }
 
     /**
-     * Review of the 5.3.0 fixes, SHOULD 2: how much newer (seconds) one side's result must be than the start of the
-     * other side's failure to say anything about it (UptimeReport::aloneDown(), vue/src/sides.ts aloneDown()). The
-     * server stamps every result of a run with the run's start while its probes run up to the run budget later, and a
-     * result from outside stands for up to one probe minute: the run budget plus PROBE_SECONDS, 120 s by default. The
-     * screens get the same value (ScreenProps external.sidesMargin; sides.ts SIDES_MARGIN_SECONDS without it).
+     * How much newer (seconds) one side's result must be than the start of the other side's failure to say anything
+     * about it (UptimeReport::aloneDown(), vue/src/sides.ts aloneDown()). The server stamps every result of a run with
+     * the run's start while its probes run up to the run budget later, and a result from outside stands for up to one
+     * probe minute: the run budget plus PROBE_SECONDS, 120 s by default. The screens get the same value (ScreenProps
+     * external.sidesMargin; sides.ts SIDES_MARGIN_SECONDS without it).
      */
     public static function sidesMargin(): int
     {

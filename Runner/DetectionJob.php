@@ -17,9 +17,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DetectedTargets;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\Detector;
 
 /**
- * Once a day: what the websites' HTML says about the tracker, a tracking proxy and containers (spec 5.4). Uses the
- * bodies of that run's website checks, so it costs no extra request. Found URLs on Matomo's host or the website's own
- * hosts are adopted (never over a URL set by hand); anything else is stored as a suggestion.
+ * Once a day: what the websites' HTML says about the tracker, a tracking proxy and containers. Uses the bodies of that
+ * run's website checks, so it costs no extra request. Found URLs on Matomo's host or the website's own hosts are
+ * adopted (never over a URL set by hand); anything else is stored as a suggestion.
  */
 final class DetectionJob
 {

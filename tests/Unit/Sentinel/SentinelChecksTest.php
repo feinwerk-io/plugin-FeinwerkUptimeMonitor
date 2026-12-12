@@ -20,6 +20,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Thresholds;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\BrokenAddress;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\CertificateExpiry;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\Hints;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\MatomoUnreachable;
@@ -29,7 +30,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\StateCache;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\UptimeCheck;
 
 /**
- * U01 to U04 and the hint, against copies of Sentinel 5.0.0's check interface (tests/Stubs).
+ * U01 to U05 and the hint, against copies of Sentinel 5.0.0's check interface (tests/Stubs).
  *
  * @group FeinwerkUptimeMonitor
  */
@@ -94,7 +95,8 @@ class SentinelChecksTest extends TestCase
     public function test_ids_scopes_andSeverities_areValidForSentinel(): void
     {
         foreach ([MatomoUnreachable::class => ['U01', 'instance'], SiteUnreachable::class => ['U02', 'site'],
-            CertificateExpiry::class => ['U03', 'both'], SlowTracker::class => ['U04', 'instance']] as $class => [$id, $scope]) {
+            CertificateExpiry::class => ['U03', 'both'], SlowTracker::class => ['U04', 'instance'],
+            BrokenAddress::class => ['U05', 'both']] as $class => [$id, $scope]) {
             $check = new $class();
             $this->assertSame($id, $check->getId());
             $this->assertMatchesRegularExpression('/^[A-Za-z][A-Za-z0-9_]{0,31}$/', $check->getId());
@@ -115,6 +117,45 @@ class SentinelChecksTest extends TestCase
         $this->assertSame(['2026-03-14 08:00 UTC', 'FeinwerkUptimeMonitor_Cause_timeout'], $tracker->messageParams());
         $this->assertSame('2026-03-14 08:00:00', $tracker->windowFrom()->format('Y-m-d H:i:s'));
         $this->assertSame(self::NOW, $tracker->windowTo()->format('Y-m-d H:i:s'));
+    }
+
+    /** One IP address of a host that can be reached does not work: a hint under its own check, the outage check is normal. */
+    public function test_brokenAddress_firesAsInfo_theOutageCheckIsNormal(): void
+    {
+        $data = self::data();
+        $data['states'][3]['local'] = ['note' => Outcome::IPV6_TLS] + self::state(Outcome::UP, null, 200);
+        $check = self::check(BrokenAddress::class, $data);
+        $web = self::results($check, 1)['web:1a2b3c4d'];
+
+        $this->assertSame([CheckResult::FIRING, 'FeinwerkUptimeMonitor_AlarmU05_tls', ['www.shop.example', 'IPv6']],
+            [$web->state(), $web->messageKey(), $web->messageParams()]);
+        $this->assertSame(Severity::INFO, $web->severity() ?? $check->getSeverity());
+        $this->assertSame(CheckResult::NORMAL, self::results(self::check(SiteUnreachable::class, $data), 1)['web:1a2b3c4d']->state());
+    }
+
+    public function test_brokenAddress_gone_isNoLongerReported_downOrStaleIsUnknown(): void
+    {
+        $data = self::data();
+        $data['targets'][1] = [$data['targets'][1][0]];
+        $data['states'][3]['local'] = self::state(Outcome::UP, null, 200);
+        $this->assertSame([], self::results(self::check(BrokenAddress::class, $data), 1), 'ends the hint');
+
+        $data['states'][3]['local'] = self::state(Outcome::DOWN, Outcome::TLS);
+        $this->assertSame(CheckResult::UNKNOWN, self::results(self::check(BrokenAddress::class, $data), 1)['web:1a2b3c4d']->state());
+
+        $data['states'][3]['local'] = ['note' => Outcome::IPV4_CONNECT] + self::state(Outcome::UP, null, 200, null, '2026-03-14 01:00:00');
+        $this->assertSame(CheckResult::UNKNOWN, self::results(self::check(BrokenAddress::class, $data), 1)['web:1a2b3c4d']->state());
+    }
+
+    /** Matomo's interface and tracker share a host: one hint, also when only one of them met the broken address. */
+    public function test_brokenAddress_onePerHost(): void
+    {
+        $data = self::data();
+        $data['states'][1]['local'] = self::state(Outcome::DOWN, Outcome::TIMEOUT);
+        $data['states'][2]['local'] = ['note' => Outcome::IPV6_CONNECT] + self::state(Outcome::UP, null, 200);
+        $results = self::results(self::check(BrokenAddress::class, $data), 0);
+        $this->assertSame(['tracker'], array_keys($results));
+        $this->assertSame('FeinwerkUptimeMonitor_AlarmU05_connect', $results['tracker']->messageKey());
     }
 
     public function test_up_isNormal(): void

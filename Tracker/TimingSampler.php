@@ -12,9 +12,9 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Tracker;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
 
 /**
- * Processing time of real tracking requests (spec 6.6), measured on Matomo's event `Tracker.end` for one request in
- * `$sampleRate`. A miss does nothing else: no settings, options, database or request body. The plugin's own check of
- * matomo.php (a GET without parameters) is never sampled, and no error may ever reach the tracking request.
+ * Processing time of real tracking requests, measured on Matomo's event `Tracker.end` for one request in `$sampleRate`.
+ * A miss does nothing else: no settings, options, database or request body. The plugin's own check of matomo.php (a GET
+ * without parameters) is never sampled, and no error may ever reach the tracking request.
  */
 final class TimingSampler
 {

@@ -16,10 +16,10 @@ use Piwik\SettingsPiwik;
 use Psr\Log\LoggerInterface;
 
 /**
- * Feedback thumbs ("Does the uptime page show Matomo and your website correctly?") and the support link next to them, the server side of the Feinwerk
- * feedback kit (docs/feedback-kit.md). The vote goes from the Matomo server to Feinwerk's store
- * (POST /api/v1/feedback): plugin, versions, question, vote, browser family and UI language, nothing about the user or
- * the website. config.ini [FeinwerkUptimeMonitor] feedback = 0 switches it off.
+ * Feedback thumbs ("Does the uptime page show Matomo and your website correctly?") and the support link next to them,
+ * the server side of the Feinwerk feedback kit. The vote goes from the Matomo server to Feinwerk's store (POST
+ * /api/v1/feedback): plugin, versions, question, vote, browser family and UI language, nothing about the user or the
+ * website. config.ini [FeinwerkUptimeMonitor] feedback = 0 switches it off.
  */
 class PluginFeedback
 {

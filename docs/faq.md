@@ -24,7 +24,7 @@ The Matomo server cannot reach the address itself, for example because of a fire
 
 __How do I get alerts?__
 
-Install the free plugin Sentinel. Four checks for Matomo, websites, certificates and the tracker appear there, and Sentinel reports them by e-mail, Slack or Teams.
+Install the free plugin Sentinel. Five checks for Matomo, websites, certificates and the tracker appear there, and Sentinel reports them by e-mail, Slack or Teams.
 
 __What happens when the Matomo server is down completely?__
 

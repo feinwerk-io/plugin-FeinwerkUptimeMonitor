@@ -122,9 +122,9 @@ final class IncidentStore
      * Ends the server's open outages of targets whose latest check sent nothing (Outcome::NOTHING_SENT: Matomo's
      * internet features off, PHP functions disabled, a name that needs PHP intl): these addresses are no longer checked
      * from here, so the outage is over for this plugin instead of growing for as long as nothing is sent. It ends at its
-     * last check that found the target down (quick UI review before 5.4.0, Q1): a run that sends nothing is no check and
-     * never moves an outage's end. Without such a check (raw checks are kept 14 days) at its start. One UPDATE; the
-     * check table's (idtarget, checked_at) key serves the lookup.
+     * last check that found the target down: a run that sends nothing is no check and never moves an outage's end.
+     * Without such a check (raw checks are kept 14 days) at its start. One UPDATE; the check table's (idtarget,
+     * checked_at) key serves the lookup.
      *
      * @param int[] $idTargets
      */
@@ -249,11 +249,11 @@ final class IncidentStore
     /**
      * Upserts incidents written by Pro (exact start and end), keyed by target, source, kind and start. An outage that
      * has ended here (closeOpen(): switched off, retired, no longer checked by its source) is never opened again by a
-     * row that still carries it open; a row with an end replaces the end set here. Accepted (review of the 5.2.0 fixes,
-     * NIT 4): an address switched off and on again while its outage from outside goes on reads that outage as ended
-     * until the source reports the end, which then replaces it. Reopening rows of switched-on targets would instead let
-     * a pull that was under way while the source stopped checking an address (endOutages() after its push) open that
-     * outage for good: no later pull carries the address.
+     * row that still carries it open; a row with an end replaces the end set here. Accepted: an address switched off
+     * and on again while its outage from outside goes on reads that outage as ended until the source reports the end,
+     * which then replaces it. Reopening rows of switched-on targets would instead let a pull that was under way while
+     * the source stopped checking an address (endOutages() after its push) open that outage for good: no later pull
+     * carries the address.
      *
      * @param array<int, array{idtarget: int, source: string, kind: string, started_at: string, ended_at: ?string, cause: ?string, detail: ?string, down_samples: int}> $rows
      */

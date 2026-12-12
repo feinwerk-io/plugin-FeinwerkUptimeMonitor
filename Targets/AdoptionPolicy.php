@@ -10,8 +10,8 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 
 /**
- * Whether a detected URL replaces a default by itself (spec 5.4): only on Matomo's host or one of the website's own
- * hosts. Anything else is shown as a suggestion, because the HTML it came from is website-controlled input.
+ * Whether a detected URL replaces a default by itself: only on Matomo's host or one of the website's own hosts.
+ * Anything else is shown as a suggestion, because the HTML it came from is website-controlled input.
  */
 final class AdoptionPolicy
 {

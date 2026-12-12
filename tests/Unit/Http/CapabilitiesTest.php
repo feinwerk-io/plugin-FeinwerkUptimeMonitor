@@ -168,6 +168,19 @@ class CapabilitiesTest extends TestCase
         }
     }
 
+    /** A curl function the prober calls without asking here first ends every check run on a host that disables it. */
+    public function test_everyCurlFunctionTheProberCalls_isChecked(): void
+    {
+        $code = implode('', array_map(static fn($token): string => is_array($token)
+            ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token,
+            token_get_all((string) file_get_contents(dirname(__DIR__, 3) . '/Http/Prober.php'))));
+        preg_match_all('~\b(curl_\w+)\s*\(~', $code, $m);
+        $class = new \ReflectionClass(Capabilities::class);
+        $checked = array_merge(...array_map(static fn(string $name): array => $class->getConstant($name), ['CURL', 'CURL_MULTI', 'CURL_SEQUENTIAL']));
+        $this->assertContains('curl_setopt_array', $m[1]);
+        $this->assertSame([], array_values(array_diff(array_unique($m[1]), $checked)));
+    }
+
     /** gzip and deflate answers are asked for only where zlib's incremental inflate is there */
     public function test_inflate_onlyWithBothFunctions(): void
     {

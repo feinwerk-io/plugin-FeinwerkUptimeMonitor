@@ -13,7 +13,7 @@ use Piwik\Category\Subcategory;
 use Piwik\Piwik;
 
 /**
- * Visitors > Uptime: Matomo itself and the website (spec 10).
+ * Visitors > Uptime: Matomo itself and the website.
  */
 class UptimeSubcategory extends Subcategory
 {
