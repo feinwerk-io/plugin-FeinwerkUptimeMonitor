@@ -177,6 +177,7 @@
                 :row="row"
                 :status="status(row)"
                 :language="config.language"
+                :any-site="anySite"
               />
             </span>
             <span
@@ -242,6 +243,7 @@
                   :row="row"
                   :status="status(row)"
                   :language="config.language"
+                  :any-site="anySite"
                 />
               </td>
               <!-- the warning and critical colours of the uptime page and the widgets -->
@@ -477,6 +479,11 @@ export default defineComponent({
       const folded = this.foldedRows.map((row) => row.idSite);
       const rest = this.sorted.filter((row) => !folded.includes(row.idSite));
       return this.showFolded ? [...rest, ...this.foldedRows] : rest;
+    },
+    /** a website whose page shows Matomo's own addresses too (they have no page of their own) */
+    anySite(): number {
+      const site = this.rows.find((row) => row.idSite > 0);
+      return site ? site.idSite : 0;
     },
     /** the outside said it cannot check any of the folded websites either */
     foldedEither(): boolean {

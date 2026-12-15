@@ -80,6 +80,8 @@ final class Outcome
     public const IPV6_TLS = 'ipv6_tls';
     public const IPV6_CONNECT = 'ipv6_connect';
     public const BROKEN_ADDRESS = [self::IPV4_TLS, self::IPV4_CONNECT, self::IPV6_TLS, self::IPV6_CONNECT];
+    /** notes the screens show as a hint under an address that is up (vue/src/hints.ts) */
+    public const HINTS = [self::HTTPS_ONLY, ...self::BROKEN_ADDRESS];
 
     public const TRANSPORT_ERRORS = [self::DNS, self::CONNECT, self::TLS, self::TIMEOUT, self::BLOCKED, self::PROTOCOL, self::PROXY, self::PHP_DISABLED, self::INTERNET_OFF, self::NEEDS_INTL];
     /** notes of a result for which nothing was requested: no answer, no certificate date, nothing about the target */

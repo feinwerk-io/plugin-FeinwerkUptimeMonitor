@@ -172,6 +172,8 @@ export interface AddressRow {
    */
   hint: string;
   hintHref: string;
+  /** hintEdit: the address was set by hand, an admin changes it in the target panel (key) */
+  hintEdit: boolean;
   /** there is such a hint now, also on the page of a past period (its "Now" line counts them) */
   hinted: boolean;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
@@ -265,6 +267,8 @@ export interface SiteOverview {
   downFromServerOnly?: number;
   /** how many of down only the outside finds down */
   downFromOutsideOnly?: number;
+  /** switched-on addresses that can be reached but have something to correct (hints.ts) */
+  hints?: number;
 }
 
 export interface ScreenConfig {

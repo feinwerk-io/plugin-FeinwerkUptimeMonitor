@@ -76,15 +76,19 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     reachable, partly reachable, not reachable or not measured, with the uptime at its end (and the measured share when
     less than 95 % of the time was measured). A period without any measurement is one line, and before the first
     measurement it links the day the measurements start ("Nov 21: not measured. Measurements start on Nov 23").
+    A click on a day of a longer period opens that day, and Enter does the same from the keyboard; on a touch screen a
+    tap shows the day's values with a link to it. Hourly values are kept for 90 days: an older day is shown as a whole
+    (its UTC day).
   - **The tracker's processing time** under the strips, in the same columns (users who may see Matomo's own part): one
     bar per hour, or per day of longer periods, as high as the median of the tracking requests measured in it, a thin
     line that 95 % of them stayed below, the highest median in milliseconds above its bar and at the row's end the
     median of the hours or days shown. When the tracker was slow in the period shown, a line in the warning colour under
-    that median says for how long: in hours for a day or a range of two days ("12 hours above 1,000 ms"), in days for
-    longer periods ("3 days above 1,000 ms"). An hour or day counts when its median is above the setting "Slow tracker from (ms)" and at least 20
-    tracking requests were measured in it; past hours and days are judged by the current value of the setting. Point at
-    or tap a bar, or move to it with the arrow keys, for its time span,
-    median, 95 % value, maximum and number of requests. A bar far above the others continues above a small gap instead
+    that median says for how many hours ("12 hours above 1,000 ms"), in longer periods too; with days older than 90
+    days, whose hourly values are gone, it counts the days. A dashed line across the bars then marks the limit. An hour
+    or day counts when its median is above the setting "Slow tracker from (ms)" and at least 20 tracking requests were
+    measured in it; past hours and days are judged by the current value of the setting. Point at or tap a bar, or move
+    to it with the arrow keys, for its time span, median, 95 % value, maximum, number of requests and, for a day, its
+    slow hours. A bar far above the others continues above a small gap instead
     of flattening them; when more than a quarter of the hours or days shown are that slow (more than half while fewer than
     eight are shown), the bars show how slow. The time axis
     under the row (on a page without the row, under the last strip) names the hours, days or months between its two
@@ -108,7 +112,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
 - **Administration > Diagnostic > Uptime Monitor** (super users): all websites in one list (on phones one block per
   website), Matomo first, the soonest certificate in the warning or critical colour as on the uptime page, and checks
   and alerts as status rows: whether a system cron runs the checks (else the cron line to copy) and whether alerts go
-  out through Feinwerk Sentinel. Websites that cannot be checked from the Matomo server are summed up in one line
+  out through Feinwerk Sentinel. Under the status stands how many addresses have a hint (see "Websites that work only in
+  part"), with a link to the page that names them (`hints` of `getSitesOverview`). Websites that cannot be checked from the Matomo server are summed up in one line
   below the list; "Show" brings them back into it.
 
 ### How often it checks

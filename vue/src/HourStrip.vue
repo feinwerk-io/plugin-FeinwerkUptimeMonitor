@@ -17,6 +17,10 @@
   TrackerStrip.vue puts its bars into the same cells (slot cell, with its own texts and list name)
   and its axis has time marks between the ends (StripAxis.vue); without a tracker row the page's
   last strip carries that axis with its marks.
+  On the page each day of a longer period is a link to that day (hrefs): a click, Enter or a new
+  tab, as Matomo's graphs open the clicked date. On a touch screen a tap shows the day's tooltip,
+  which is the link then (a day of a year is thinner than a finger); a second tap on the same day
+  opens it too.
 -->
 <template>
   <div
@@ -30,24 +34,49 @@
       :class="{ 'is-dense': dense }"
       :aria-label="listLabel"
       @keydown="onKey"
-      @mouseleave="hover = -1"
+      @pointerover="pointer = $event.pointerType"
+      @pointerdown="onDown"
+      @click="onClick"
+      @mouseleave="onLeave"
     >
       <li
         v-for="(cell, i) in cells"
         :key="cell.time"
         class="fwum-strip__cell"
-        :class="[`is-${cell.state}`, { 'is-next': i === lastPast + 1 && lastPast >= 0 }]"
-        :tabindex="cell.state === 'future' ? undefined : (i === tabIndexCell ? 0 : -1)"
+        :class="[`is-${cell.state}`,
+                 { 'is-next': i === lastPast + 1 && lastPast >= 0, 'is-link': !!hrefs[i] }]"
+        :tabindex="hrefs[i] || cell.state === 'future' ? undefined : tabIndexOf(i)"
         @mouseenter="show(i, $event)"
         @focus="onFocus(i, $event)"
         @blur="focused = -1"
       ><slot
         name="cell"
         :index="i"
-      /><span class="fwum-sr">{{ cellTexts[i] }}</span></li>
+      /><a
+        v-if="hrefs[i]"
+        class="fwum-strip__link"
+        :href="hrefs[i]"
+        :tabindex="tabIndexOf(i)"
+        @focus="onFocus(i, $event)"
+        @blur="focused = -1"
+      ><span class="fwum-sr">{{ cellTexts[i] }}</span></a><span
+        v-else
+        class="fwum-sr"
+      >{{ cellTexts[i] }}</span></li>
     </ol>
+    <!-- after a tap the tooltip leads to its day; screen readers and the keyboard have the cell -->
+    <a
+      v-if="active >= 0 && !hidden && tapped === active && hrefs[active]"
+      ref="tip"
+      class="fwum-strip__tip fwum-strip__tip--link"
+      :style="tipStyle"
+      :href="hrefs[active]"
+      tabindex="-1"
+      aria-hidden="true"
+      @mouseleave="onLeave"
+    >{{ cellTexts[active] }} <span>{{ translate('FeinwerkUptimeMonitor_UiOpenDay') }}</span></a>
     <div
-      v-if="active >= 0 && !hidden"
+      v-else-if="active >= 0 && !hidden"
       class="fwum-strip__tip"
       :style="tipStyle"
       aria-hidden="true"
@@ -74,7 +103,7 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { TimelineCell } from './types';
 import {
-  dayOf, hourOf, percent, sharePercent, zoneNameOf,
+  dayOf, hourOf, percent, sharePercent, utcDay, zoneNameOf,
 } from './format';
 import { elapsedSeconds, isDense } from './timeline';
 import { AxisLabel, axisLabels } from './axis';
@@ -118,6 +147,8 @@ export default defineComponent({
     now: { type: Number, default: 0 },
     /** the end of the last cell (getTimeline end, ISO): its length; '' a whole hour or day */
     end: { type: String, default: '' },
+    /** where a cell leads, '' nowhere: the page of its day (hours lead nowhere) */
+    hrefs: { type: Array as PropType<string[]>, default: () => [] },
   },
   data() {
     return {
@@ -128,6 +159,12 @@ export default defineComponent({
       /** Escape hides the tooltip until the next move */
       hidden: false,
       tipStyle: {} as Record<string, string>,
+      /** what touched the strip last: mouse, pen or touch */
+      pointer: '',
+      /** after a tap: the day whose tooltip shows, as a link */
+      tapped: -1,
+      /** the same when the finger came down: only a second tap on that day opens it */
+      before: -1,
     };
   },
   computed: {
@@ -178,20 +215,22 @@ export default defineComponent({
     cellTexts(): string[] {
       // the cell's length: up to the next cell, the running one up to now
       const lengths = elapsedSeconds(this.cells, this.grain, this.now || Date.now(), this.end);
+      const utcDays = this.grain === 'day' && this.days === 'utc';
       return this.cells.map((cell, i) => {
         if (this.texts[i]) {
           return this.texts[i];
         }
+        const time = utcDays ? utcDay(cell.time, this.language, this.timezone) : this.times[i];
         if (cell.state === 'future') {
-          return translate('FeinwerkUptimeMonitor_UiStripCellFuture', this.times[i]);
+          return translate('FeinwerkUptimeMonitor_UiStripCellFuture', time);
         }
         if (cell.state === 'none' || cell.measuredSeconds <= 0) {
-          return translate(this.noneText, this.times[i]);
+          return translate(this.noneText, time);
         }
         const seconds = Math.max(1, lengths[i]) * Math.max(1, this.targets);
         const share = Math.min(100, (100 * cell.measuredSeconds) / seconds);
         const uptime = (100 * cell.upSeconds) / cell.measuredSeconds;
-        return translate('FeinwerkUptimeMonitor_UiStripCell', this.times[i],
+        return translate('FeinwerkUptimeMonitor_UiStripCell', time,
           percent(uptime, this.language, 2), sharePercent(share, this.language));
       });
     },
@@ -202,10 +241,53 @@ export default defineComponent({
     },
   },
   methods: {
+    translate,
+    /** one tab stop per strip */
+    tabIndexOf(i: number): number {
+      return i === this.tabIndexCell ? 0 : -1;
+    },
+    /** the pointer left the cells; on the way to a tapped day's tooltip it stays open */
+    onLeave(event: MouseEvent): void {
+      const tip = this.$refs.tip as HTMLElement | undefined;
+      if (tip && event.relatedTarget instanceof Node && tip.contains(event.relatedTarget)) {
+        return;
+      }
+      this.hover = -1;
+      this.tapped = -1;
+    },
+    onDown(event: PointerEvent): void {
+      this.pointer = event.pointerType;
+      this.before = this.tapped;
+    },
+    /**
+     * A tap has no hover before it: the first one on a day shows its tooltip instead of opening
+     * the day. What counts is the day the tooltip shows: the cells of a year are thinner than a
+     * pixel on phones, and the browser may give the click to another one. A browser that keeps the
+     * click of the first tap to itself (iOS, when the tap showed something) still has the tooltip
+     * as the link (show). Detail 0 is the Enter key.
+     */
+    onClick(event: MouseEvent): void {
+      if (this.pointer !== 'touch' || event.detail === 0) {
+        return;
+      }
+      const cells = Array.from((this.$refs.list as HTMLElement).children) as HTMLElement[];
+      const hit = cells.findIndex((cell) => cell.contains(event.target as Node));
+      const shown = this.hover >= 0 ? this.hover : hit;
+      if (shown < 0 || this.cells[shown].state === 'future'
+        || (this.before === shown && hit === shown)) {
+        return;
+      }
+      event.preventDefault();
+      this.hover = shown;
+      this.hidden = false;
+      this.tapped = this.hrefs[shown] ? shown : -1;
+      this.place(cells[shown]);
+    },
     show(i: number, event: Event): void {
       // a cell after now has no data to show
       this.hover = this.cells[i] && this.cells[i].state === 'future' ? -1 : i;
       this.hidden = false;
+      this.tapped = this.pointer === 'touch' && this.hrefs[i] ? i : -1;
       this.place(event.currentTarget as HTMLElement);
     },
     onFocus(i: number, event: Event): void {
@@ -219,8 +301,9 @@ export default defineComponent({
      * leaves the strip (no sideways scroll on phones). It has room for TIP_ROOM pixels: in a narrow
      * strip it starts before the cell, so a bar's values need two or three lines, not five.
      */
-    place(cell: HTMLElement | null): void {
+    place(target: HTMLElement | null): void {
       const box = this.$el as HTMLElement;
+      const cell = target ? target.closest('li') : null;
       if (!cell || !box) {
         return;
       }
@@ -260,7 +343,7 @@ export default defineComponent({
       const list = this.$refs.list as HTMLElement | undefined;
       const cell = list ? list.children[next] as HTMLElement | undefined : undefined;
       if (cell) {
-        cell.focus();
+        (cell.querySelector<HTMLElement>('a') || cell).focus();
       }
     },
   },

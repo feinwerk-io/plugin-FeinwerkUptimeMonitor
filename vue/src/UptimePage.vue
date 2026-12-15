@@ -74,7 +74,7 @@
             v-if="isPage && config.isAdmin"
             type="button"
             class="btn btn-outline fwum-icon-button"
-            @click="panelOpen = true"
+            @click="openPanel('')"
           ><span
             class="icon-edit"
             aria-hidden="true"
@@ -163,7 +163,7 @@
                     class="fwum-tool"
                     :title="translate('FeinwerkUptimeMonitor_UiEditTargets')"
                     :aria-label="translate('FeinwerkUptimeMonitor_UiEditTargets')"
-                    @click="panelOpen = true"
+                    @click="openPanel('')"
                   ><span
                     class="icon-edit"
                     aria-hidden="true"
@@ -438,7 +438,9 @@
               :timezone="config.timezone || ''"
               :now="tick"
               :narrow="narrow"
-              :limit="seriesIsProcessing ? (matomo?.processing?.limitMs ?? null) : null"
+              :limit="trackerLimit"
+              :limit-line="trackerSlowCells !== ''"
+              :hrefs="dayLinks(trackerRow.timeline)"
             />
             <div class="fwum-strips__uptime fwum-strips__uptime--muted">
               <span class="fwum-sr">{{ trackerLabel }}:</span>
@@ -464,8 +466,17 @@
               <li class="is-median">{{ translate('FeinwerkUptimeMonitor_UiLegendTracker') }}</li>
               <li class="is-p95">{{ translate('FeinwerkUptimeMonitor_UiLegendP95',
                                               percent95) }}</li>
+              <li
+                v-if="trackerSlowCells"
+                class="is-limit"
+              >{{ translate('FeinwerkUptimeMonitor_UiLegendLimit', trackerLimitText) }}</li>
             </template>
           </ul>
+          <!-- a day (or two) in one cell each: why there are no hours -->
+          <p
+            v-if="hoursGone"
+            class="fwum-note"
+          >{{ translate('FeinwerkUptimeMonitor_UiHoursGone') }}</p>
         </div>
 
         <div
@@ -509,7 +520,7 @@
                   v-if="group.key === 'site' && config.isAdmin"
                   type="button"
                   class="btn btn-outline fwum-icon-button"
-                  @click="panelOpen = true"
+                  @click="openPanel('')"
                 ><span
                   class="icon-edit"
                   aria-hidden="true"
@@ -527,6 +538,7 @@
                 :past="!!past"
                 :outside="group.outside"
                 :measured="hasUptime"
+                @edit="openPanel"
               />
             </template>
           </div>
@@ -588,7 +600,7 @@
                     v-if="group.key === 'site' && config.isAdmin"
                     type="button"
                     class="btn btn-outline fwum-icon-button"
-                    @click="panelOpen = true"
+                    @click="openPanel('')"
                   ><span
                     class="icon-edit"
                     aria-hidden="true"
@@ -628,7 +640,12 @@
                     >{{ keepHyphens(row.hint) }}<template v-if="row.hintHref">{{ ' ' }}<a
                       :href="row.hintHref"
                     >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
-                    }}</a></template></span>
+                    }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
+                      type="button"
+                      class="fwum-link-button"
+                      @click="openPanel(row.key)"
+                    >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
+                    }}</button></template></span>
                   </td>
                   <template v-if="!showOutside">
                     <td
@@ -873,6 +890,7 @@
         :id-site="config.idSite"
         :site-name="config.siteName || ''"
         :notice="panelNotice"
+        :edit="panelEdit"
         @close="onPanelClose"
       />
     </template>
@@ -904,7 +922,7 @@ import {
 import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
-import { hintOf } from './hints';
+import { hintCount, hintOf } from './hints';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
@@ -1049,6 +1067,7 @@ interface StripProps {
   narrow: boolean;
   now: number;
   end: string;
+  hrefs: string[];
 }
 
 /** one side of an address: as checked from the Matomo server or from outside */
@@ -1138,6 +1157,11 @@ const OUTAGES_STEP = 50;
 const INCIDENT_LIMIT = 100;
 const INCIDENT_LIMIT_MAX = 1000;
 
+/** to the middle of a UTC day, just before its noon: the website's day that shows this UTC day */
+const NOON = 43199000;
+/** one empty list for every strip without links */
+const NO_LINKS: string[] = [];
+
 export default defineComponent({
   components: {
     Sparkline,
@@ -1169,6 +1193,8 @@ export default defineComponent({
       checking: false,
       checkNote: '',
       panelOpen: false,
+      /** the address whose change the panel opens with (its key); '' none */
+      panelEdit: '',
       whyOpen: false,
       matomo: null as Status | null,
       site: null as Status | null,
@@ -1675,6 +1701,12 @@ export default defineComponent({
       if (!this.past) {
         return this.answer;
       }
+      const fresh = this.checking || this.freshness !== '';
+      const { nowExtras } = this;
+      // between the state and the freshness
+      const between = nowExtras.map((extra, i) => ({
+        ...extra, after: fresh || i < nowExtras.length - 1 ? ', ' : '',
+      }));
       if (this.downNow) {
         const rows = this.groups.flatMap((g) => g.rows);
         // one rule with today's lines: red when it names the down address or nothing answers, amber
@@ -1684,12 +1716,14 @@ export default defineComponent({
           outcome: this.nowOutcome,
           text: translate('FeinwerkUptimeMonitor_UiNow', this.nowState),
           detail: this.downDetail(rows),
-          extras: this.nowExtras.map((extra) => ({ ...extra, after: ' ' })),
-        }, this.past];
+        },
+        // hints and the tracker's last hour on a muted line of their own, the freshness after them
+        ...(nowExtras.length ? [{
+          key: 'nowMore', outcome: 'now', text: '', detail: '', now: true, extras: between,
+        }] : []),
+        this.past];
       }
       const mark = '\u0001';
-      const fresh = this.checking || this.freshness !== '';
-      const { nowExtras } = this;
       const text = fresh
         ? translate('FeinwerkUptimeMonitor_UiNowChecked', this.nowQuiet, mark)
         : translate('FeinwerkUptimeMonitor_UiNow', this.nowQuiet) + (nowExtras.length ? ', ' : '');
@@ -1701,10 +1735,7 @@ export default defineComponent({
         detail: '',
         now: true,
         after,
-        // between the state and the freshness
-        extras: nowExtras.map((extra, i) => ({
-          ...extra, after: fresh || i < nowExtras.length - 1 ? ', ' : '',
-        })),
+        extras: between,
       }];
     },
     /**
@@ -1738,8 +1769,9 @@ export default defineComponent({
     /** the answer line that carries the freshness: the first one of a group with results */
     freshnessLine(): number {
       if (this.past) {
-        // the "Now" line: first when something is down, else under the day's answer
-        return this.downNow ? 0 : 1;
+        // the "Now" line: first when something is down, else under the day's answer; the last one
+        // of its lines
+        return this.downNow && !this.nowExtras.length ? 0 : 1;
       }
       const checked = (key: string) => this.groups.some((g) => g.key === key
         && g.rows.some((r) => r.checkedAt !== ''));
@@ -1889,8 +1921,7 @@ export default defineComponent({
       if (hints) {
         out.push({
           key: 'hints',
-          text: hints === 1 ? translate('FeinwerkUptimeMonitor_UiNowHintOne')
-            : translate('FeinwerkUptimeMonitor_UiNowHintMany', String(hints)),
+          text: hintCount(hints),
           href: this.config.embedded ? '' : this.pageUrl('day', 'today'),
         });
       }
@@ -1943,8 +1974,8 @@ export default defineComponent({
      * limit.
      */
     trackerSlowCells(): string {
-      const limit = this.matomo?.processing?.limitMs;
-      if (!this.trackerRow || !this.seriesIsProcessing || typeof limit !== 'number') {
+      const ms = this.trackerLimitText;
+      if (!this.trackerRow || ms === '') {
         return '';
       }
       const points = this.trackerRow.points.filter((point): point is SeriesPoint => !!point);
@@ -1959,11 +1990,76 @@ export default defineComponent({
       // a longer period, the hours of only some of its days known: the days with any slow hour
       const partly = known.length ? 'Partly' : 'Days';
       const unit = hourly || byHours ? 'Hours' : partly;
-      const ms = milliseconds(limit, this.config.language);
       const text = count === 1 ? translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}One`, ms)
         : translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}Many`, String(count), ms);
       // "above 1,000 ms" stays together, as "12 hours" does
       return keepHyphens(keepUnits(text.replace(` ${ms}`, `\u00a0${ms}`)));
+    },
+    /** today's date in the website's timezone */
+    todayDate(): string {
+      return dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
+    },
+    /**
+     * For a strip the page of each of its days, '' for the days after now and the ones that were
+     * not measured. A UTC day leads to the website's day on which its first outage begins (a UTC
+     * day holds hours of two of them), else to the day that shows it, the running one at most to
+     * the website's today. None for hours, for the one day the page shows, in the small widgets
+     * and in an embed. The list of a strip stays the same one until the strip changes: a new one
+     * would draw all its cells again.
+     */
+    dayLinks(): (timeline: Timeline) => string[] {
+      const { todayDate } = this;
+      const linked = this.isPage && !this.config.embedded && this.period.period !== 'day';
+      const lists = new Map<Timeline, string[]>();
+      const matomo = [this.matomoTimeline, this.matomoOutsideTimeline];
+      const timezone = this.config.timezone || '';
+      const outages = outagesInPeriod(this.incidents).map((i) => ({
+        group: groupOf(i),
+        start: new Date(i.start).getTime(),
+        end: i.end === null ? Infinity : new Date(i.end).getTime(),
+      })).sort((a, b) => a.start - b.start);
+      return (timeline) => {
+        if (!linked || timeline.grain !== 'day') {
+          return NO_LINKS;
+        }
+        const known = lists.get(timeline);
+        if (known) {
+          return known;
+        }
+        const { cells } = timeline;
+        const utc = timeline.days === 'utc';
+        const group = matomo.includes(timeline) ? 'matomo' : 'site';
+        const links = cells.map((cell, i) => {
+          if (cell.state === 'future' || cell.state === 'none') {
+            return '';
+          }
+          const start = new Date(cell.time).getTime();
+          const next = i + 1 < cells.length ? cells[i + 1].time : timeline.end || '';
+          const stop = next ? new Date(next).getTime() : start + 86400000;
+          const outage = !utc || cell.state === 'up' ? undefined
+            : outages.find((o) => o.group === group && o.start < stop && o.end >= start);
+          const day = outage
+            ? dayKey(new Date(Math.max(start, outage.start)).toISOString(), timezone)
+            : dayKey(utc ? new Date(start + NOON).toISOString() : cell.time, timezone);
+          return this.pageUrl('day', day < todayDate ? day : todayDate);
+        });
+        lists.set(timeline, links);
+        return links;
+      };
+    },
+    /** a day or two whose hourly values are gone: the strip has one cell per day */
+    hoursGone(): boolean {
+      const timeline = this.trackerRow ? this.trackerRow.timeline
+        : this.siteTimeline || this.matomoTimeline;
+      return this.isPage && !!timeline && timeline.grain === 'day' && timeline.cells.length <= 2
+        && !this.unmeasured;
+    },
+    /** the limit the tracker row is judged by; null for the checks' response times */
+    trackerLimit(): number | null {
+      return this.seriesIsProcessing ? this.matomo?.processing?.limitMs ?? null : null;
+    },
+    trackerLimitText(): string {
+      return milliseconds(this.trackerLimit, this.config.language);
     },
     /** the Matomo widget in a column narrower than ROWS_PX shows its figures as rows */
     figureRows(): boolean {
@@ -2021,6 +2117,11 @@ export default defineComponent({
       const { period } = this.period;
       // without the row (a past period without any check, no strips) no hours or days are shown
       const shown = this.trackerRow ? 'Shown' : 'Measured';
+      if (this.trackerRow && this.trackerRow.timeline.grain === 'day'
+        && this.trackerRow.timeline.cells.length === 1) {
+        // one day: its own median
+        return translate('FeinwerkUptimeMonitor_UiLegendTracker');
+      }
       const hours = this.trackerRow ? this.trackerRow.timeline.grain === 'hour' : period === 'day';
       return translate(`FeinwerkUptimeMonitor_UiMedian${hours ? 'Hours' : 'Days'}${shown}`);
     },
@@ -2650,7 +2751,13 @@ export default defineComponent({
     onPanelClose(changed: boolean): void {
       this.panelOpen = false;
       if (changed) {
-        this.load();
+        this.load().then(() => this.$nextTick(() => {
+          // "Change the address", which opened the panel, goes with its hint: focus the pencil
+          const pencils = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('.fwum-tool');
+          if (document.activeElement === document.body && pencils.length) {
+            pencils[pencils.length - 1].focus();
+          }
+        }));
       }
     },
     /**
@@ -2752,6 +2859,8 @@ export default defineComponent({
         serverNote: server.note,
         hint: !this.past && hint ? hint.text : '',
         hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
+        hintEdit: !this.past && !!hint && hint.change && this.showTools
+          && target.urlSource !== 'default',
         hinted: !!hint,
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
@@ -2963,7 +3072,13 @@ export default defineComponent({
         narrow: this.narrow,
         now: this.tick,
         end: strip.timeline.end || '',
+        hrefs: this.dayLinks(strip.timeline),
       };
+    },
+    /** the target panel, with one address's change open */
+    openPanel(key: string): void {
+      this.panelEdit = key;
+      this.panelOpen = true;
     },
     /** the Uptime cell's lines (sides.ts) */
     uptimeLinesOf(row: Row): Line[] {
@@ -3044,7 +3159,8 @@ export default defineComponent({
       if (starts.length) {
         // the clock alone only while today is selected: else "since 22:06" reads as that day
         const since = this.todaySelected
-          ? clockOrDate(starts[0], this.config.language, this.config.timezone || '', this.tick)
+          ? keepUnits(clockOrDate(starts[0], this.config.language, this.config.timezone || '',
+            this.tick))
           : dateTime(starts[0], this.config.language, this.config.timezone || '');
         parts.push(translate('FeinwerkUptimeMonitor_UiSince', since));
       }
@@ -3159,12 +3275,15 @@ export default defineComponent({
     /**
      * Where an admin of the website changes an address stored with http: Matomo's default comes
      * from the website's URL (Administration > Websites > Manage, the link opens the website's
-     * form), so it changes there; one set by hand in the panel behind the pencil. '' for everyone
-     * else and in an embed.
+     * form), so it changes there; one set by hand in the panel behind the pencil (hintEdit), to
+     * which a widget leads through the page. '' for everyone else and in an embed.
      */
     changeUrl(target: TargetStatus): string {
-      if (!this.config.isAdmin || this.config.embedded || target.urlSource !== 'default') {
+      if (!this.config.isAdmin || this.config.embedded) {
         return '';
+      }
+      if (target.urlSource !== 'default') {
+        return this.isPage ? '' : this.pageUrl('day', 'today');
       }
       return `?${MatomoUrl.stringify({
         module: 'SitesManager',

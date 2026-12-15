@@ -38,3 +38,14 @@ export function hintOf(state: State | null | undefined): Hint | null {
     change: false,
   };
 }
+
+/** "1 hint", "3 hints" */
+export function hintCount(count: number): string {
+  return count === 1 ? translate('FeinwerkUptimeMonitor_UiNowHintOne')
+    : translate('FeinwerkUptimeMonitor_UiNowHintMany', String(count));
+}
+
+/** The same address with https, as the check asked it: the default ports on both sides. */
+export function httpsOf(url: string): string {
+  return url.replace(/^http:\/\/([^/?#]*?)(?::80)?(?=[/?#]|$)/i, 'https://$1');
+}

@@ -280,6 +280,7 @@ import { translate } from 'CoreHome';
 import { api } from './api';
 import { Suggestion, TargetRow } from './types';
 import { errorText } from './format';
+import { httpsOf } from './hints';
 
 export default defineComponent({
   props: {
@@ -291,6 +292,11 @@ export default defineComponent({
      * which also leaves the suggestions empty; the opener picks the words
      */
     notice: { type: String, default: '' },
+    /**
+     * the key of an address that works only with https: its change opens with the https address
+     * filled in, to be saved
+     */
+    edit: { type: String, default: '' },
   },
   emits: ['close'],
   data() {
@@ -306,6 +312,8 @@ export default defineComponent({
       /** where the error shows: '' at the top, 'add' under the add row, else a target's row */
       errorAt: '',
       editing: '',
+      /** the address whose change is still to be opened (edit), '' none or done */
+      toEdit: this.edit,
       draftUrl: '',
       newKind: 'web',
       newUrl: '',
@@ -333,7 +341,7 @@ export default defineComponent({
     document.addEventListener('keydown', this.onKey);
     this.bodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    this.load();
+    this.load().then(() => this.openEdit());
   },
   beforeUnmount() {
     document.removeEventListener('keydown', this.onKey);
@@ -373,8 +381,20 @@ export default defineComponent({
           if (next) {
             next.focus();
           }
+          this.openEdit();
         });
       });
+    },
+    /** once the list is there: the change the panel was opened for, with the https address */
+    openEdit(): void {
+      const target = this.targets.find((t) => t.targetKey === this.toEdit);
+      if (!target || !target.url) {
+        return;
+      }
+      this.toEdit = '';
+      this.startEdit(target);
+      this.draftUrl = httpsOf(target.url);
+      this.showStart();
     },
     /** Moves the focus to a control of a target's row, or to the panel when that row is gone. */
     focusRow(key: string, control: string): void {
@@ -505,6 +525,17 @@ export default defineComponent({
           }
           throw e;
         }), [target.targetKey, 'toggle'], target.targetKey);
+    },
+    /** a long address shows its end, where the cursor is: here its start changed, "https" */
+    showStart(): void {
+      // after the focus, which startEdit() sets with the next tick
+      this.$nextTick(() => {
+        const field = document.activeElement;
+        if (field instanceof HTMLInputElement && field.type === 'url') {
+          field.setSelectionRange(0, 'https'.length);
+          field.scrollLeft = 0;
+        }
+      });
     },
     startEdit(target: TargetRow): void {
       this.editing = target.targetKey;

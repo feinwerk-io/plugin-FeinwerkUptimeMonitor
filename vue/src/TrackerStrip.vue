@@ -14,7 +14,8 @@
   dense row (a year: cells of less than one pixel on phones) the bars lie together in one layer,
   which has the opacity once; in cells of their own, neighbours that share a pixel added up to
   stripes. Its tooltip opens under the axis, so it never covers the strips it is compared with
-  (uptime.less). The page's one time axis is this row's, with time marks between its ends.
+  (uptime.less). The page's one time axis is this row's, with time marks between its ends. With slow
+  hours in the period a thin dashed line shows the limit on the same scale (limitLine).
 -->
 <template>
   <HourStrip
@@ -30,6 +31,7 @@
     :now="now"
     :end="timeline.end || ''"
     :narrow="narrow"
+    :hrefs="hrefs"
     marks
   >
     <template #above>
@@ -52,6 +54,12 @@
             :style="style"
           />
         </div>
+        <!-- the legend names it -->
+        <div
+          v-if="limitLine && limit !== null"
+          class="fwum-bars__limit"
+          aria-hidden="true"
+        ><span :style="{ bottom: limitHeight }" /></div>
       </div>
     </template>
     <template #cell="{ index }">
@@ -82,10 +90,12 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { SeriesPoint, Timeline, TimelineCell } from './types';
 import {
-  dayOf, hourSpan, keepHyphens, keepParts, keepUnits, locale, milliseconds, percent,
+  dayOf, hourSpan, keepHyphens, keepParts, keepUnits, locale, milliseconds, percent, utcDay,
 } from './format';
 import { isDense } from './timeline';
-import { heightOf, pointStart, scaleOf } from './tracker';
+import {
+  heightOf, pointStart, Scale, scaleOf,
+} from './tracker';
 import HourStrip from './HourStrip.vue';
 
 interface Bar {
@@ -118,6 +128,10 @@ export default defineComponent({
     narrow: { type: Boolean, default: false },
     /** the limit "Slow tracker from (ms)" of the processing time: a slow cell's text names it */
     limit: { type: Number as PropType<number | null>, default: null },
+    /** the period has slow hours: draw the limit */
+    limitLine: { type: Boolean, default: false },
+    /** where each cell leads (HourStrip) */
+    hrefs: { type: Array as PropType<string[]>, default: () => [] },
   },
   computed: {
     /** the strip's cells without its colours */
@@ -129,8 +143,14 @@ export default defineComponent({
     shown(): SeriesPoint[] {
       return this.points.filter((point): point is SeriesPoint => point !== null);
     },
+    scale(): Scale {
+      return scaleOf(this.shown, this.limitLine ? this.limit : null);
+    },
+    limitHeight(): string {
+      return tenth(heightOf(this.limit || 0, this.scale));
+    },
     bars(): (Bar | null)[] {
-      const scale = scaleOf(this.shown);
+      const { scale } = this;
       return this.points.map((point) => {
         if (!point) {
           return null;
@@ -216,9 +236,7 @@ export default defineComponent({
     /** what a cell's value stands for: "2:00 PM to 3:00 PM", "Nov 24", "Nov 24 (UTC day)" */
     span(cell: TimelineCell, from: number): string {
       if (this.timeline.grain !== 'hour') {
-        const day = dayOf(new Date(from).toISOString(), this.language, 'UTC');
-        return from === new Date(cell.time).getTime() ? day
-          : translate('FeinwerkUptimeMonitor_UiUtcDay', day);
+        return utcDay(new Date(from).toISOString(), this.language, this.timezone);
       }
       const hours = hourSpan(from, this.language, this.timezone);
       // more than one day of hours: with the day, as the strip's, but the one the hour begins on

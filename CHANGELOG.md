@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.10.0
+
+- A click on a day in the strips of a week, month or year opens that day, also from the keyboard with Enter. On a touch
+  screen a tap shows the day's values with a link to that day.
+- A day older than 90 days, whose hourly values are no longer kept, shows the values of the whole day instead of "not
+  measured". A period that began more than 90 days ago is read from the values of its days as a whole, also when some
+  of its hours are still there: this holds for `getTimeline` (UTC days, one cell for a single day), `getUptime` and
+  `getResponseTimes`.
+- `getUptime` and `getResponseTimes` return no values for a newer period in which nothing was measured. In time zones far
+  from UTC they could return those of a neighbouring UTC day.
+- While the tracker had slow hours in the period shown, a thin dashed line marks the limit in the tracker row, named in
+  the legend.
+- The answer at the top of Visitors > Uptime ("Everything reachable") is larger, as the headline of the page. On a past
+  day, while something is down now, the hints and the tracker's last hour stand on a line of their own.
+- The administration page shows beside a website's state how many of its addresses have a hint, with a link to the
+  website's page. `getSitesOverview` returns the number as `hints`.
+- Times from 10 seconds on are shown in seconds ("24.8 s").
+- An address set by hand that works only with https has a link too: it opens the check targets with the https address
+  filled in, ready to save.
+- The address field in the check targets takes the whole width, so a long address is easier to read and change.
+- The strips of a year name their days as UTC days where they are not the website's own days.
+
 ## 5.9.0
 
 - An address of which one IP address does not work (a certificate error or no usable answer over IPv6, for example,

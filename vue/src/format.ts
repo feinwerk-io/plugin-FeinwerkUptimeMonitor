@@ -108,8 +108,16 @@ export function keepParts(text: string): string {
   return text.replace(/([,:]?) /g, (found, mark) => (mark ? found : '\u00a0'));
 }
 
+/** from here on a time reads in seconds: "24.8 s", not "24,800 ms" (in German "24.800 ms") */
+const LONG_MS = 10000;
+
 export function milliseconds(value: number | null, language: string): string {
-  return value === null ? '' : `${new Intl.NumberFormat(locale(language)).format(value)}\u00a0ms`;
+  if (value === null) {
+    return '';
+  }
+  const long = value >= LONG_MS;
+  return `${new Intl.NumberFormat(locale(language), { maximumFractionDigits: 1 })
+    .format(long ? value / 1000 : value)}\u00a0${long ? 's' : 'ms'}`;
 }
 
 /**
@@ -240,6 +248,17 @@ export function monthOf(
 /** the day of a moment in a timezone as YYYY-MM-DD */
 export function dayKey(iso: string, timezone = ''): string {
   return formatIn(iso, 'en-CA', timezone, { year: 'numeric', month: '2-digit', day: '2-digit' });
+}
+
+/**
+ * A UTC day: "Nov 24", and "Nov 24 (UTC day)" where it is not the website's own day, because its
+ * midnight is not the website's
+ */
+export function utcDay(iso: string, language: string, timezone = ''): string {
+  const day = dayOf(iso, language, 'UTC');
+  const before = new Date(new Date(iso).getTime() - 1000).toISOString();
+  return dayKey(before, timezone) === dayKey(iso, timezone)
+    ? translate('FeinwerkUptimeMonitor_UiUtcDay', day) : day;
 }
 
 /**

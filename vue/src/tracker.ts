@@ -17,6 +17,8 @@ const TYPICAL_MIN = 5;
 const QUARTILE_FROM = 8;
 /** the part of the height up to the highest usual median; the rest is the band above it */
 const USUAL_SHARE = 70;
+/** where a limit above the usual bars stands in the band above them, with room over it */
+const LIMIT_AT = 0.7;
 
 const lengthOf = (grain: string): number => (grain === 'hour' ? HOUR : DAY);
 
@@ -77,7 +79,9 @@ export function medianOf(values: number[]): number | null {
  * The row's scale: linear up to the highest usual median (top). What lies above it, the 95 % marks
  * and a slow hour's median, stands in a band on top, logarithmic up to the highest usual 95 % value
  * (cap); a value above that stands at the upper edge. So one slow hour never presses the other bars
- * and marks flat. Without a value above top the linear part has the whole height (share 100).
+ * and marks flat. Without a value above top the linear part has the whole height (share 100). With
+ * the limit drawn as a line the scale reaches beyond it, so the line keeps its distance from the
+ * upper edge, where the values above cap stand.
  */
 export interface Scale {
   top: number;
@@ -98,14 +102,15 @@ function highestUsual(values: number[]): number {
   return Math.max(0, ...values.filter((ms) => ms <= limit));
 }
 
-export function scaleOf(points: SeriesPoint[]): Scale {
+export function scaleOf(points: SeriesPoint[], limit: number | null = null): Scale {
   const medians = points.map((point) => point.p50Ms || 0);
   const marks = points.map((point) => point.p95Ms || 0);
   const top = Math.max(1, highestUsual(medians));
+  const line = limit === null || limit <= top ? 0 : top * (limit / top) ** (1 / LIMIT_AT);
   return {
     top,
-    cap: Math.max(top, highestUsual(marks)),
-    share: [...medians, ...marks].some((ms) => ms > top) ? USUAL_SHARE : 100,
+    cap: Math.max(top, highestUsual(marks), line),
+    share: line || [...medians, ...marks].some((ms) => ms > top) ? USUAL_SHARE : 100,
   };
 }
 

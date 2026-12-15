@@ -131,7 +131,7 @@ class API extends \Piwik\Plugin\API
      *               ipv6_tls, ipv6_connect: up, but one of the host's IPv4 or IPv6 addresses does not work, its
      *               certificate (tls) or no usable connection or answer there (connect): visitors whose device uses that
      *               address do not reach the page; named once two checks in a row found such an address. A result has at
-     *               most one note, https_only before these four), httpStatus: int|null,
+     *               most one note: protected before https_only, then these four, then https_redirect), httpStatus: int|null,
      *               responseMs: int|null, checkedAt: ISO time, stale: bool (older than two check intervals: the checks
      *               stopped; not current. From outside: older than 2 h 15 min, since such results arrive when the
      *               other plugin pulls them)}
@@ -172,10 +172,10 @@ class API extends \Piwik\Plugin\API
      *               when nothing was measured; null for kind processing), coveragePercent: float, outages: int,
      *               samples: int, p50Ms: int|null, p95Ms: int|null, maxMs: int|null}; kind processing is the
      *               processing time of real tracking requests (p50Ms, p95Ms, maxMs only); periods up to 31 days are
-     *               computed from hourly values (kept 90 days), longer ones and older ones from UTC days (kept 400
-     *               days). p50Ms and p95Ms are approximations for a period of more than one hour or day: the median of
-     *               its hours' or days' p50Ms and the 95th percentile of their p95Ms, each counted once, whatever its
-     *               samples (getResponseTimes has the values and what a day's are made of)
+     *               computed from hourly values (kept 90 days), longer ones and those that began more than 90 days
+     *               ago from UTC days (kept 400 days). p50Ms and p95Ms are approximations for a period of more than one
+     *               hour or day: the median of its hours' or days' p50Ms and the 95th percentile of their p95Ms, each
+     *               counted once, whatever its samples (getResponseTimes has the values and what a day's are made of)
      */
     public function getUptime($idSite, $period, $date, $source = 'all', $timezoneOf = 0)
     {
@@ -189,8 +189,9 @@ class API extends \Piwik\Plugin\API
     /**
      * The hour strip of a website (idSite 0: Matomo itself) over a whole Matomo period, with a fixed axis: one cell per
      * hour for a day (and a range up to two days), per day in the website's timezone for a week, a month or a range up
-     * to 31 days, per UTC day beyond. A cell sums the switched-on check targets of the group (see group): up when all
-     * measured time was up, down when none was, partial between, none when nothing was measured, future after now.
+     * to 31 days, per UTC day beyond and for every period that began more than 90 days ago (hourly values are kept that
+     * long). A cell sums the switched-on check targets of the group (see group): up when all measured time was up, down
+     * when none was, partial between, none when nothing was measured, future after now.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range (Matomo's periods, in the website's timezone; UTC for idSite 0)
@@ -206,8 +207,10 @@ class API extends \Piwik\Plugin\API
      *                      Matomo's own addresses plus the website's Tag Manager containers (their file is served by
      *                      Matomo; not for anonymous viewers); website the website's addresses and tracking proxy
      *                      without its containers. With idSite 0 only all or matomo.
-     * @return array {grain: hour|day, days: local|utc|null (with grain day: whether a cell is a day in the website's
-     *               timezone or a UTC day), cells: list of {time: ISO time (the start of the local hour or the local
+     * @return array {grain: hour|day (a day and a range up to two days: hour, longer periods: day; also a day that began
+     *               more than 90 days ago, whose hourly values are gone: one cell from its day's values), days:
+     *               local|utc|null (with grain day: whether a cell is a day in the website's timezone or a UTC day),
+     *               cells: list of {time: ISO time (the start of the local hour or the local
      *               day, as a UTC instant; in zones with half or quarter hours an hour cell starts at :30 or :15 UTC
      *               (Asia/Kolkata, Asia/Kathmandu) and the UTC hours at its edges count with their part, so
      *               measuredSeconds and upSeconds are prorated and rounded; on a clock change a day has 22 to 26 hour
@@ -256,8 +259,9 @@ class API extends \Piwik\Plugin\API
      *                          processing time of real tracking requests)
      * @param string $source all|local|external, default all
      * @param int $timezoneOf only with idSite 0: a website ID whose timezone the period follows; default 0 = UTC
-     * @param string $grain what a point covers, default auto. auto: an hour for periods up to 31 days while the hourly
-     *                      values exist (90 days), else a UTC day. hour: the UTC hours whose middle lies in the period
+     * @param string $grain what a point covers, default auto. auto: an hour for periods up to 31 days, a UTC day for longer
+     *                      ones and for those that began more than 90 days ago (hourly values are kept that long);
+     *                      nothing for a newer period without any hour measured. hour: the UTC hours whose middle lies in the period
      *                      (one for each hour of the local day, also in zones with half or quarter hours; only on a clock
      *                      change in Australia/Lord_Howe and Pacific/Chatham the day has one more cell, shorter than an
      *                      hour, whose requests count in the hour after it), periods up to 31 days only, longer ones are
@@ -265,7 +269,7 @@ class API extends \Piwik\Plugin\API
      *                      up to the last check run. day: the UTC days whose noon lies in the period (one for each local
      *                      day), kept 400 days; the running day up to the last check run. timeline: the grain of
      *                      getTimeline for the same period and date (hour for a day and a range up to two days, else
-     *                      day); with days, where local midnight is noon in UTC (UTC+12 and UTC-12), also the UTC day at
+     *                      day, also once the hourly values are gone); with days, where local midnight is noon in UTC (UTC+12 and UTC-12), also the UTC day at
      *                      the period's end, the last cell of a getTimeline in UTC days
      * @return array list of {time: ISO time (start of the UTC hour or UTC day), source: local|external, samples: int (the
      *               checks; for processing the tracking requests measured, a sample of all, without bulk requests), p50Ms:
@@ -635,7 +639,10 @@ class API extends \Piwik\Plugin\API
      *               has no current result; 0 without an active source). downFromServerOnly + downFromOutsideOnly <=
      *               down; the rest are down from both sides, or down from one side while the other has not checked them
      *               since the failure began or since its own outage ended, still sees an outage of its own, or (for
-     *               downFromServerOnly) has no current result}
+     *               downFromServerOnly) has no current result, hints: int (how many switched-on targets the Matomo
+     *               server reaches, but with something to correct: the notes https_only, ipv4_tls, ipv4_connect,
+     *               ipv6_tls and ipv6_connect of getStatus; counted beside the states, such a target is up unless
+     *               it is down from outside)}
      */
     public function getSitesOverview()
     {

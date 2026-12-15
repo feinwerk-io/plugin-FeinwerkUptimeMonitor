@@ -86,7 +86,7 @@
   .fwum-answer__line {
     // the dot stays at the start of the first line, the texts wrap under each other's start
     position: relative; margin: 0 0 2px; padding-left: 18px; font-size: 1.15em; line-height: 1.5;
-    > .fwum-dot { position: absolute; left: 0; top: 0.5em; width: 10px; height: 10px; }
+    > .fwum-dot { position: absolute; left: 0; top: ~"calc(0.75em - 5px)"; width: 10px; height: 10px; }
     > .fwum-state, > .fwum-answer__detail, > .fwum-answer__extra { margin-right: 5px; } // and the space in the text
     > .fwum-answer__extra a { white-space: nowrap; }
     > .fwum-answer__extra { font-size: 0.8em; }
@@ -194,7 +194,8 @@
     .fwum-strips__uptime { grid-column: 3; }
     .fwum-strips__measured { white-space: nowrap; }
     // start and end apart: less.php 3 (Matomo 5) would compute "2 / -1" as -2
-    .fwum-legend { grid-column-start: 2; grid-column-end: -1; margin-left: 0; }
+    .fwum-legend, > .fwum-note { grid-column-start: 2; grid-column-end: -1; margin-left: 0; }
+    > .fwum-note { margin-top: 0; }
     // a group's lane from outside right under its strip, its label and uptime smaller and level with it; the next group
     // set apart, so the two sides of a group read as one
     .fwum-strips__row--lane > * { margin-top: -6px; }
@@ -242,6 +243,9 @@
     li.is-down::before { background: var(--fwum-cell-down); }
     li.is-median::before { background: var(--fwum-bar); opacity: var(--fwum-bar-opacity); }
     li.is-p95::before { height: 1px; border-radius: 0; background: var(--fwum-bar-mark); }
+    li.is-limit::before {
+      width: 14px; height: 0; border-top: 1px dashed var(--fwum-warn); border-radius: 0; background: none;
+    }
   }
   .fwum-narrow({
     .fwum-strips__row { flex-direction: column; align-items: stretch; }
@@ -306,6 +310,13 @@
       background: var(--fwum-muted);
     }
   }
+  // a day leads to its page: the link fills the cell, over its bar
+  .fwum-strip__cell.is-link { position: relative; &:focus-within { z-index: 1; } }
+  .fwum-strip__link {
+    position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 0; border-radius: 2px;
+    &:focus { outline: none; }
+    &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 1px; }
+  }
   .is-dense .fwum-strip__cell { border-radius: 0; }
   // dense strips have no gaps: the cells after now form one outlined band
   .is-dense .fwum-strip__cell.is-future {
@@ -315,6 +326,12 @@
     position: absolute; bottom: ~"calc(100% + 6px)"; z-index: 20; width: max-content; padding: 4px 8px;
     border-radius: 4px; font-size: 0.85em; line-height: 1.4; white-space: normal; pointer-events: none;
     background: var(--fwum-tip-bg); color: var(--fwum-tip-text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  }
+  // after a tap: the tooltip itself opens its day, at least as high as a finger needs
+  a.fwum-strip__tip--link {
+    padding: 8px; pointer-events: auto; text-decoration: none;
+    &, &:hover, &:focus { color: var(--fwum-tip-text); }
+    span { font-weight: 600; text-decoration: underline; white-space: nowrap; }
   }
   .fwum-strip__axis {
     display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.8em; color: var(--fwum-muted);
@@ -364,6 +381,15 @@
     position: absolute; z-index: 1; top: 100%; right: 0; left: 0; height: 42px; margin-top: 2px; pointer-events: none;
     opacity: var(--fwum-bar-opacity);
     .fwum-bars__bar { border-radius: 0; opacity: 1; }
+  }
+  // the limit, while the period has slow hours: dashed, unlike the 95 % marks, in the colour of "5 hours above 1,000 ms"
+  .fwum-bars__limit {
+    position: absolute; z-index: 1; top: 100%; right: 0; left: 0; height: 42px; margin-top: 2px; pointer-events: none;
+    // the outline in the card's colour frees it from the bars it crosses
+    span {
+      position: absolute; right: 0; left: 0; height: 0; border-top: 1px dashed var(--fwum-warn);
+      box-shadow: 0 0 0 1px @fwum-bg;
+    }
   }
   // the row's end: the median, what it is in two short lines under it (on phones in one)
   .fwum-strips__row--tracker .fwum-strips__uptime {
@@ -463,6 +489,7 @@
   }
   // underlined also in the table, where Matomo's links have no line: the colour alone is too close to the text's
   .fwum-targets__hint a, table.dataTable td .fwum-targets__hint a { text-decoration: underline; white-space: nowrap; }
+  .fwum-targets__hint .fwum-link-button { margin: 0; white-space: nowrap; }
 
   // the widgets' compact list
   .fwum-targets {
@@ -594,6 +621,13 @@
   p.fwum-note, p.fwum-muted { color: var(--fwum-muted, #616161); }
   p.fwum-inline-error { color: var(--fwum-down, #c62828); }
 }
+// the answer is the page's headline: Matomo's #content p (13px) outranks a class too
+#content .fwum-page--page p.fwum-answer__line {
+  font-size: 16px; line-height: 1.5;
+  // one headline: the lines after the first keep the page's size
+  ~ p.fwum-answer__line { font-size: 13px; }
+}
+#content .fwum-page--in-widget.is-narrow p.fwum-answer__line:first-child { font-size: 14px; }
 .fwum-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .fwum-admin {
@@ -613,6 +647,8 @@
   .fwum-admin__cert.is-warning { color: var(--fwum-warn); }
   .fwum-admin__cert.is-critical, .fwum-admin__cert.is-expired { color: var(--fwum-down); }
   // Matomo's row: whose container is down, on its own line under the state
+  // past the dot, as the state above it
+  .fwum-admin__hints { display: block; margin: 2px 0 0 15px; font-weight: normal; }
   .fwum-admin__containers { display: block; white-space: normal; font-weight: normal; margin-top: 2px; }
   // phones, stacked rows: the name with its pencil, the status, then certificate and last check (muted)
   .fwum-admin__list {
@@ -658,6 +694,8 @@
   .fwum-edit-list__edit, .fwum-edit-list__confirm {
     display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px;
   }
+  // a long address needs the whole width, its buttons come under it
+  .fwum-edit-list__edit .fwum-input { flex: 1 1 100%; }
 }
 .fwum-input, .fwum-select {
   flex: 1; min-width: 160px; padding: 4px 6px; color: @fwum-text; background: @fwum-bg;

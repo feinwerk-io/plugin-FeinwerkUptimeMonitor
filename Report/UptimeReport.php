@@ -178,7 +178,7 @@ final class UptimeReport
 
     /**
      * The hour strip: one cell per hour for a day, per local day (the website's timezone) for periods up to 31 days,
-     * per UTC day beyond (when only day rows are kept). A cell sums the switched-on targets of the group (see
+     * per UTC day beyond and once the hours are gone (onlyDaysLeft(); a single day is one cell then). A cell sums the switched-on targets of the group (see
      * groupTargets(); the processing time never counts): up when all measured time was up, down when none was, partial
      * between, none when nothing was measured, future after now.
      *
@@ -210,28 +210,30 @@ final class UptimeReport
         $hourRows = ($hourly || $localDays) && $ids !== [] && $readTo > $range['from']
             ? $rollups->hours($ids, self::utc(intdiv($range['from'], 3600) * 3600), self::utc($readTo), $source)
             : [];
-        if ($hourly) {
+        // UTC days also for a short period that began before the hours still kept: their day rows tell the whole of it. Without
+        // any row of its own a group has the same cells as the others on the page
+        [$first, $readDay] = self::utcDays($range['from'], $readTo);
+        $onlyDays = $this->onlyDaysLeft($range['from']) && ($hourRows === [] || $rollups->days($ids, $first, $readDay, $source) !== []);
+        if ($hourly && !$onlyDays) {
             // one cell per local hour from local midnight: on the UTC hour in whole-hour zones; in zones with half or
             // quarter hours (Asia/Kolkata, Asia/Kathmandu, UTC+5.5) each UTC hour row counts in the two cells it overlaps
             // with its part in each, so the day has 24 cells (23 or 25 on a daylight saving day)
             $cells = $this->spread($hourRows, LocalClock::hourStarts($range['from'], $range['to'], $timezone), $range['to'], $now);
-        } elseif ($localDays && ($hourRows !== [] || $readTo <= $range['from'] || $ids === []
-            || $rollups->days($ids, gmdate('Y-m-d', $range['from'] + 43200), gmdate('Y-m-d', $readTo + 43200), $source) === [])) {
-            // UTC days only when the hourly values are gone but day values exist (older than 90 days)
+        } elseif ($localDays && !$onlyDays) {
             // local days from local midnight to the next local midnight, also after a clock change; an hour row across
             // local midnight (zones with half or quarter hours) counts in both days with its part in each
             $cells = $this->spread($hourRows, LocalClock::dayStarts($range['from'], $range['to'], $timezone), $range['to'], $now);
         } else {
             // long periods, and short ones whose hourly values are gone (kept 90 days): UTC days, like uptime()
+            $grain = 'day';
             $days = 'utc';
-            $first = gmdate('Y-m-d', $range['from'] + 43200);
-            $last = gmdate('Y-m-d', $range['to'] + 43200);
+            $last = self::utcDays($range['from'], $range['to'])[1];
             for ($day = $first; $day < $last; $day = gmdate('Y-m-d', (int) strtotime($day . ' UTC') + 86400)) {
                 $cells[(int) strtotime($day . ' UTC')] = [0, 0];
             }
             $end = (int) strtotime($last . ' UTC');
             if ($ids !== []) {
-                foreach ($rollups->days($ids, $first, gmdate('Y-m-d', $readTo + 43200), $source) as $row) {
+                foreach ($rollups->days($ids, $first, $readDay, $source) as $row) {
                     $t = (int) strtotime($row['day'] . ' UTC');
                     if (isset($cells[$t])) {
                         $cells[$t][0] += (int) $row['measured_seconds'];
@@ -257,6 +259,28 @@ final class UptimeReport
 
         return ['grain' => $grain, 'days' => $days, 'cells' => $out, 'end' => self::iso($end),
             'firstMeasured' => $first !== null ? self::iso((int) strtotime($first . ' UTC')) : null];
+    }
+
+    /**
+     * Whether a period began before the hour rows that are still kept (Retention): some or all of its hours are gone, the
+     * day rows tell the whole of it.
+     */
+    private function onlyDaysLeft(int $from): bool
+    {
+        return $from < $this->now() - Retention::HOUR_DAYS * 86400;
+    }
+
+    /**
+     * The UTC days that lie mostly inside a period, as [first day, the day after the last one]: at least one, also for a
+     * day of 23 hours at UTC+12 (Auckland, the start of summer time), in which no UTC day has its larger part.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function utcDays(int $from, int $to): array
+    {
+        $first = gmdate('Y-m-d', $from + 43200);
+
+        return [$first, max(gmdate('Y-m-d', $to + 43200), gmdate('Y-m-d', (int) strtotime($first . ' UTC') + 86400))];
     }
 
     /**
@@ -355,8 +379,8 @@ final class UptimeReport
     }
 
     /**
-     * Response time series of one target. Grain auto: hours for periods up to 31 days while there are hour rows, else UTC
-     * days (rows()). Grain hour, day, or timeline (the grain of the period's strip): the UTC hours or UTC days whose
+     * Response time series of one target. Grain auto: hours for periods up to 31 days, UTC days for longer ones and for
+     * those that began before the hours still kept (rows()). Grain hour, day, or timeline (the grain of the period's strip): the UTC hours or UTC days whose
      * middle lies in the period. A percentile cannot be split between two cells as seconds can, so each value belongs
      * whole to the one cell of the strip that holds its middle: in zones with half hours the UTC hour's 30th minute, in
      * every zone the UTC day's noon. With days, grain timeline also has the day whose noon is the period's end (zones at
@@ -381,7 +405,15 @@ final class UptimeReport
         if ($strip) {
             $grain = self::stripGrain($range, $period);
         }
-        if ($grain === 'hour') {
+        $rows = [];
+        if ($strip && $grain === 'hour' && $this->onlyDaysLeft($range['from'])) {
+            // the strip has UTC days then, see timeline()
+            $rows = $this->dayRows($target, $range, $source, true);
+            $grain = $rows === [] ? 'hour' : 'day';
+        }
+        if ($rows !== []) {
+            // the day rows read above
+        } elseif ($grain === 'hour') {
             $rows = (new RollupStore())->hours([$target->id], self::utc($range['from'] - 1800), self::utc($range['to'] - 1800), $source);
         } elseif ($grain === 'day') {
             $rows = $this->dayRows($target, $range, $source, $strip);
@@ -440,7 +472,7 @@ final class UptimeReport
         $rollups = new RollupStore();
         // the first day with noon at or after the instant
         $first = gmdate('Y-m-d', $range['from'] + 43199);
-        $end = gmdate('Y-m-d', $range['to'] + ($strip ? 43200 : 43199));
+        $end = $strip ? self::utcDays($range['from'], $range['to'])[1] : gmdate('Y-m-d', $range['to'] + 43199);
         $rows = $rollups->days([$target->id], $first, $end, $source);
         $now = $this->now();
         $isProcessing = $target->kind === Kind::PROCESSING;
@@ -587,7 +619,7 @@ final class UptimeReport
      * and downFromOutsideOnly those that only the outside finds down, both by aloneDown(), which names the limit. Four
      * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down.
      *
-     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int}>
+     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int}>
      */
     public function overview(): array
     {
@@ -619,7 +651,7 @@ final class UptimeReport
                 'timezone' => $zones[$idRow] ?? 'UTC', 'targets' => 0,
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
-                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0];
+                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0];
             if (!$target->enabled) {
                 // listed so that a super user can switch it on again from the overview (a container: from its website)
                 $row['off']++;
@@ -650,6 +682,9 @@ final class UptimeReport
                 // the outside said it cannot check it either (counting() drops that side above)
                 $row['notCheckableOutside'] += $outcome === Outcome::NOT_CHECKABLE
                     && self::outcomeOf($both[StateStore::EXTERNAL] ?? null, $staleOutside, $now) === Outcome::NOT_CHECKABLE ? 1 : 0;
+                // only the server's checks give hints, and only a current result that is up counts, as on the uptime page
+                $row['hints'] += $local === Outcome::UP
+                    && in_array($sides[StateStore::LOCAL]['note'] ?? null, Outcome::HINTS, true) ? 1 : 0;
                 if ($target->kind === Kind::CONTAINER && $outcome === Outcome::DOWN) {
                     // Matomo's row says whose container fails: the fix may be in that website's Tag Manager
                     $row['containersDown'][$target->idSite] = ['idSite' => $target->idSite, 'name' => $names[$target->idSite]];
@@ -907,20 +942,26 @@ final class UptimeReport
     }
 
     /**
-     * Hour rows for short periods; day rows for long ones and when the hours are already deleted (sets the grain).
+     * Hour rows for short periods; day rows for long ones and for short ones that began before the hours still kept, as
+     * timeline() reads them (sets the grain). A newer period without any hour was not measured: a UTC day that holds hours
+     * of its neighbour says nothing about it.
      */
     private function rows(array $ids, array &$range, string $source): array
     {
         $rollups = new RollupStore();
+        [$first, $last] = self::utcDays($range['from'], $range['to']);
         if ($range['grain'] === 'hour') {
-            $rows = $rollups->hours($ids, self::utc(intdiv($range['from'], 3600) * 3600), self::utc($range['to']), $source);
-            if ($rows !== []) {
-                return $rows;
+            $old = $this->onlyDaysLeft($range['from']);
+            $rows = $old ? $rollups->days($ids, $first, $last, $source) : [];
+            if ($rows === []) {
+                $rows = $rollups->hours($ids, self::utc(intdiv($range['from'], 3600) * 3600), self::utc($range['to']), $source);
+            } else {
+                $range['grain'] = 'day';
             }
-            $range['grain'] = 'day';
+
+            return $rows;
         }
 
-        // the UTC days that lie mostly inside the period
-        return $rollups->days($ids, gmdate('Y-m-d', $range['from'] + 43200), gmdate('Y-m-d', $range['to'] + 43200), $source);
+        return $rollups->days($ids, $first, $last, $source);
     }
 }

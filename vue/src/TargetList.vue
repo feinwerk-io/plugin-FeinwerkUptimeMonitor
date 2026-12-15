@@ -115,7 +115,12 @@
         class="fwum-targets__hint"
       >{{ keepHyphens(row.hint) }}<template v-if="row.hintHref">{{ ' ' }}<a
         :href="row.hintHref"
-      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress') }}</a></template></span>
+      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
+      }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
+        type="button"
+        class="fwum-link-button"
+        @click="$emit('edit', row.key)"
+      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress') }}</button></template></span>
     </li>
   </ul>
 </template>
@@ -148,6 +153,7 @@ export default defineComponent({
      */
     measured: { type: Boolean, default: true },
   },
+  emits: ['edit'],
   methods: {
     translate,
     breakParts,
