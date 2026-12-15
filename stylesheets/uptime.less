@@ -19,6 +19,8 @@
 @fwum-text-light: ~"var(--theme-color-text-light, #444444)";
 @fwum-border: ~"var(--theme-color-border, #cccccc)";
 @fwum-bg: ~"var(--theme-color-background-base, #ffffff)";
+// the card's own background (Matomo's cards)
+@fwum-card: ~"var(--theme-color-background-contrast, #ffffff)";
 @fwum-bg-tiny: ~"var(--theme-color-background-tinyContrast, #f2f2f2)";
 
 .fwum-page, .fwum-admin {
@@ -243,8 +245,11 @@
     li.is-down::before { background: var(--fwum-cell-down); }
     li.is-median::before { background: var(--fwum-bar); opacity: var(--fwum-bar-opacity); }
     li.is-p95::before { height: 1px; border-radius: 0; background: var(--fwum-bar-mark); }
+    // dashed, then solid: as the line runs, solid over the slow hours or days
     li.is-limit::before {
-      width: 14px; height: 0; border-top: 1px dashed var(--fwum-warn); border-radius: 0; background: none;
+      width: 16px; height: 2px; border-radius: 0;
+      background: linear-gradient(to right, var(--fwum-warn) 0 2px, transparent 2px 4px, var(--fwum-warn) 4px 6px,
+        transparent 6px 8px, var(--fwum-warn) 8px);
     }
   }
   .fwum-narrow({
@@ -312,6 +317,8 @@
   }
   // a day leads to its page: the link fills the cell, over its bar
   .fwum-strip__cell.is-link { position: relative; &:focus-within { z-index: 1; } }
+  // the answer holds the focus after the target panel in a widget: a ring only after a key
+  .fwum-answer:focus:not(:focus-visible) { outline: none; }
   .fwum-strip__link {
     position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 0; border-radius: 2px;
     &:focus { outline: none; }
@@ -386,11 +393,23 @@
   .fwum-bars__limit {
     position: absolute; z-index: 1; top: 100%; right: 0; left: 0; height: 42px; margin-top: 2px; pointer-events: none;
     // the outline in the card's colour frees it from the bars it crosses
-    span {
+    .fwum-bars__limit-line {
       position: absolute; right: 0; left: 0; height: 0; border-top: 1px dashed var(--fwum-warn);
-      box-shadow: 0 0 0 1px @fwum-bg;
+      box-shadow: 0 0 0 1px @fwum-card;
+    }
+    // over the slow hours or days solid and thicker, at least 3 px wide (a day of a year is narrower)
+    .fwum-bars__limit-slow {
+      position: absolute; height: 2px; min-width: 3px; margin-bottom: -1px; background: var(--fwum-warn);
+      box-shadow: 0 0 0 1px @fwum-card;
+    }
+    // a slow day of a year: a tick under the row, like Matomo's markers under its graphs
+    .fwum-bars__tick {
+      position: absolute; bottom: -5px; width: 4px; height: 3px; margin-left: -2px; border-radius: 1px;
+      background: var(--fwum-warn);
     }
   }
+  // under a year with ticks (the tracker row's dense cells) the axis keeps its distance from them
+  .fwum-strip--bars .is-dense ~ .fwum-strip__axis { margin-top: 6px; }
   // the row's end: the median, what it is in two short lines under it (on phones in one)
   .fwum-strips__row--tracker .fwum-strips__uptime {
     .fwum-strips__measured, .fwum-strips__slow { max-width: 9em; margin-left: auto; white-space: normal; }

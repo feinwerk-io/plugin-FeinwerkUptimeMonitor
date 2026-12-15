@@ -318,6 +318,16 @@ final class CheckRunner
             $this->prober->probeAll($failed, $deadline, $consume, $keepLock);
         }
         $results = $this->withCertificateFallback($results, $byId, $deadline);
+        // an address saved while this run checked the old one: that result is not the new address's, so it is neither
+        // stored under it nor opens an outage there; a target switched off meanwhile gets none either
+        $current = $this->targets->currentUrls(array_keys($results));
+        $superseded = 0;
+        foreach (array_keys($results) as $idTarget) {
+            if (($current[$idTarget] ?? null) !== $byId[$idTarget]->url) {
+                unset($results[$idTarget]);
+                $superseded++;
+            }
+        }
 
         $list = array_values($results);
         $this->rememberDisabledFunctions($list);
@@ -359,7 +369,7 @@ final class CheckRunner
             $this->daily($nowTs, $interval, $processing, $pages, $byId);
         }
 
-        return new RunReport(count($results), count($due) - count($results), false, $list);
+        return new RunReport(count($results), count($due) - count($results) - $superseded, false, $list);
     }
 
     /**

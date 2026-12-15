@@ -219,6 +219,30 @@ final class TargetStore
         return $this->get($idSite, $key);
     }
 
+    /**
+     * The current addresses of targets a run has checked, in one query: an address saved while the run went on (in the
+     * check targets meanwhile) gets its own result with the next run, and a target switched off meanwhile none.
+     *
+     * @param int[] $idTargets
+     * @return array<int, string> URL by idtarget; a target retired or switched off meanwhile is missing
+     */
+    public function currentUrls(array $idTargets): array
+    {
+        if ($idTargets === []) {
+            return [];
+        }
+        $urls = [];
+        $rows = Db::fetchAll(
+            'SELECT idtarget, url FROM ' . self::table() . ' WHERE retired_at IS NULL AND enabled = 1 AND idtarget IN (' . Sql::placeholders($idTargets) . ')',
+            array_values($idTargets)
+        );
+        foreach ($rows as $row) {
+            $urls[(int) $row['idtarget']] = (string) $row['url'];
+        }
+
+        return $urls;
+    }
+
     public function setEnabled(int $idSite, string $key, bool $enabled): ?Target
     {
         $target = $this->get($idSite, $key);

@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 
+use Piwik\Common;
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
@@ -88,13 +89,16 @@ final class DefaultTargets
         $siteIds = [];
         foreach ($this->sites() as $site) {
             $type = (string) ($site['type'] ?? 'website');
-            $url = trim((string) ($site['main_url'] ?? ''));
+            // Matomo stores the address escaped as HTML ("&" as "&amp;"): checked as typed, the key from the stored
+            // value as before, so the history stays
+            $stored = trim((string) ($site['main_url'] ?? ''));
+            $url = Common::unsanitizeInputValue($stored);
             if (!in_array($type, self::SITE_TYPES, true) || !preg_match('~^https?://~i', $url)) {
                 continue;
             }
             $idSite = (int) $site['idsite'];
             $siteIds[$idSite] = true;
-            $specs[] = ['idSite' => $idSite, 'key' => self::webKey($url), 'kind' => Kind::WEB, 'url' => $url, 'extra' => $base];
+            $specs[] = ['idSite' => $idSite, 'key' => self::webKey($stored), 'kind' => Kind::WEB, 'url' => $url, 'extra' => $base];
         }
 
         $containers = $this->containers();

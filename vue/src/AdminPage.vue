@@ -737,11 +737,20 @@ export default defineComponent({
       return row.certificateLevel ? `is-${row.certificateLevel}` : '';
     },
     pageUrl: uptimePageToday,
-    onPanelClose(changed: boolean): void {
+    /**
+     * A changed or added address is checked at once, as on Visitors > Uptime; a refusal (once a
+     * minute, another run going) leaves it to the next run without a word
+     */
+    onPanelClose(changed: boolean, addressChanged = false): void {
+      const idSite = this.panelSite;
       this.panelSite = null;
-      if (changed) {
-        this.load();
+      if (!changed) {
+        return;
       }
+      const check = addressChanged && idSite !== null && !this.config.internetOff
+        ? api.checkNow(idSite).then(() => true, () => false) : Promise.resolve(false);
+      // the overview again once the check has run
+      this.load().then(() => check).then((ran) => (ran ? this.load() : undefined));
     },
   },
 });

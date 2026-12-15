@@ -77,14 +77,17 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     less than 95 % of the time was measured). A period without any measurement is one line, and before the first
     measurement it links the day the measurements start ("Nov 21: not measured. Measurements start on Nov 23").
     A click on a day of a longer period opens that day, and Enter does the same from the keyboard; on a touch screen a
-    tap shows the day's values with a link to it. Hourly values are kept for 90 days: an older day is shown as a whole
+    tap shows the day's values with a link to it. The page changes without loading anew and keeps a chosen segment; in
+    a week, month or year the start of each outage in the list leads to its day as well. Hourly values are kept for 90 days: an older day is shown as a whole
     (its UTC day).
   - **The tracker's processing time** under the strips, in the same columns (users who may see Matomo's own part): one
     bar per hour, or per day of longer periods, as high as the median of the tracking requests measured in it, a thin
     line that 95 % of them stayed below, the highest median in milliseconds above its bar and at the row's end the
     median of the hours or days shown. When the tracker was slow in the period shown, a line in the warning colour under
     that median says for how many hours ("12 hours above 1,000 ms"), in longer periods too; with days older than 90
-    days, whose hourly values are gone, it counts the days. A dashed line across the bars then marks the limit. An hour
+    days, whose hourly values are gone, or with a day slow by its median alone (few requests per hour), it counts the
+    days. A dashed line across the bars then marks the limit, solid over
+    the slow hours or days; in a year a small mark under the row shows each slow day. An hour
     or day counts when its median is above the setting "Slow tracker from (ms)" and at least 20 tracking requests were
     measured in it; past hours and days are judged by the current value of the setting. Point at or tap a bar, or move
     to it with the arrow keys, for its time span, median, 95 % value, maximum, number of requests and, for a day, its
@@ -247,7 +250,9 @@ Two findings are hints under the address, not outages:
   changing order, the check does not meet the broken one every time, so the hint can come and go. Through Matomo's
   proxy only one IP address is checked.
 - **Only https works.** The website's URL in Matomo starts with http, answers there with an error such as 404, and works
-  with https on the same host: it counts as up with the hint to change the URL to https (note `https_only`). Its
+  with https on the same host: it counts as up with the hint to change the URL to https (note `https_only`). For an
+  address set by hand the link opens the check targets with the https address filled in, also from the website widget;
+  a changed or added address is checked at once. Its
   certificate is checked too.
 
 ### Alerts through Feinwerk Sentinel

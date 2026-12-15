@@ -35,6 +35,7 @@
       'fwum-page--in-widget': config.inWidget, 'is-narrow': narrow, 'is-past': !!past,
     }]"
     :lang="config.language || undefined"
+    @click="onDayClick"
   >
     <div
       v-if="loading && !loaded"
@@ -67,7 +68,7 @@
             type="button"
             class="btn fwum-primary"
             :disabled="checking"
-            @click="checkNow"
+            @click="checkNow()"
           >{{ translate(checking ? 'FeinwerkUptimeMonitor_UiChecking'
             : 'FeinwerkUptimeMonitor_UiCheckNow') }}</button>
           <button
@@ -109,6 +110,7 @@
                 <!-- the first measured day is a link to it -->
                 <strong class="fwum-state">{{ line.text }}<template v-if="line.link"><a
                   v-if="line.link.href"
+                  class="fwum-day-link"
                   :href="line.link.href"
                 >{{ line.link.text }}</a><template
                   v-else
@@ -127,6 +129,7 @@
                 :title="extra.title || undefined"
               ><a
                 v-if="extra.href"
+                class="fwum-day-link"
                 :href="extra.href"
               >{{ extra.text }}</a><template
                 v-else
@@ -153,7 +156,7 @@
                     :aria-disabled="checking ? 'true' : undefined"
                     :title="checkLabel"
                     :aria-label="translate('FeinwerkUptimeMonitor_UiCheckNow')"
-                    @click="checkNow"
+                    @click="checkNow()"
                   ><span
                     class="icon-reload"
                     aria-hidden="true"
@@ -751,6 +754,7 @@
             :outside="widgetGroup.outside"
             :by-uptime="!todaySelected"
             widget
+            @edit="openPanel"
           />
         </template>
 
@@ -866,6 +870,7 @@
           :timezone="config.timezone || ''"
           :total="outageList.length"
           :total-is-minimum="incidentsMore"
+          :day-link="outageDayLink"
           :can-show-more="canShowMore"
           :loading-more="loadingMore"
           :narrow="narrow"
@@ -1981,19 +1986,33 @@ export default defineComponent({
       const points = this.trackerRow.points.filter((point): point is SeriesPoint => !!point);
       const hourly = this.trackerRow.timeline.grain === 'hour';
       const known = hourly ? [] : points.filter((point) => typeof point.slowHours === 'number');
-      const byHours = known.length > 0 && known.length === points.length;
+      // by hours while every day has them, also every day slow by its median (with few requests per
+      // hour no hour counts, the day can)
+      const byHours = known.length > 0 && known.length === points.length
+        && points.every((point) => point.slow !== true || (point.slowHours || 0) > 0);
       const count = byHours ? points.reduce((sum, point) => sum + (point.slowHours || 0), 0)
         : points.filter((point) => point.slow === true || !!point.slowHours).length;
       if (!count) {
         return '';
       }
-      // a longer period, the hours of only some of its days known: the days with any slow hour
-      const partly = known.length ? 'Partly' : 'Days';
+      // a longer period, the hours of only some of its days known: the days with any slow hour;
+      // days slow by their own median are simply "days above"
+      const counted = points.filter((point) => point.slow === true || !!point.slowHours);
+      const bySlowDays = counted.every((point) => point.slow === true);
+      const partly = known.length && !bySlowDays ? 'Partly' : 'Days';
       const unit = hourly || byHours ? 'Hours' : partly;
       const text = count === 1 ? translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}One`, ms)
         : translate(`FeinwerkUptimeMonitor_UiAboveLimit${unit}Many`, String(count), ms);
       // "above 1,000 ms" stays together, as "12 hours" does
       return keepHyphens(keepUnits(text.replace(` ${ms}`, `\u00a0${ms}`)));
+    },
+    /** a longer period on the page: an outage's start leads to the page of its day */
+    outageDayLink(): ((iso: string) => string) | undefined {
+      if (!this.isPage || this.config.embedded || this.period.period === 'day') {
+        return undefined;
+      }
+      const timezone = this.config.timezone || '';
+      return (iso) => this.pageUrl('day', dayKey(iso, timezone));
     },
     /** today's date in the website's timezone */
     todayDate(): string {
@@ -2708,10 +2727,18 @@ export default defineComponent({
           this.seriesIsProcessing = true;
         });
     },
-    checkNow(): void {
-      // aria-disabled keeps the focus on the button: the click is ignored here instead
+    /**
+     * quiet: the check after a change of an address, which nobody asked for: when it is refused
+     * (once a minute, another run going) a calm line says when the address is checked instead
+     */
+    checkNow(quiet = false): Promise<void> {
+      // aria-disabled keeps the focus on the button: the click is ignored here instead; a change
+      // saved while a check runs is checked by the next one
       if (this.checking) {
-        return;
+        if (quiet) {
+          this.checkNote = translate('FeinwerkUptimeMonitor_UiCheckLater');
+        }
+        return Promise.resolve();
       }
       this.checking = true;
       this.announce = this.checkLabel;
@@ -2720,10 +2747,11 @@ export default defineComponent({
       // the Matomo widget lists the website's containers too: they are checked with the website
       const containersToo = idSite === 0 && this.config.idSite > 0
         && this.containers.some((t) => t.enabled);
-      api.checkNow(idSite)
+      return api.checkNow(idSite)
         .then((answer) => {
           if (answer.locked) {
-            this.checkNote = translate('FeinwerkUptimeMonitor_UiCheckBusy');
+            this.checkNote = translate(quiet ? 'FeinwerkUptimeMonitor_UiCheckLater'
+              : 'FeinwerkUptimeMonitor_UiCheckBusy');
             return undefined;
           }
           return containersToo ? api.checkNow(this.config.idSite) : answer;
@@ -2733,7 +2761,8 @@ export default defineComponent({
             return undefined;
           }
           if (answer.locked) {
-            this.checkNote = translate('FeinwerkUptimeMonitor_UiCheckBusy');
+            this.checkNote = translate(quiet ? 'FeinwerkUptimeMonitor_UiCheckLater'
+              : 'FeinwerkUptimeMonitor_UiCheckBusy');
           }
           return this.load().then(() => {
             // "checked just now": the check is done
@@ -2742,22 +2771,35 @@ export default defineComponent({
         })
         .catch((e: unknown) => {
           // e.g. "once a minute": said here, next to the button
-          this.checkNote = errorText(e);
+          this.checkNote = quiet ? translate('FeinwerkUptimeMonitor_UiCheckLater') : errorText(e);
         })
         .finally(() => {
           this.checking = false;
         });
     },
-    onPanelClose(changed: boolean): void {
+    /** an address changed in the panel is checked at once, where the user may check */
+    onPanelClose(changed: boolean, addressChanged = false): void {
       this.panelOpen = false;
       if (changed) {
+        // the new address at once ("not checked yet"), then its check
         this.load().then(() => this.$nextTick(() => {
-          // "Change the address", which opened the panel, goes with its hint: focus the pencil
-          const pencils = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('.fwum-tool');
-          if (document.activeElement === document.body && pencils.length) {
-            pencils[pencils.length - 1].focus();
+          // "Change the address", which opened the panel, goes with its hint: the focus to the
+          // pencil, in a widget (no pencil) to its answer, focusable only while it holds the
+          // focus (a click on the card's text then focuses nothing)
+          const root = this.$el as HTMLElement;
+          const pencils = root.querySelectorAll<HTMLElement>('.fwum-tool');
+          const answer = root.querySelector<HTMLElement>('.fwum-answer');
+          if (document.activeElement !== document.body && document.activeElement) {
+            return;
           }
-        }));
+          if (pencils.length) {
+            pencils[pencils.length - 1].focus();
+          } else if (answer) {
+            answer.setAttribute('tabindex', '-1');
+            answer.addEventListener('blur', () => answer.removeAttribute('tabindex'), { once: true });
+            answer.focus();
+          }
+        })).then(() => (addressChanged && this.canCheck ? this.checkNow(true) : undefined));
       }
     },
     /**
@@ -2859,8 +2901,8 @@ export default defineComponent({
         serverNote: server.note,
         hint: !this.past && hint ? hint.text : '',
         hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
-        hintEdit: !this.past && !!hint && hint.change && this.showTools
-          && target.urlSource !== 'default',
+        hintEdit: !this.past && !!hint && hint.change && this.config.isAdmin
+          && !this.config.embedded && target.urlSource !== 'default',
         hinted: !!hint,
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
@@ -3077,6 +3119,7 @@ export default defineComponent({
     },
     /** the target panel, with one address's change open */
     openPanel(key: string): void {
+      this.checkNote = '';
       this.panelEdit = key;
       this.panelOpen = true;
     },
@@ -3275,15 +3318,15 @@ export default defineComponent({
     /**
      * Where an admin of the website changes an address stored with http: Matomo's default comes
      * from the website's URL (Administration > Websites > Manage, the link opens the website's
-     * form), so it changes there; one set by hand in the panel behind the pencil (hintEdit), to
-     * which a widget leads through the page. '' for everyone else and in an embed.
+     * form), so it changes there; one set by hand in the target panel (hintEdit), also from a
+     * widget. '' for everyone else and in an embed.
      */
     changeUrl(target: TargetStatus): string {
       if (!this.config.isAdmin || this.config.embedded) {
         return '';
       }
       if (target.urlSource !== 'default') {
-        return this.isPage ? '' : this.pageUrl('day', 'today');
+        return '';
       }
       return `?${MatomoUrl.stringify({
         module: 'SitesManager',
@@ -3296,10 +3339,48 @@ export default defineComponent({
     /** Visitors > Uptime of this website for a period and date */
     pageUrl(period: string, date: string): string {
       const params = { idSite: String(this.config.idSite), period, date };
+      // a chosen segment stays, as with Matomo's period selector
+      const { segment } = MatomoUrl.parsed.value as Record<string, unknown>;
       return `?${MatomoUrl.stringify({ module: 'CoreHome', action: 'index', ...params })}#?${
         MatomoUrl.stringify({
-          ...params, category: 'General_Visitors', subcategory: 'FeinwerkUptimeMonitor_Uptime',
+          ...params,
+          category: 'General_Visitors',
+          subcategory: 'FeinwerkUptimeMonitor_Uptime',
+          ...(typeof segment === 'string' && segment !== '' ? { segment } : {}),
         })}`;
+    },
+    /**
+     * A day's link on Visitors > Uptime itself (the strips, the tooltip after a tap, an outage's
+     * start): a plain click changes only the address's hash, as Matomo's period selector does, so
+     * the page is not loaded anew; a new tab or window takes the link as it is.
+     */
+    onDayClick(event: MouseEvent): void {
+      const link = (event.target as Element | null)?.closest?.(
+        'a.fwum-strip__link, a.fwum-strip__tip--link, a.fwum-day-link',
+      );
+      if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey
+        || event.ctrlKey || event.shiftKey || event.altKey || !this.isPage || this.config.inWidget
+        || this.config.embedded || !MatomoUrl.hashParsed || !MatomoUrl.updateHash) {
+        return;
+      }
+      const hash = (link.getAttribute('href') || '').split('#?')[1] || '';
+      const date = new URLSearchParams(hash).get('date');
+      if (!date) {
+        return;
+      }
+      event.preventDefault();
+      // the card's top in view (a link far down on a phone), as a new page would be
+      const card = this.$el as HTMLElement;
+      const { top } = card.getBoundingClientRect();
+      if (top < 0) {
+        window.scrollBy(0, top);
+      }
+      // a comparison belongs to the period it was made for, as with Matomo's period selector
+      const rest: Record<string, unknown> = { ...MatomoUrl.hashParsed.value };
+      delete rest.comparePeriods;
+      delete rest.compareDates;
+      delete rest.comparePeriodType;
+      MatomoUrl.updateHash({ ...rest, period: 'day', date } as Record<string, string>);
     },
     /**
      * The addresses of the day's outages, each group named once, "Matomo: JavaScript tracker,

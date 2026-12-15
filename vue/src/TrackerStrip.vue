@@ -15,7 +15,8 @@
   which has the opacity once; in cells of their own, neighbours that share a pixel added up to
   stripes. Its tooltip opens under the axis, so it never covers the strips it is compared with
   (uptime.less). The page's one time axis is this row's, with time marks between its ends. With slow
-  hours in the period a thin dashed line shows the limit on the same scale (limitLine).
+  hours in the period a thin dashed line shows the limit on the same scale (limitLine), solid over
+  the hours or days that were slow.
 -->
 <template>
   <HourStrip
@@ -59,7 +60,29 @@
           v-if="limitLine && limit !== null"
           class="fwum-bars__limit"
           aria-hidden="true"
-        ><span :style="{ bottom: limitHeight }" /></div>
+        >
+          <span
+            class="fwum-bars__limit-line"
+            :style="{ bottom: limitHeight }"
+          />
+          <!-- solid over the hours or days that were slow -->
+          <span
+            v-for="(run, n) in slowRuns"
+            :key="n"
+            class="fwum-bars__limit-slow"
+            :style="{ bottom: limitHeight, ...run }"
+          />
+          <!-- a year: its days are thinner than the line's dashes, each slow one gets a tick under
+               the row -->
+          <template v-if="dense">
+            <span
+              v-for="(at, n) in slowTicks"
+              :key="`t${n}`"
+              class="fwum-bars__tick"
+              :style="{ left: at }"
+            />
+          </template>
+        </div>
       </div>
     </template>
     <template #cell="{ index }">
@@ -145,6 +168,33 @@ export default defineComponent({
     },
     scale(): Scale {
       return scaleOf(this.shown, this.limitLine ? this.limit : null);
+    },
+    /** the runs of slow hours or days: a day counts with a slow median or a slow hour */
+    slowCells(): boolean[] {
+      return this.points.map((point) => !!point
+        && (point.slow === true || (point.slowHours || 0) > 0));
+    },
+    slowRuns(): Array<Record<string, string>> {
+      const share = (n: number) => `${((100 * n) / this.points.length).toFixed(4)}%`;
+      const slow = this.slowCells;
+      const runs: Array<Record<string, string>> = [];
+      slow.forEach((isSlow, i) => {
+        if (isSlow && !slow[i - 1]) {
+          let end = i;
+          while (slow[end + 1]) {
+            end += 1;
+          }
+          const width = share(end - i + 1);
+          // the last cell's run grows to the left when its minimum width is more than the cell
+          runs.push(end === slow.length - 1 ? { right: '0%', width } : { left: share(i), width });
+        }
+      });
+      return runs;
+    },
+    /** the middle of each slow cell */
+    slowTicks(): string[] {
+      const share = (n: number) => `${((100 * n) / this.points.length).toFixed(4)}%`;
+      return this.slowCells.flatMap((isSlow, i) => (isSlow ? [share(i + 0.5)] : []));
     },
     limitHeight(): string {
       return tenth(heightOf(this.limit || 0, this.scale));

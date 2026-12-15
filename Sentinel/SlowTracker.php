@@ -56,8 +56,9 @@ final class SlowTracker extends UptimeCheck
             '',
             (float) $value,
             (float) $threshold,
-            'FeinwerkUptimeMonitor_AlarmU04',
-            [$value, $threshold],
+            'FeinwerkUptimeMonitor_AlarmU04Time',
+            // the limit as it is set
+            [Thresholds::readableTime((int) $value), $threshold . "\u{a0}ms"],
             $context->now()->modify('-1 hour'),
             $context->now(),
             ['medianMs' => $value, 'thresholdMs' => $threshold, 'measure' => $fromProcessing ? 'processing' : 'endpoint']

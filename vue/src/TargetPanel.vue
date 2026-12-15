@@ -312,6 +312,8 @@ export default defineComponent({
       /** where the error shows: '' at the top, 'add' under the add row, else a target's row */
       errorAt: '',
       editing: '',
+      /** an address was changed or added: the page checks at once when the panel closes */
+      addressChanged: false,
       /** the address whose change is still to be opened (edit), '' none or done */
       toEdit: this.edit,
       draftUrl: '',
@@ -408,6 +410,11 @@ export default defineComponent({
         const target = row?.querySelector<HTMLElement>(`[data-fwum-focus="${control}"]`)
           || row?.querySelector<HTMLElement>('[data-fwum-focus="toggle"]');
         (target || panel).focus();
+        // the whole row with its buttons, not only the field: on a phone the field alone can end at
+        // the lower edge, with Save and Cancel out of sight below it
+        if (row && typeof row.scrollIntoView === 'function') {
+          row.scrollIntoView({ block: 'nearest' });
+        }
       });
     },
     restoreFocus(): void {
@@ -462,6 +469,7 @@ export default defineComponent({
       this.error = '';
       Promise.all(saves).then(() => {
         this.changed = true;
+        this.addressChanged = true;
         this.close();
       }).catch((e: unknown) => {
         this.showError(e, failedAt ?? '');
@@ -543,7 +551,9 @@ export default defineComponent({
       this.focusRow(target.targetKey, 'url');
     },
     saveUrl(target: TargetRow): void {
-      this.run(api.updateTarget(this.idSite, target.targetKey, this.draftUrl.trim(), ''),
+      const save = api.updateTarget(this.idSite, target.targetKey, this.draftUrl.trim(), '')
+        .then(() => { this.addressChanged = true; });
+      this.run(save,
         [target.targetKey, 'change'], target.targetKey);
     },
     remove(target: TargetRow): void {
@@ -555,6 +565,7 @@ export default defineComponent({
       }
       this.run(api.addTarget(this.idSite, this.newKind, this.newUrl.trim()).then((row) => {
         this.newUrl = '';
+        this.addressChanged = true;
         return row;
       }), null, 'add');
     },
@@ -567,9 +578,10 @@ export default defineComponent({
         && ['web', 'proxy', 'ui', 'tracker', 'js'].includes(suggestion.kind);
     },
     adopt(suggestion: Suggestion): void {
-      this.run(this.idSite === 0
+      this.run((this.idSite === 0
         ? api.updateTarget(0, suggestion.key, suggestion.url, '')
-        : api.addTarget(this.idSite, suggestion.kind, suggestion.url));
+        : api.addTarget(this.idSite, suggestion.kind, suggestion.url))
+        .then(() => { this.addressChanged = true; }));
     },
     kindLabel(kind: string, key: string): string {
       if (kind === 'container') {
@@ -605,7 +617,7 @@ export default defineComponent({
       }
     },
     close(): void {
-      this.$emit('close', this.changed);
+      this.$emit('close', this.changed, this.addressChanged);
       if (this.opener) {
         this.opener.focus();
       }

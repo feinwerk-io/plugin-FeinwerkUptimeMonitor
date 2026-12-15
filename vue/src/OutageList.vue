@@ -11,7 +11,7 @@
   part inside it ("30 min of 1 h"). With results from outside: one row also when both sides saw it
   (outages.ts outageRows). The table has no column for the side either; like the narrow list it
   follows the cause in muted words ("no connection, from the Matomo server", "..., from the Matomo
-  server and from outside").
+  server and from outside"). In a longer period the start leads to its day (dayLink).
 -->
 <template>
   <div class="fwum-outages">
@@ -43,7 +43,12 @@
       >
         <span class="fwum-outages__first">
           <span class="fwum-outages__when"><span class="fwum-sr">{{
-            translate('FeinwerkUptimeMonitor_UiStart') }}: </span>{{ when(row.start) }}</span>
+            translate('FeinwerkUptimeMonitor_UiStart') }}: </span><a
+              v-if="dayLink"
+              class="fwum-day-link"
+              :href="dayLink(row.start)"
+              :title="translate('FeinwerkUptimeMonitor_UiOpenDay')"
+            >{{ when(row.start) }}</a><template v-else>{{ when(row.start) }}</template></span>
           <span class="fwum-outages__length">
             <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiDuration') }}: </span>
             <span
@@ -94,7 +99,13 @@
             :key="row.key"
           >
             <td class="label fwum-outages__start">
-              {{ when(row.start) }}
+              <a
+                v-if="dayLink"
+                class="fwum-day-link"
+                :href="dayLink(row.start)"
+                :title="translate('FeinwerkUptimeMonitor_UiOpenDay')"
+              >{{ when(row.start) }}</a>
+              <template v-else>{{ when(row.start) }}</template>
               <!-- phones: the duration under the start, so What and Cause keep their room -->
               <span class="fwum-outages__narrow">
                 <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiDuration') }}: </span>
@@ -175,6 +186,8 @@ export default defineComponent({
     notMeasured: { type: Boolean, default: false },
     /** the screen shows results from outside: every row names its side or both */
     outside: { type: Boolean, default: false },
+    /** a longer period: the page of the day an outage began; none: no links */
+    dayLink: { type: Function as PropType<(iso: string) => string>, default: undefined },
   },
   emits: ['more'],
   computed: {

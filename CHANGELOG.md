@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.11.0
+
+- The limit line in the tracker row is solid over the hours or days that were slow, so they stand out at once; in a
+  year a small mark under the row shows each slow day.
+- In a week, month or year the start of an outage in the list leads to its day.
+- A click on a day stays on the page and keeps a chosen segment; a new tab opens it as before.
+- After an address was changed or added in the check targets (on Visitors > Uptime, in the website widget and on the
+  administration page) it is checked at once. When that is not possible at the moment (a check ran less than a minute
+  ago, or one is running), the next check takes it; on Visitors > Uptime and in the widget a line says so.
+- "Change the address" at an address set by hand that works only with https opens the check targets also from the
+  website widget.
+- A week or month in which a day was slow only by its median (with few tracking requests per hour no hour counts as
+  slow) counts that day under the tracker's median.
+- The alert of a slow tracker in Feinwerk Sentinel names times from 10 seconds on in seconds ("24.8 s") and the limit
+  as it is set.
+- An address with "&" or an apostrophe that was set by hand in the check targets is stored and checked exactly as typed.
+  Before, the check asked for a slightly different address (`?step=2&amp;lang=en`); the update corrects addresses
+  stored that way once. A website's main address with "&" is checked as typed too.
+- An address saved while a check is running no longer gets the result of the old address, and no outage opens for it
+  because of the old one; the new address is checked on its own.
+- On phones the check targets show Save and Cancel of an address being changed, not only its field.
+
 ## 5.10.0
 
 - A click on a day in the strips of a week, month or year opens that day, also from the keyboard with Enter. On a touch

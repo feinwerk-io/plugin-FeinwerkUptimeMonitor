@@ -842,6 +842,8 @@ class API extends \Piwik\Plugin\API
 
     private function url($value, string $kind): string
     {
+        // Matomo escapes every API parameter as HTML ("&" arrives as "&amp;"): the address is stored and checked as typed
+        $value = is_string($value) ? Common::unsanitizeInputValue($value) : $value;
         try {
             return in_array($kind, [Kind::TRACKER, Kind::JS, Kind::PROXY, Kind::CONTAINER], true)
                 ? Params::bareUrl('url', $value)

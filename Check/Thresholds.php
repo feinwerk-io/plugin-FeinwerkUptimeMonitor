@@ -23,6 +23,15 @@ final class Thresholds
     public const DEFAULT_CERT_WARNING_DAYS = 14;
     public const CERT_CRITICAL_DAYS = 3;
 
+    /**
+     * A time for an alert's text, made before its language is known, so without the language's digit grouping: "1200 ms",
+     * from 10 seconds on in seconds with one decimal as on the screens, "24.8 s"; number and unit kept together.
+     */
+    public static function readableTime(int $ms): string
+    {
+        return $ms >= 10000 ? round($ms / 1000, 1) . "\u{a0}s" : $ms . "\u{a0}ms";
+    }
+
     /** Whether this many measured tracking requests of an hour or a day are enough to judge their median. */
     public static function enoughSamples(int $samples): bool
     {
