@@ -19,7 +19,8 @@ final class UptimeMath
      * Each check covers the time until the next check, at most two check intervals; the last one covers one interval.
      * Pass the last check before $from too, so that its coverage reaches into the window.
      *
-     * @param array<int, array{0: int, 1: bool}> $samples [unix time, up] sorted by time
+     * @param array<int, array{0: int, 1: bool, 2?: int}> $samples [unix time, up, the interval this check counts with]
+     *        sorted by time
      * @param int $interval seconds between expected checks (3600 for the hourly task, the cron spacing for the command)
      * @return array{measured: int, up: int, gaps: list<array{from: int, to: int}>} seconds inside [$from, $to)
      */
@@ -33,7 +34,9 @@ final class UptimeMath
 
         for ($i = 0; $i < $count; $i++) {
             [$time, $isUp] = $samples[$i];
-            $end = $i + 1 < $count ? min($samples[$i + 1][0], $time + 2 * $interval) : $time + $interval;
+            // the interval this check counts with when the sample names it, else the one given
+            $own = (int) ($samples[$i][2] ?? $interval);
+            $end = $i + 1 < $count ? min($samples[$i + 1][0], $time + 2 * $own) : $time + $own;
             $start = max($time, $from);
             $end = min($end, $to);
             if ($end <= $start) {

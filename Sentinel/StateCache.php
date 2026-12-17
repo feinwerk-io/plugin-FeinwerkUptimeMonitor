@@ -31,7 +31,7 @@ final class StateCache
     private static ?self $current = null;
 
     /**
-     * @param array{targets: array<int, Target[]>, states: array<int, array>, incidents: array<int, string>, interval: int, certWarningDays: int, slowTrackerMs: int, processing: array{samples: int, p50: ?int}, endpointMedian: ?int, proActive: bool} $data
+     * @param array{targets: array<int, Target[]>, states: array<int, array>, incidents: array<int, string>, interval: int, certWarningDays: int, slowTrackerMs: int, processing: array{samples: int, p50: ?int}, endpointMedian: ?int, proActive: bool, proAlerts: bool} $data
      */
     public function __construct(private array $data)
     {
@@ -103,9 +103,19 @@ final class StateCache
         return $this->data['endpointMedian'];
     }
 
+    /** whether a source from outside (Pro) delivers results now: the certificate from outside counts */
     public function proActive(): bool
     {
         return $this->data['proActive'];
+    }
+
+    /**
+     * Whether that source also sends alerts for outages itself (it says so in ExternalResults::sources()): only then do
+     * U01 and U02 stay silent, else nobody would be told about an outage.
+     */
+    public function proAlerts(): bool
+    {
+        return $this->data['proAlerts'] ?? false;
     }
 
     private static function load(): array
@@ -135,7 +145,7 @@ final class StateCache
             }
         }
 
-        $proActive = ExternalResults::activeSource($now) !== null;
+        $active = ExternalResults::activeSource($now);
 
         return [
             'targets' => $bySite,
@@ -147,7 +157,8 @@ final class StateCache
             'slowTrackerMs' => $settings['slowTrackerMs'],
             'processing' => $proc,
             'endpointMedian' => $endpoint,
-            'proActive' => $proActive,
+            'proActive' => $active !== null,
+            'proAlerts' => $active !== null && ($active['alerts'] ?? false) === true,
         ];
     }
 }

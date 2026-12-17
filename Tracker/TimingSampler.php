@@ -51,11 +51,16 @@ final class TimingSampler
      * @param array $get $_GET
      * @param array $post $_POST
      * @param \Closure(): string $rawBody reads the request body; called only on a hit
+     * @param \Closure(): int|null $status the response status Matomo set (http_response_code()); called only on a hit,
+     *                                    a request it refused or that failed (400 and up) is no measure of tracking
      */
-    public function onTrackerEnd(array $server, array $get, array $post, \Closure $rawBody): void
+    public function onTrackerEnd(array $server, array $get, array $post, \Closure $rawBody, ?\Closure $status = null): void
     {
         try {
             if ($this->sampleRate <= 0 || ($this->random)(1, $this->sampleRate) !== 1) {
+                return;
+            }
+            if ($status !== null && $status() >= 400) {
                 return;
             }
             $started = (float) ($server['REQUEST_TIME_FLOAT'] ?? 0);
@@ -63,8 +68,10 @@ final class TimingSampler
                 return;
             }
             // matomo.js sends bulk requests as a form-encoded JSON body, so $_POST is not empty then: read the body
-            // whenever there is no query string
-            $body = $get === [] ? trim((string) $rawBody()) : '';
+            // whenever there is no query string, and of every POST (Matomo's bulk tracking decides by the body alone,
+            // also when the address has a query string)
+            $isPost = strtoupper((string) ($server['REQUEST_METHOD'] ?? '')) === 'POST';
+            $body = $get === [] || $isPost ? trim((string) $rawBody()) : '';
             if ($get === [] && $post === [] && $body === '') {
                 return; // a bare GET: Matomo's fixed page, our own check, nothing tracked
             }

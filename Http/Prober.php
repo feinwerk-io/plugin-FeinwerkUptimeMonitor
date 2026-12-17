@@ -43,7 +43,7 @@ final class Prober
      * Manager runtime before its id and revision. Their content check needs the whole file.
      */
     public const MAX_BODY_LARGE = 4194304;
-    public const MAX_REDIRECTS = 3;
+    public const MAX_REDIRECTS = 10;
 
     /**
      * the response headers kept for the classifier (lower case): Matomo's tracker sends Access-Control-Allow-Credentials

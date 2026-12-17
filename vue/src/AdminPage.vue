@@ -179,6 +179,11 @@
                 :language="config.language"
                 :any-site="anySite"
               />
+              <span
+                v-if="row.trackerSetByHand && row.trackerSetByHand.length"
+                class="fwum-admin__byhand fwum-muted"
+              >{{ byHandFacts.before }}<a :href="settingsUrl">{{
+                byHandFacts.link }}</a>{{ byHandFacts.after }}</span>
             </span>
             <span
               v-if="row.certificateDaysLeft !== null || row.lastCheckedAt"
@@ -245,6 +250,13 @@
                   :language="config.language"
                   :any-site="anySite"
                 />
+                <span
+                  v-if="row.trackerSetByHand && row.trackerSetByHand.length"
+                  class="fwum-admin__byhand fwum-muted"
+                >{{ byHandFacts.before }}<a
+                  :href="settingsUrl"
+                >{{
+                  byHandFacts.link }}</a>{{ byHandFacts.after }}</span>
               </td>
               <!-- the warning and critical colours of the uptime page and the widgets -->
               <td
@@ -577,6 +589,13 @@ export default defineComponent({
     /** the line for [General] (never its header: the section holds Matomo's salt) */
     httpsLine(): string {
       return 'assume_secure_protocol = 1';
+    },
+    /** UiAdminTrackerByHand around the setting's name (%1$s ... %2$s), linked to the settings */
+    byHandFacts(): { before: string; link: string; after: string } {
+      const [before, rest = ''] = translate('FeinwerkUptimeMonitor_UiAdminTrackerByHand', '\u0001', '\u0002')
+        .split('\u0001');
+      const [link, after = ''] = rest.split('\u0002');
+      return { before, link, after };
     },
     /** UiAdminHttpsTrackerAddress around the field's name (%1$s ... %2$s), linked */
     trackerFacts(): { before: string; link: string; after: string } {

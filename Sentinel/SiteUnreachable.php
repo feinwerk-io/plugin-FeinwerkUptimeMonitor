@@ -16,7 +16,8 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 
 /**
  * U02: a website, one of its Tag Manager containers or its tracking proxy cannot be reached from the Matomo server.
- * Silent while Feinwerk Uptime Monitor Pro checks from outside.
+ * Silent while Feinwerk Uptime Monitor Pro checks from outside and sends its own alerts; while Pro sends none, this
+ * check alerts.
  */
 final class SiteUnreachable extends UptimeCheck
 {
@@ -38,7 +39,7 @@ final class SiteUnreachable extends UptimeCheck
     public function evaluate(CheckContext $context): array
     {
         $cache = $this->cache($context);
-        if ($cache->proActive() || $context->isInstance()) {
+        if ($cache->proAlerts() || $context->isInstance()) {
             return [];
         }
         $results = [];

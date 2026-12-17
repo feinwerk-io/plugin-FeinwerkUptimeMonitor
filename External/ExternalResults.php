@@ -216,6 +216,7 @@ final class ExternalResults
      */
     public static function sources(): array
     {
+        /** @var array<mixed> $sources what the listeners appended (anything: each entry is checked below) */
         $sources = [];
         try {
             /**

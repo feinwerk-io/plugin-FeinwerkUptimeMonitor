@@ -16,6 +16,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\CheckResult;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 
 /**
@@ -75,6 +76,13 @@ final class TargetStore
         return $this->select('WHERE idsite = ? AND retired_at IS NULL AND kind <> ?', [$idSite, Kind::PROCESSING]);
     }
 
+    /** a target as getTargets lists it: not retired, not the tracker's processing time; null otherwise */
+    public function listed(int $idSite, string $key): ?Target
+    {
+        return $this->select('WHERE idsite = ? AND target_key = ? AND retired_at IS NULL AND kind <> ?', [$idSite, $key, Kind::PROCESSING])[0]
+            ?? null;
+    }
+
     public function get(int $idSite, string $key): ?Target
     {
         return $this->select('WHERE idsite = ? AND target_key = ?', [$idSite, $key])[0] ?? null;
@@ -95,6 +103,74 @@ final class TargetStore
         $before = [];
         foreach ($this->all() as $target) {
             $before[$target->idSite . '|' . $target->key] = $target;
+        }
+        // a website's main address keeps its target when Matomo's address of the website changes (http to https, a new
+        // domain): its spec takes the key of the target that is the website's main page, so history, strips and outages
+        // stay. A main address set by hand is never replaced: only when Matomo's address becomes the same one does the
+        // entry come from Matomo again; another new address gets an entry of its own, as does one that is a target
+        // already (it is not checked twice)
+        $mains = $this->mainTargets();
+        $keys = [];
+        $bySite = [];
+        foreach ($this->current() as $target) {
+            $keys[$target->idSite . '|' . $target->key] = true;
+            $bySite[$target->idSite][] = $target;
+        }
+        foreach (array_keys($specs) as $i) {
+            $spec = $specs[$i];
+            $main = $mains[$spec['idSite']] ?? null;
+            if (($spec['extra']['main'] ?? false) !== true) {
+                continue;
+            }
+            // a target that checks the address already becomes the website's main page, unless a target that stays is
+            // marked (Matomo's own main entry is retired below when another one checks its address): the daily search for
+            // its tracking code reads it
+            $asMain = function (Target $target) use ($bySite, $spec, $main): void {
+                $marked = array_filter($bySite[$spec['idSite']] ?? [], static fn(Target $t): bool => ($t->extra['main'] ?? false) === true
+                    && !($main !== null && $t->id === $main->id && $main->urlSource === self::SOURCE_DEFAULT && $t->id !== $target->id));
+                if ($marked === []) {
+                    $this->setExtra($target->id, ['main' => true] + $target->extra);
+                }
+            };
+            $keyed = isset($keys[$spec['idSite'] . '|' . $spec['key']]) ? ($before[$spec['idSite'] . '|' . $spec['key']] ?? null) : null;
+            // its target checks it (a switched-off one set by hand checks nothing: Matomo's main follows the address)
+            if ($keyed !== null && self::sameAddress($keyed->url, $spec['url'])
+                && ($keyed->urlSource === self::SOURCE_DEFAULT || $keyed->enabled || ($main !== null && $main->id === $keyed->id))
+            ) {
+                if ($keyed->urlSource !== self::SOURCE_DEFAULT) {
+                    $asMain($keyed);
+                }
+                continue;
+            }
+            // the website's main address set by hand under Matomo's key (the pencil, "Switch to https"), and no other
+            // target is the main page: it stays the main and nothing is added for Matomo's address
+            if ($keyed !== null && $keyed->urlSource !== self::SOURCE_DEFAULT && $keyed->kind === $spec['kind']
+                && ($main === null || $main->id === $keyed->id)
+            ) {
+                $asMain($keyed);
+                continue;
+            }
+            // another target of the website (not the main one) checks that address already (its address set by hand under
+            // its first key): not twice
+            foreach ($bySite[$spec['idSite']] ?? [] as $target) {
+                // a switched-off target checks nothing: Matomo's main follows the address then
+                if (($main === null || $target->id !== $main->id) && $target->enabled && $target->kind === $spec['kind']
+                    && self::sameAddress($target->url, $spec['url'])
+                ) {
+                    unset($specs[$i]);
+                    $asMain($target);
+                    continue 2;
+                }
+            }
+            if ($main !== null && ($main->urlSource === self::SOURCE_DEFAULT || self::sameAddress($main->url, $spec['url']))) {
+                $specs[$i]['key'] = $main->key;
+                if ($main->urlSource !== self::SOURCE_DEFAULT) {
+                    $this->setSource($main->id, self::SOURCE_DEFAULT);
+                }
+                continue;
+            }
+            // its key belongs to a target that checks another address: a key of its own
+            $specs[$i]['key'] = $this->freeKey($spec['idSite'], $spec['key'], $spec['url']);
         }
         $rows = [];
         $wanted = [];
@@ -138,6 +214,97 @@ final class TargetStore
         if ($this->fingerprint() !== $was) {
             self::changed();
         }
+    }
+
+    /**
+     * The key of each website's main page target: the one marked as such, else the given key (from Matomo's address of
+     * the website, DefaultTargets::mainKeys()). The detection reads the tracking code from that page.
+     *
+     * @param array<int, string> $fallback key by idSite
+     * @return array<int, string> key by idSite
+     */
+    public function mainKeys(array $fallback): array
+    {
+        foreach ($this->mainTargets() as $idSite => $target) {
+            if (isset($fallback[$idSite])) {
+                $fallback[$idSite] = $target->key;
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * @return array<int, Target> by idSite: the target that is the website's main page: marked in its data (one from
+     *         Matomo's settings first, then the oldest), else one from Matomo's settings from before the mark (the update
+     *         marks the others)
+     */
+    private function mainTargets(): array
+    {
+        $best = [];
+        foreach ($this->current() as $target) {
+            if ($target->kind !== Kind::WEB || $target->idSite <= 0) {
+                continue;
+            }
+            $marked = ($target->extra['main'] ?? false) === true;
+            if (!$marked && $target->urlSource !== self::SOURCE_DEFAULT) {
+                continue;
+            }
+            // lower ranks win: marked from Matomo, marked by hand, unmarked from Matomo; then the oldest
+            $rank = [$marked ? ($target->urlSource === self::SOURCE_DEFAULT ? 0 : 1) : 2, $target->id];
+            if (!isset($best[$target->idSite]) || $rank < $best[$target->idSite][0]) {
+                $best[$target->idSite] = [$rank, $target];
+            }
+        }
+
+        return array_map(static fn(array $entry): Target => $entry[1], $best);
+    }
+
+    /**
+     * $key for $url on the website, unless a target (also a retired one) holds it with another address: then the first
+     * free key made from the address, so that target is never rewritten
+     */
+    public function freeKey(int $idSite, string $key, string $url): string
+    {
+        $held = $this->get($idSite, $key);
+        for ($n = 2; $held !== null && !self::sameAddress($held->url, $url) && $n < 100; $n++) {
+            $key = DefaultTargets::webKey($url . '#' . $n);
+            $held = $this->get($idSite, $key);
+        }
+
+        return $key;
+    }
+
+    /** the same address for the main page: as DefaultTargets::webKey() compares (case, a trailing slash) */
+    public static function sameAddress(string $a, string $b): bool
+    {
+        return rtrim(strtolower(trim($a)), '/') === rtrim(strtolower(trim($b)), '/');
+    }
+
+    private function setSource(int $idTarget, string $source): void
+    {
+        Db::query('UPDATE ' . self::table() . ' SET url_source = ? WHERE idtarget = ?', [$source, $idTarget]);
+    }
+
+    /**
+     * Targets that take their address from Matomo's settings again: the next sync of the defaults writes it (and then
+     * posts targetsChanged); the entry and its history stay.
+     *
+     * @param int[] $idTargets
+     */
+    public function backToDefault(array $idTargets): void
+    {
+        foreach ($idTargets as $idTarget) {
+            $this->setSource((int) $idTarget, self::SOURCE_DEFAULT);
+        }
+    }
+
+    /**
+     * Writes a target's data (extra) without anything else: no change of what is checked, so no targetsChanged.
+     */
+    public function setExtra(int $idTarget, array $extra): void
+    {
+        Db::query('UPDATE ' . self::table() . ' SET extra = ? WHERE idtarget = ?', [json_encode($extra), $idTarget]);
     }
 
     /**

@@ -21,6 +21,18 @@ export interface Period {
 }
 
 /**
+ * Identical reads at the same time (the widgets side by side on a dashboard, the page and its
+ * widget) share one request until it is answered; a change (post) ends the sharing, so a read after
+ * it never gets an answer from before it
+ */
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** each caller gets its own copy: a screen may change what it got */
+function copy<T>(value: T): T {
+  return value === undefined ? value : JSON.parse(JSON.stringify(value));
+}
+
+/**
  * Every read goes through here. All rows: over HTTP Matomo cuts a plain list at 100 rows ([General]
  * API_datatable_default_limit) unless the request names filter_limit, so a year of days, more than
  * 100 websites or more than 100 outages would come in part. A method's own bounds (the limit of
@@ -31,7 +43,22 @@ function read<T>(
   params: Record<string, unknown>,
   options: { createErrorNotification?: boolean } = {},
 ): Promise<T> {
-  return AjaxHelper.fetch<T>({ method: `${MODULE}.${method}`, filter_limit: -1, ...params }, options);
+  const request = { method: `${MODULE}.${method}`, filter_limit: -1, ...params };
+  const key = JSON.stringify([request, options.createErrorNotification !== false]);
+  let shared = inFlight.get(key) as Promise<T> | undefined;
+  if (!shared) {
+    const started = AjaxHelper.fetch<T>(request, options);
+    shared = started;
+    inFlight.set(key, started);
+    const forget = () => {
+      if (inFlight.get(key) === started) {
+        inFlight.delete(key);
+      }
+    };
+    started.then(forget, forget);
+  }
+
+  return shared.then((value) => copy(value));
 }
 
 /** A failing read shows Matomo's toast. */
@@ -46,10 +73,11 @@ function getQuietly<T>(method: string, params: Record<string, unknown>): Promise
 
 /** Changes report their error in place (panel, Check now): no second toast by Matomo. */
 function post<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  inFlight.clear();
   return AjaxHelper.fetch<T>(
     { method: `${MODULE}.${method}` },
     { postParams: params, createErrorNotification: false },
-  );
+  ).finally(() => inFlight.clear());
 }
 
 export const api = {

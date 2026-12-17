@@ -44,7 +44,7 @@ final class Sql
     }
 
     /**
-     * @param int[] $ids
+     * @param array<int|string> $ids the values of the IN list (only their number counts)
      * @return string "?, ?, ?" for an IN list
      */
     public static function placeholders(array $ids): string

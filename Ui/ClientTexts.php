@@ -1,0 +1,110 @@
+<?php
+
+/**
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+
+namespace Piwik\Plugins\FeinwerkUptimeMonitor\Ui;
+
+/**
+ * The texts the browser needs, by page. Matomo writes every client-side text into each page it renders, so they go
+ * only where the plugin can show something: Visitors > Uptime, the dashboard widgets (CoreHome, Dashboard, Widgetize)
+ * and the plugin's own administration page, which alone needs its own texts. A fixed list, so no page reads and
+ * decodes the language file; every key of the screens' families (Ui, Cause_, Feedback, Support) belongs to one list.
+ */
+final class ClientTexts
+{
+    /** modules whose pages can show the uptime page or a widget */
+    public const PAGE_MODULES = ['CoreHome', 'Dashboard', 'Widgetize'];
+
+    public const ADMIN_MODULE = 'FeinwerkUptimeMonitor';
+
+    /** keys without the plugin prefix used by the uptime page, the widgets, the target panel and the kit's parts */
+    public const PAGE = [
+        'Cause_blocked', 'Cause_connect', 'Cause_content', 'Cause_dns', 'Cause_http_status', 'Cause_maintenance',
+        'Cause_protocol', 'Cause_proxy', 'Cause_redirect', 'Cause_stale_container', 'Cause_timeout', 'Cause_tls',
+        'Cause_tracking_off', 'Cause_unknown', 'ErrorUrl', 'FeedbackNo', 'FeedbackQuestion_page', 'FeedbackThanks',
+        'FeedbackThanksDown', 'FeedbackYes', 'PromoDismiss', 'SettingSlowTracker', 'Support', 'SupportTitle',
+        'UiAboveLimit', 'UiAboveLimitDaysMany', 'UiAboveLimitDaysOne', 'UiAboveLimitHoursMany', 'UiAboveLimitHoursOne',
+        'UiAboveLimitPartlyMany', 'UiAboveLimitPartlyOne', 'UiAdd', 'UiAddKind', 'UiAddWeb', 'UiAddress',
+        'UiAddressDown', 'UiAddressDownFromServer', 'UiAdminCannotCheckMany', 'UiAdminCannotCheckNamedMany',
+        'UiAdminCannotCheckNamedOne', 'UiAdminContainersDownFromOutside', 'UiAdminContainersDownFromServer',
+        'UiAdminContainersDownManyFromOutside', 'UiAdminContainersDownManyFromServer',
+        'UiAdminContainersDownSeveralFromOutside', 'UiAdminContainersDownSeveralFromServer', 'UiAdminCurlMissingHint',
+        'UiAdminInternetOffHint', 'UiAdminNotCheckableMany', 'UiAdminNotCheckableManyFromServer',
+        'UiAdminNotCheckableNamedMany', 'UiAdminNotCheckableNamedManyFromServer', 'UiAdminNotCheckableNamedOne',
+        'UiAdminNotCheckableNamedOneFromServer', 'UiAdminPhpDisabled', 'UiAdminPhpDisabledHint', 'UiAdopt', 'UiAllOff',
+        'UiAllOffMatomo', 'UiAllOffSite', 'UiAllReachable', 'UiAllowPrivate', 'UiAnswerGroup', 'UiCancel',
+        'UiCannotCheckEitherMany', 'UiCannotCheckEitherOne', 'UiCannotCheckMany', 'UiCannotCheckOne', 'UiCause',
+        'UiCertificate', 'UiCertificateDay', 'UiCertificateDays', 'UiCertificateExpired', 'UiCertificateValue',
+        'UiChange', 'UiCheckBusy', 'UiCheckCountMany', 'UiCheckCountOne', 'UiCheckCountPart', 'UiCheckLater',
+        'UiCheckNow', 'UiCheckTarget', 'UiChecked', 'UiCheckedFromOutsideValue', 'UiCheckedFromServerValue',
+        'UiChecking', 'UiClose', 'UiContainerDownMany', 'UiContainerDownManyFromServer', 'UiContainerDownOne',
+        'UiContainerDownOneFromServer', 'UiCopied', 'UiCopy', 'UiCopyLine', 'UiCronPageHint', 'UiCronPageHintStale',
+        'UiDays', 'UiDelete', 'UiDone', 'UiDuration', 'UiEarlierToday', 'UiEditTargets', 'UiEndpointTime',
+        'UiEndpointTimeDays', 'UiEndpointTimeFigure', 'UiFirstCheck', 'UiFromBoth', 'UiFromOutside',
+        'UiFromOutsidePart', 'UiFromOutsideShare', 'UiFromServer', 'UiGap', 'UiGroupReachable', 'UiHintAddress',
+        'UiHintAddressNoAnswer', 'UiHintChangeAddress', 'UiHintHttpsOnly', 'UiHintSwitchHttps', 'UiHours',
+        'UiHoursGone', 'UiHoursMinutes', 'UiInThisPeriod', 'UiInternetOff', 'UiInternetOffNeutral', 'UiKind_container',
+        'UiKind_js', 'UiKind_proxy', 'UiKind_tracker', 'UiKind_ui', 'UiKind_web', 'UiLegendLimit', 'UiLegendP95',
+        'UiLegendTracker', 'UiLoadFailed', 'UiLoading', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured',
+        'UiMedianDaysMeasured', 'UiMedianDaysShown', 'UiMedianHoursMeasured', 'UiMedianHoursShown', 'UiMedianLastHour',
+        'UiMinutes', 'UiNoOutages', 'UiNoRecentCheck', 'UiNoRecentCheckShort', 'UiNotCheckable', 'UiNotCheckableCause',
+        'UiNotCheckableEither', 'UiNotCheckableFromOutside', 'UiNotCheckableFromOutsideWhy', 'UiNotCheckableFromServer',
+        'UiNotCheckableFromServerCause', 'UiNotCheckableHelp', 'UiNotCheckableMany', 'UiNotCheckableManyFromServer',
+        'UiNotCheckableManyFromServerCause', 'UiNotCheckableNeedsIntl', 'UiNotCheckableNeedsIntlHint',
+        'UiNotCheckableOne', 'UiNotCheckableOneFromServer', 'UiNotCheckableOneFromServerCause',
+        'UiNotCheckableOutsideHelp', 'UiNotCheckableSettings', 'UiNotCheckableShort', 'UiNotCheckableTooLarge',
+        'UiNotChecked', 'UiNotCheckedFromOutside', 'UiNotMeasured', 'UiNotMeasuredYet', 'UiNotReachable',
+        'UiNotReachableFromOutside', 'UiNotReachableFromServer', 'UiNow', 'UiNowChecked', 'UiNowHintMany',
+        'UiNowHintOne', 'UiNowNotCheckableMany', 'UiNowNotCheckableOne', 'UiNowTracker', 'UiOff', 'UiOn', 'UiOngoing',
+        'UiOpenDay', 'UiOpenPage', 'UiOutages', 'UiOutagesNotMeasured', 'UiOutagesOf', 'UiOutagesOfAtLeast',
+        'UiOutsidePaused', 'UiOutsideReasonBlocked', 'UiOutsideReasonProtected', 'UiOutsideReasonTooLarge',
+        'UiOutsideSettings', 'UiPartOfWhole', 'UiPartlyDownMany', 'UiPartlyDownManyFromOutside',
+        'UiPartlyDownManyFromServer', 'UiPartlyDownOne', 'UiPartlyDownOneFromOutside', 'UiPartlyDownOneFromServer',
+        'UiPartlyReachable', 'UiPastNoOutage', 'UiPastNotMeasured', 'UiPastNotMeasuredStart', 'UiPastOnlyOutside',
+        'UiPastOutageOne', 'UiPastOutagesAtLeast', 'UiPastOutagesMany', 'UiQueuedTracking', 'UiReachable',
+        'UiRemoveConfirm', 'UiResetConfirm', 'UiRequestCountMany', 'UiRequestCountOne', 'UiRequestFailed', 'UiResponse',
+        'UiResponseTime', 'UiResponseTimeDays', 'UiRetry', 'UiSave', 'UiShortCauseChecksOff', 'UiShortCauseInternetOff',
+        'UiShortCauseNeedsIntl', 'UiShortCausePhpDisabled', 'UiShowMore', 'UiSince', 'UiSourceOutside',
+        'UiSourceServer', 'UiSource_default', 'UiSource_detected', 'UiSource_manual', 'UiStart', 'UiStripCell',
+        'UiStripCellFuture', 'UiStripCellNone', 'UiStripDays', 'UiStripHours', 'UiSuggestions', 'UiSwitchFailed',
+        'UiTargetsLoadFailed', 'UiTargetsRefreshFailed', 'UiTargetsTitle', 'UiTargetsTitleOf', 'UiThisWebsite',
+        'UiTimeSpan', 'UiTooLargeToCheck', 'UiTrackerCell', 'UiTrackerCellBeside', 'UiTrackerCellDown',
+        'UiTrackerCellNone', 'UiTrackerProcessing', 'UiTrackerRow', 'UiTrackerRowChecks', 'UiTrackerRowProcessing',
+        'UiUptime', 'UiUptimeMatomo', 'UiUptimeWebsite', 'UiUrl', 'UiUtcDay', 'UiValueFromOutside', 'UiValueFromServer',
+        'UiWhat', 'UiWhy',
+    ];
+
+    /** keys only the administration page uses (AdminPage, AdminStatus) */
+    public const ADMIN = [
+        'MenuTitle', 'UiAdminContainersDown', 'UiAdminContainersDownMany', 'UiAdminContainersDownSeveral',
+        'UiAdminHttpsRedirect', 'UiAdminHttpsRedirectHint', 'UiAdminHttpsTrackerAddress', 'UiAdminIntro',
+        'UiAdminTrackerByHand',
+        'UiAdminIntroOutside', 'UiAdminNotCheckableHelp', 'UiAdminTransportCurlExec', 'UiAdminTransportStreams',
+        'UiChecksAndAlerts', 'UiCronActive', 'UiCronActiveMinute', 'UiCronHelp', 'UiCronInternetOff', 'UiEditTargetsOf',
+        'UiHide', 'UiLastCheck', 'UiOutsideActive', 'UiOutsideActiveNoResults', 'UiOutsideAlerts', 'UiSentinelActive',
+        'UiSentinelFacts', 'UiSentinelInactive', 'UiSentinelLink', 'UiSentinelMissing', 'UiSentinelOld',
+        'UiSentinelPluginsLink', 'UiSettings', 'UiShow', 'UiSiteName', 'UiStatus',
+    ];
+
+    /**
+     * @param string $module the module of the page Matomo renders (Piwik::getModule())
+     * @return string[] full translation keys for that page, none for pages that show nothing of the plugin
+     */
+    public static function keys(string $module): array
+    {
+        if ($module === self::ADMIN_MODULE) {
+            $keys = array_merge(self::PAGE, self::ADMIN);
+        } elseif (in_array($module, self::PAGE_MODULES, true)) {
+            $keys = self::PAGE;
+        } else {
+            return [];
+        }
+
+        return array_map(static fn(string $key): string => 'FeinwerkUptimeMonitor_' . $key, $keys);
+    }
+}

@@ -31,6 +31,18 @@ final class Retention
     ];
 
     /**
+     * One chunk of tracker samples older than $before (UTC), at the start of every full run: they grow with the
+     * tracking, and a run that stops before its end (where run() deletes the rest) would leave them growing.
+     *
+     * @return int rows deleted
+     */
+    public function pruneSamples(string $before, int $chunk = 5000): int
+    {
+        return Db::query('DELETE FROM ' . Schema::table(Schema::SAMPLE) . ' WHERE `sampled_at` < ? LIMIT ' . (int) $chunk, [$before])
+            ->rowCount();
+    }
+
+    /**
      * @return int rows deleted
      */
     public function run(\DateTimeImmutable $now, int $chunk = 5000): int

@@ -23,6 +23,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\Detector;
  */
 final class DetectionJob
 {
+    /** days a found target may be missing from its website's page before it is no longer checked */
+    public const NOT_FOUND_DAYS = 14;
+
     public const OPTION_SUGGESTIONS = 'fw_uptimemonitor_suggestions';
 
     public function __construct(private TargetStore $targets, private Detector $detector = new Detector())
@@ -42,7 +45,8 @@ final class DetectionJob
      *
      * @param array<int, array{url: string, found: DetectedTargets}> $pages by idSite: the main URL and what it showed
      * @param array<int, string[]> $siteHosts by idSite: hosts of the main and alias URLs
-     * @return array{adopt: list<array{idSite: int, key: string, kind: string, url: string, extra: array}>, suggested: array<int, list<array>>}
+     * @return array{adopt: list<array{idSite: int, key: string, kind: string, url: string, extra: array}>, suggested: array<int, list<array>>,
+     *         seen: int[]} seen: ids of found targets that are checked already (apply() keeps the day of their last find)
      */
     public function plan(array $pages, string $matomoHost, array $siteHosts): array
     {
@@ -50,8 +54,13 @@ final class DetectionJob
         foreach ($this->targets->all() as $target) {
             $byKey[$target->idSite . '|' . $target->key] = $target;
         }
+        $current = [];
+        foreach ($this->targets->current() as $target) {
+            $current[$target->id] = true;
+        }
         $adopt = [];
         $suggested = [];
+        $seen = [];
         foreach ($pages as $idSite => $page) {
             $found = $page['found'];
             $hosts = $siteHosts[$idSite] ?? [strtolower((string) parse_url($page['url'], PHP_URL_HOST))];
@@ -63,20 +72,23 @@ final class DetectionJob
                     $suggested[$idSite][] = $candidate;
                     continue;
                 }
-                $current = $byKey[$candidate['idSite'] . '|' . $candidate['key']] ?? null;
-                if ($current !== null && ($current->urlSource === TargetStore::SOURCE_MANUAL || $current->url === $candidate['url'])) {
+                $known = $byKey[$candidate['idSite'] . '|' . $candidate['key']] ?? null;
+                $checked = $known !== null && isset($current[$known->id]);
+                if ($checked && ($known->urlSource === TargetStore::SOURCE_MANUAL || $known->url === $candidate['url'])) {
+                    $seen[] = $known->id;
                     continue;
                 }
                 // a container that is not live in this Matomo has no revision to compare
-                if ($candidate['kind'] === Kind::CONTAINER && $current === null) {
+                if ($candidate['kind'] === Kind::CONTAINER && $known === null) {
                     $suggested[$idSite][] = $candidate;
                     continue;
                 }
-                $adopt[] = $candidate + ['extra' => $current->extra ?? ['matomoHost' => $matomoHost]];
+                // found again after it was no longer checked: checked again, with its history
+                $adopt[] = $candidate + ['extra' => ['seenAt' => self::today()] + ($known->extra ?? ['matomoHost' => $matomoHost])];
             }
         }
 
-        return ['adopt' => $adopt, 'suggested' => $suggested];
+        return ['adopt' => $adopt, 'suggested' => $suggested, 'seen' => $seen];
     }
 
     /**
@@ -91,6 +103,7 @@ final class DetectionJob
             $this->targets->setUrl($candidate['idSite'], $candidate['key'], $candidate['kind'], $candidate['url'],
                 TargetStore::SOURCE_DETECTED, $candidate['extra']);
         }
+        $this->ageFound($plan['seen'] ?? [], $idSites);
         $stored = json_decode((string) Option::get(self::OPTION_SUGGESTIONS), true);
         $stored = is_array($stored) ? $stored : [];
         foreach ($idSites as $idSite) {
@@ -106,6 +119,55 @@ final class DetectionJob
     }
 
     /**
+     * Keeps the day each found target was last on its website's page, and stops checking one found there no more for
+     * NOT_FOUND_DAYS calendar days (retired: its history stays, found again it is checked again; a Tag Manager container
+     * goes back to Matomo's own address). It decides only for websites whose page was read; targets set by hand and
+     * Matomo's own are never touched. One write per target and day at most.
+     *
+     * @param int[] $seen ids of targets found on the pages now
+     * @param int[] $idSites the websites whose page was read
+     */
+    private function ageFound(array $seen, array $idSites): void
+    {
+        $today = self::today();
+        $read = array_flip($idSites);
+        $seen = array_flip($seen);
+        $retire = [];
+        $backToMatomo = [];
+        foreach ($this->targets->current() as $target) {
+            if ($target->urlSource !== TargetStore::SOURCE_DETECTED || !isset($read[$target->idSite])) {
+                continue;
+            }
+            $since = (string) ($target->extra['seenAt'] ?? '');
+            if (isset($seen[$target->id]) || $since === '') {
+                // found today, or detected before the day was kept: its days count from today
+                if ($since !== $today) {
+                    $this->targets->setExtra($target->id, ['seenAt' => $today] + $target->extra);
+                }
+            } elseif ($since <= gmdate('Y-m-d', (int) strtotime($today . ' UTC') - self::NOT_FOUND_DAYS * 86400)) {
+                // a Tag Manager container is still Matomo's while it is published there: its entry takes Matomo's own
+                // address again with the next sync of the defaults (an unpublished one is retired by the run itself)
+                if ($target->kind === Kind::CONTAINER) {
+                    $backToMatomo[] = $target->id;
+                } else {
+                    $retire[] = $target->id;
+                }
+            }
+        }
+        $this->targets->retire($retire);
+        $this->targets->backToDefault($backToMatomo);
+        if ($backToMatomo !== []) {
+            // Matomo's address of the container comes with the next run's sync, not only with the hourly one
+            Option::delete(CheckRunner::OPTION_SYNCED_INPUTS);
+        }
+    }
+
+    private static function today(): string
+    {
+        return gmdate('Y-m-d');
+    }
+
+    /**
      * Plan and apply (the daily run).
      *
      * @return array{adopt: list<array>, suggested: array<int, list<array>>}
@@ -116,6 +178,16 @@ final class DetectionJob
         $this->apply($plan, array_keys($pages));
 
         return $plan;
+    }
+
+    /** A deleted website's suggestions go with it. */
+    public static function forgetSite(int $idSite): void
+    {
+        $stored = self::suggestions();
+        if (isset($stored[$idSite])) {
+            unset($stored[$idSite]);
+            Option::set(self::OPTION_SUGGESTIONS, (string) json_encode($stored));
+        }
     }
 
     /**

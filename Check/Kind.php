@@ -29,12 +29,4 @@ final class Kind
 
     /** Kinds that belong to a website. */
     public const SITE = [self::WEB, self::CONTAINER, self::PROXY];
-
-    /**
-     * @return string[]
-     */
-    public static function all(): array
-    {
-        return array_merge(self::INSTANCE, self::SITE);
-    }
 }

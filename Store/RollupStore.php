@@ -34,10 +34,21 @@ final class RollupStore
 
     public const HOUR = 3600;
     public const DAY = 86400;
+
+    /** checks closer than this to the one before are retries of the same run, not the target's rhythm */
+    private const MIN_SPACING = 60;
     private const TARGET_CHUNK = 50;
+    /** the running days' values as views computed them, with what they depend on (processingDays()) */
+    public const OPTION_DAY_MEMO = 'fw_uptimemonitor_day_memo';
     /** the columns of an hour or day row besides its hour or day */
     private const COLUMNS = ['idtarget', 'source', 'samples', 'up_samples', 'bulk_samples', 'measured_seconds', 'up_seconds', 'ms_p50',
         'ms_p95', 'ms_max', 'cert_not_after'];
+
+    /** only the checks' hour rows of these targets ("check now" of a website) */
+    public function rollCheckHours(string $fromHour, string $toHour, int $interval, array $idTargets): void
+    {
+        $this->rollLocal(Schema::HOUR, 'hour', self::HOUR, $fromHour, $toHour, $interval, $idTargets);
+    }
 
     /**
      * Recomputes the local hour rows of [$fromHour, $toHour) (UTC, whole hours).
@@ -269,7 +280,7 @@ final class RollupStore
         $to = $toDay . ' 00:00:00';
         $hours = $this->hours([$idTarget], $from, $to, $source);
         if ($isProcessing) {
-            return $this->processingDays($hours)[0];
+            return $this->processingDays($hours, true)[0];
         }
         $days = $this->daysFrom($hours);
         if (!in_array(StateStore::LOCAL, array_column($days, 'source'), true)) {
@@ -351,19 +362,33 @@ final class RollupStore
     }
 
     /** the rows of the checks; the processing time's come from the samples (hours) and from its hour rows (days) */
-    private function rollLocal(string $table, string $column, int $size, string $from, string $to, int $interval): void
+    private function rollLocal(string $table, string $column, int $size, string $from, string $to, int $interval, ?array $only = null): void
     {
         $fromTs = (int) strtotime($from . ' UTC');
         $toTs = (int) strtotime($to . ' UTC');
 
-        // in chunks of targets, each written at once: a day of per-minute checks of many targets would not fit into
-        // memory together
+        // in chunks of targets, each chunk's rows written at once; the checks are read one target at a time: a day of
+        // per-minute checks of many targets would not fit into memory together
         $checkStore = new CheckStore();
-        $lookback = 2 * $interval;
-        $ids = $checkStore->targetsBetween(gmdate('Y-m-d H:i:s', $fromTs - $lookback), $to);
+        $ids = $checkStore->targetsBetween(gmdate('Y-m-d H:i:s', $fromTs - 2 * $interval), $to);
+        if ($only !== null) {
+            $ids = array_values(array_intersect($ids, $only));
+        }
         foreach (array_chunk($ids, self::TARGET_CHUNK) as $chunk) {
-            $byTarget = $checkStore->between($from, $to, $lookback, $chunk);
-            $this->write($table, $column, $this->localRows($byTarget, $column, $size, $fromTs, $toTs, $interval));
+            // the window's checks and each target's last ones before it: they reach into the window, and their spacing
+            // tells how often the target was checked
+            $before = $checkStore->lastBefore($chunk, $from);
+            $rows = [];
+            foreach ($checkStore->eachTarget($from, $to, $chunk) as $idTarget => $checks) {
+                array_push($rows, ...$this->localRows([$idTarget => array_merge($before[$idTarget] ?? [], $checks)], $column, $size,
+                    $fromTs, $toTs, $interval));
+                unset($before[$idTarget]);
+            }
+            // targets with checks only before the window, which reach into it
+            foreach ($before as $idTarget => $checks) {
+                array_push($rows, ...$this->localRows([$idTarget => $checks], $column, $size, $fromTs, $toTs, $interval));
+            }
+            $this->write($table, $column, $rows);
         }
     }
 
@@ -378,8 +403,20 @@ final class RollupStore
             $times = [];
             foreach ($checks as $k => $check) {
                 $times[$k] = (int) strtotime($check['checked_at'] . ' UTC');
+            }
+            // each check counts with the interval of the run it ran in (checks stored before 5.12.0 have none: the
+            // rolling run's), or with its spacing to the check before when its target was checked less often (the
+            // runs rotate targets, a slower cron is noted after a while); a retry within a minute is no spacing; 60 s
+            // to an hour
+            $before = -1;
+            foreach ($checks as $k => $check) {
+                while ($before + 1 < $k && $times[$before + 1] <= $times[$k] - self::MIN_SPACING) {
+                    $before++;
+                }
+                $spacing = $before >= 0 && $times[$before] <= $times[$k] - self::MIN_SPACING ? $times[$k] - $times[$before] : 0;
+                $own = max(self::MIN_SPACING, min(self::HOUR, max($check['run_interval'] ?? $interval, $spacing)));
                 if ($check['outcome'] !== Outcome::NOT_CHECKABLE) {
-                    $samples[] = [$times[$k], $check['outcome'] === Outcome::UP];
+                    $samples[] = [$times[$k], $check['outcome'] === Outcome::UP, $own];
                 }
             }
             for ($start = $fromTs; $start < $toTs; $start += $size) {
@@ -420,7 +457,7 @@ final class RollupStore
      * @param array[] $hours hour rows of the processing time in the order of their time
      * @return array{0: list<array<string, mixed>>, 1: array<string, string>} the day rows; the days ("Y-m-d") with a true value
      */
-    private function processingDays(array $hours): array
+    private function processingDays(array $hours, bool $remember = false): array
     {
         $byDay = [];
         foreach ($hours as $row) {
@@ -428,16 +465,75 @@ final class RollupStore
         }
         $days = $this->daysFrom($hours, true);
         $true = [];
+        // views: the running day's values are those of the samples the hour rows counted, which change only when a run
+        // writes the hours: remembered by the rows (and the day's first sample, which goes when Retention deletes), so a
+        // view reads the day's samples once after each run, not every time
+        $memo = $remember ? self::dayMemo() : null;
+        $changed = false;
         foreach ($days as $i => $day) {
-            $counts = $this->countedSamples($byDay[$day['day']]);
-            if ($counts !== null && $counts !== []) {
-                $days[$i]['ms_p50'] = UptimeMath::percentileOfCounts($counts, 50);
-                $days[$i]['ms_p95'] = UptimeMath::percentileOfCounts($counts, 95);
+            $hit = false;
+            $values = null;
+            $key = '';
+            if ($memo !== null) {
+                $key = self::dayKey($day['day'], $byDay[$day['day']]);
+                if (isset($memo[$day['day']]['key']) && $memo[$day['day']]['key'] === $key) {
+                    [$hit, $values] = [true, $memo[$day['day']]['values'] ?? null];
+                }
+            }
+            if (!$hit) {
+                $counts = $this->countedSamples($byDay[$day['day']]);
+                $values = $counts !== null && $counts !== []
+                    ? [UptimeMath::percentileOfCounts($counts, 50), UptimeMath::percentileOfCounts($counts, 95)] : null;
+                if ($memo !== null) {
+                    $memo[$day['day']] = ['key' => $key, 'values' => $values];
+                    $changed = true;
+                }
+            }
+            if (is_array($values) && count($values) === 2) {
+                [$days[$i]['ms_p50'], $days[$i]['ms_p95']] = $values;
                 $true[$day['day']] = $day['day'];
             }
         }
+        if ($changed) {
+            self::rememberDays($memo);
+        }
 
         return [$days, $true];
+    }
+
+    /** the remembered values of the days views computed (processingDays()), by day; [] when none or unreadable */
+    private static function dayMemo(): array
+    {
+        try {
+            $memo = json_decode((string) Option::get(self::OPTION_DAY_MEMO), true);
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return is_array($memo) ? $memo : [];
+    }
+
+    /** keeps the three latest days; a failed write only costs the next view a new read */
+    private static function rememberDays(array $memo): void
+    {
+        ksort($memo, SORT_STRING);
+        $memo = array_slice($memo, -3, null, true);
+        try {
+            Option::set(self::OPTION_DAY_MEMO, (string) json_encode($memo));
+        } catch (\Throwable $e) {
+            // the values are read again
+        }
+    }
+
+    /** what the day's values depend on: its hour rows as the runs wrote them, and its first sample still there */
+    private static function dayKey(string $day, array $hours): string
+    {
+        $rows = array_map(static fn(array $row): array => [(string) $row['hour'], (int) $row['samples'], (int) $row['bulk_samples'],
+            $row['ms_p50'], $row['ms_p95'], $row['ms_max']], $hours);
+        $first = Db::fetchOne('SELECT idsample FROM ' . Schema::table(Schema::SAMPLE) . ' WHERE sampled_at >= ? AND sampled_at < ? ORDER BY sampled_at LIMIT 1',
+            [$day . ' 00:00:00', gmdate('Y-m-d H:i:s', (int) strtotime($day . ' 00:00:00 UTC') + 86400)]);
+
+        return md5((string) json_encode([$rows, (int) $first]));
     }
 
     /**

@@ -41,6 +41,7 @@ final class ScreenProps
         // the uptime page itself can be put on a dashboard too: there it is a widget (card, no feedback row)
         $onDashboard = Common::getRequestVar('widget', 0, 'int') === 1;
         $ownPage = $variant === 'page' && !$embedded && !$onDashboard;
+        $sentinelActive = self::active('FeinwerkSentinel');
 
         return [
             'idSite' => $idSite,
@@ -68,13 +69,13 @@ final class ScreenProps
             // anonymous visitors of a public dashboard see the website only, not Matomo's own health
             'isAnonymous' => Piwik::isUserIsAnonymous(),
             'language' => self::language(),
-            'queuedTracking' => self::active('QueuedTracking'),
+            'queuedTracking' => \Piwik\Plugins\FeinwerkUptimeMonitor\Tracker\QueueState::inThisMatomo(),
             // private addresses already allowed: no link "Allow private addresses", no sentence about it
             'allowPrivate' => !Piwik::isUserIsAnonymous() && self::allowPrivate(),
             // active, old (active but too old for these checks), inactive (files there, deactivated) or absent
             'sentinel' => self::sentinelState(
-                self::active('FeinwerkSentinel'),
-                self::installed('FeinwerkSentinel'),
+                $sentinelActive,
+                !$sentinelActive && self::installed('FeinwerkSentinel', $variant === 'admin'),
                 SentinelVersion::loaded()
             ),
             // named in the "too old" row of the admin page
@@ -86,7 +87,8 @@ final class ScreenProps
             // results checked from outside (another plugin, through ExternalResults): null without such a plugin
             'external' => self::external($idSite, $variant),
             // the feedback row: under the uptime page only, never in dashboard widgets or Widgetize embeds
-            'feedback' => $ownPage ? self::feedback() : null,
+            // not for anonymous viewers of a public page: their vote would be refused
+            'feedback' => $ownPage && !Piwik::isUserIsAnonymous() ? self::feedback() : null,
             // the kit's tip line below it, same place
             'promo' => $ownPage ? self::promo($idSite) : null,
             // the kit's card in every widget on a dashboard; never in Widgetize embeds
@@ -339,10 +341,16 @@ final class ScreenProps
         }
     }
 
-    private static function installed(string $plugin): bool
+    /**
+     * Installed in Matomo, also when deactivated (its list of installed plugins); $onDisk: also files never activated,
+     * which needs a read of the plugins folder (the admin page only, not every widget)
+     */
+    private static function installed(string $plugin, bool $onDisk): bool
     {
         try {
-            return Manager::getInstance()->isPluginInFilesystem($plugin);
+            $manager = Manager::getInstance();
+
+            return $manager->isPluginInstalled($plugin) || ($onDisk && $manager->isPluginInFilesystem($plugin));
         } catch (\Throwable $e) {
             return false;
         }

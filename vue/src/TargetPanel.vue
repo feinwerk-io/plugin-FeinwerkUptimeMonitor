@@ -194,9 +194,7 @@
               class="fwum-edit-list__confirm"
               role="group"
             >
-              <span>{{ translate(
-                'FeinwerkUptimeMonitor_UiRemoveConfirm', target.url || '',
-              ) }}</span>
+              <span>{{ removeQuestion(target) }}</span>
               <!-- the safe choice first and with the focus: Enter never deletes by accident -->
               <button
                 type="button"
@@ -314,6 +312,8 @@ export default defineComponent({
       editing: '',
       /** an address was changed or added: the page checks at once when the panel closes */
       addressChanged: false,
+      // the keys of the addresses changed or added here: they say "Checking" until their check
+      changedKeys: [] as string[],
       /** the address whose change is still to be opened (edit), '' none or done */
       toEdit: this.edit,
       draftUrl: '',
@@ -427,6 +427,12 @@ export default defineComponent({
         panel.focus();
       }
     },
+    /** one of Matomo's own addresses set by hand goes back to Matomo's, its history stays */
+    removeQuestion(target: TargetRow): string {
+      const reset = this.idSite <= 0 && ['ui', 'tracker', 'js'].includes(target.kind);
+      const key = reset ? 'UiResetConfirm' : 'UiRemoveConfirm';
+      return translate(`FeinwerkUptimeMonitor_${key}`, target.url || '');
+    },
     startRemove(target: TargetRow): void {
       this.removing = target.targetKey;
       this.focusRow(target.targetKey, 'confirm');
@@ -456,6 +462,7 @@ export default defineComponent({
       };
       if (changed && target) {
         saves.push(api.updateTarget(this.idSite, target.targetKey, this.draftUrl.trim(), '')
+          .then(() => { this.changedKeys.push(target.targetKey); })
           .catch(at(target.targetKey)));
       }
       if (typed && this.idSite > 0) {
@@ -552,7 +559,10 @@ export default defineComponent({
     },
     saveUrl(target: TargetRow): void {
       const save = api.updateTarget(this.idSite, target.targetKey, this.draftUrl.trim(), '')
-        .then(() => { this.addressChanged = true; });
+        .then(() => {
+          this.addressChanged = true;
+          this.changedKeys.push(target.targetKey);
+        });
       this.run(save,
         [target.targetKey, 'change'], target.targetKey);
     },
@@ -617,7 +627,7 @@ export default defineComponent({
       }
     },
     close(): void {
-      this.$emit('close', this.changed, this.addressChanged);
+      this.$emit('close', this.changed, this.addressChanged, this.changedKeys);
       if (this.opener) {
         this.opener.focus();
       }

@@ -178,6 +178,25 @@
                 class="fwum-muted"
               >{{ line.after }}</span>
             </p>
+            <!-- today: outages that ended earlier, in the words of a past day's answer; the time
+                 leads to its row in the list -->
+            <p
+              v-if="earlierToday"
+              class="fwum-answer__now fwum-answer__earlier"
+            >
+              <span class="fwum-muted">{{ earlierToday.text }}<template
+                v-if="earlierToday.time || earlierToday.names"
+              >{{ ' ' }}<span class="fwum-keep">(<button
+                v-if="earlierToday.time"
+                type="button"
+                class="fwum-link-button"
+                @click="showOutage(earlierToday.key)"
+              >{{ earlierToday.time }}</button><template
+                v-if="earlierToday.time && earlierToday.names"
+              >,</template></span><template
+                v-if="earlierToday.time && earlierToday.names"
+              >{{ ' ' }}</template>{{ earlierToday.names }})</template></span>
+            </p>
             <span
               class="fwum-sr"
               role="status"
@@ -298,7 +317,7 @@
           </div>
         </dl>
         <p
-          v-if="config.queuedTracking && processingShown"
+          v-if="config.queuedTracking && isPage && showMatomo && (!processingShown || reachesNow)"
           class="fwum-note"
         >{{ translate('FeinwerkUptimeMonitor_UiQueuedTracking') }}</p>
 
@@ -542,6 +561,8 @@
                 :outside="group.outside"
                 :measured="hasUptime"
                 @edit="openPanel"
+                :switch-error="switchError"
+                @switch="switchToHttps"
               />
             </template>
           </div>
@@ -622,6 +643,7 @@
                 <tr
                   :class="[`is-${past ? row.dayOutcome : row.tone}`,
                            { 'fwum-row--split': !!splitOf(row) }]"
+                  :data-fwum-row="row.key"
                 >
                   <td
                     class="label"
@@ -646,9 +668,15 @@
                     }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
                       type="button"
                       class="fwum-link-button"
-                      @click="openPanel(row.key)"
-                    >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
+                      :data-fwum-switch="row.key"
+                      @click="switchToHttps(row)"
+                    >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps')
                     }}</button></template></span>
+                    <span
+                      v-if="switchError && switchError.key === row.key"
+                      class="fwum-switch-error"
+                      role="alert"
+                    >{{ switchError.text }}</span>
                   </td>
                   <template v-if="!showOutside">
                     <td
@@ -755,6 +783,8 @@
             :by-uptime="!todaySelected"
             widget
             @edit="openPanel"
+            :switch-error="switchError"
+            @switch="switchToHttps"
           />
         </template>
 
@@ -927,7 +957,7 @@ import {
 import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
-import { hintCount, hintOf } from './hints';
+import { hintCount, hintOf, httpsOf } from './hints';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
@@ -1151,6 +1181,12 @@ const CONTAINER = 'container';
 const ORDER = KIND_ORDER;
 /** the answer line names the worst group first */
 const SEVERITY = ['down', 'partial', 'stale', 'not_checkable', 'none', 'off', 'up'];
+
+/**
+ * The quiet tool that held the focus before an update, by its label: a new result can move the
+ * tools to another answer line, which builds them anew and would drop the focus to the page
+ */
+const toolFocus = new WeakMap<Element, string>();
 /**
  * notes of a result that sent nothing (Outcome::NOTHING_SENT): the server's PHP, Matomo's internet
  * features, a name only PHP's intl converts. Such a result is no check. */
@@ -1197,6 +1233,10 @@ export default defineComponent({
       resize: null as ResizeObserver | null,
       checking: false,
       checkNote: '',
+      // addresses just changed: "Checking" and no uptime until their check has run
+      checkingKeys: [] as string[],
+      // a refused "Switch to https": its reason at its row
+      switchError: null as { key: string; text: string } | null,
       panelOpen: false,
       /** the address whose change the panel opens with (its key); '' none */
       panelEdit: '',
@@ -1492,10 +1532,11 @@ export default defineComponent({
         .sort((a, b) => SEVERITY.indexOf(a.state.outcome) - SEVERITY.indexOf(b.state.outcome))
         .map((g) => {
           const down = g.rows.filter((r) => r.outcome === 'down');
-          // a line that names a down address is red, also when the rest of its group answers; a
-          // count ("2 of 4 addresses") and the widgets' count stay amber. Down only from the Matomo
-          // server while the outside reaches it: amber, and it says so
-          const one = this.isPage && down.length === 1;
+          // a line that names a down address is red, also when the rest of its group answers, on
+          // the page and in the website widget beside it; a count ("2 of 4 addresses") and the
+          // Matomo widget's count stay amber. Down only from the Matomo server while the outside
+          // reaches it: amber, and it says so
+          const one = (this.isPage || this.config.variant === 'site') && down.length === 1;
           const serverOnly = one && down[0].serverOnlyDown;
           const state = one
             ? translate(serverOnly ? 'FeinwerkUptimeMonitor_UiAddressDownFromServer'
@@ -1509,7 +1550,7 @@ export default defineComponent({
             outcome,
             text: this.isPage
               ? translate('FeinwerkUptimeMonitor_UiAnswerGroup', g.name, state)
-              : g.state.text,
+              : state,
             // nothing of the group can be checked for one reason: it follows in a few words, where
             // an outage's cause goes
             detail: this.namesReason(g) ? `(${g.reason})` : this.downDetail(g.rows),
@@ -1617,6 +1658,10 @@ export default defineComponent({
       ];
       const firsts = timelines.map((t) => (t && t.firstMeasured) || '').filter((t) => t !== '');
       return firsts.length ? firsts.sort()[0] : '';
+    },
+    /** whether the viewed period reaches now: a past one may hold values measured before */
+    reachesNow(): boolean {
+      return this.periodEnd === 0 || this.periodEnd > this.tick;
     },
     /** the end of the viewed period (ms): after the strips' last cell; 0 without a strip */
     periodEnd(): number {
@@ -2423,6 +2468,42 @@ export default defineComponent({
         ? translate(`FeinwerkUptimeMonitor_${keys[0]}`)
         : translate(`FeinwerkUptimeMonitor_${keys[1]}`, String(this.notCheckableCount));
     },
+    /**
+     * Today: the outages that ended earlier, "Earlier today: 1 outage, 12 min (3:20 AM,
+     * www.example.com)", the time of a single one leading to its row; null without any, on a past
+     * day and in the widgets
+     */
+    earlierToday(): { text: string; time: string; key: string; names: string } | null {
+      if (!this.isPage || !this.todaySelected) {
+        return null;
+      }
+      const rows = this.outageList.filter((row) => row.type === 'outage' && !row.open);
+      if (!rows.length) {
+        return null;
+      }
+      const { language } = this.config;
+      const label = translate('FeinwerkUptimeMonitor_UiEarlierToday');
+      const incidents = rows.flatMap((row) => row.incidents);
+      const { count, seconds } = outageTotals(incidents);
+      let text = translate('FeinwerkUptimeMonitor_UiPastOutageOne', label,
+        duration(seconds, language));
+      if (this.incidentsMore) {
+        text = translate('FeinwerkUptimeMonitor_UiPastOutagesAtLeast', label, String(count));
+      } else if (count > 1) {
+        text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label, String(count),
+          duration(seconds, language));
+      }
+      const single = rows.length === 1 && count === 1;
+      const keys = incidents.map((i) => i.targetKey || '')
+        .filter((key, n, all) => all.indexOf(key) === n);
+      return {
+        text,
+        time: single ? keepUnits(clockOrDate(rows[0].start, language, this.config.timezone || '',
+          this.tick)) : '',
+        key: single ? rows[0].key : '',
+        names: keys.length <= 3 ? this.namedOutages(incidents) : '',
+      };
+    },
     /** the outage list's rows, overlapping outages of one group as one */
     outageList(): OutageRow[] {
       return outageRows(this.incidents, !!this.past);
@@ -2472,6 +2553,23 @@ export default defineComponent({
       }
       this.tick = Date.now();
     }, 60000);
+  },
+  beforeUpdate() {
+    const root = this.$el as Element;
+    const active = document.activeElement;
+    toolFocus.set(root, active && active.classList.contains('fwum-tool') && root.contains(active)
+      ? active.getAttribute('aria-label') || '' : '');
+  },
+  updated() {
+    const root = this.$el as Element;
+    const label = toolFocus.get(root);
+    if (label && (!document.activeElement || document.activeElement === document.body)) {
+      const again = Array.from(root.querySelectorAll<HTMLElement>('.fwum-tool'))
+        .find((tool) => tool.getAttribute('aria-label') === label);
+      if (again) {
+        again.focus();
+      }
+    }
   },
   beforeUnmount() {
     window.clearInterval(this.timer);
@@ -2596,6 +2694,8 @@ export default defineComponent({
       }
       this.loading = true;
       this.failed = false;
+      // a refused "Switch to https" says why until the screen loads again
+      this.switchError = null;
       const { idSite } = this.config;
       const { period } = this;
       const requests: Promise<unknown>[] = [];
@@ -2778,29 +2878,112 @@ export default defineComponent({
         });
     },
     /** an address changed in the panel is checked at once, where the user may check */
-    onPanelClose(changed: boolean, addressChanged = false): void {
+    onPanelClose(changed: boolean, addressChanged = false, keys: string[] = []): void {
       this.panelOpen = false;
       if (changed) {
+        const checking = addressChanged && this.canCheck ? keys : [];
+        this.startChecking(checking);
         // the new address at once ("not checked yet"), then its check
-        this.load().then(() => this.$nextTick(() => {
-          // "Change the address", which opened the panel, goes with its hint: the focus to the
-          // pencil, in a widget (no pencil) to its answer, focusable only while it holds the
-          // focus (a click on the card's text then focuses nothing)
-          const root = this.$el as HTMLElement;
-          const pencils = root.querySelectorAll<HTMLElement>('.fwum-tool');
-          const answer = root.querySelector<HTMLElement>('.fwum-answer');
-          if (document.activeElement !== document.body && document.activeElement) {
-            return;
-          }
-          if (pencils.length) {
-            pencils[pencils.length - 1].focus();
-          } else if (answer) {
-            answer.setAttribute('tabindex', '-1');
-            answer.addEventListener('blur', () => answer.removeAttribute('tabindex'), { once: true });
-            answer.focus();
-          }
-        })).then(() => (addressChanged && this.canCheck ? this.checkNow(true) : undefined));
+        this.load().then(() => this.$nextTick(() => this.focusAfterChange()))
+          .then(() => (addressChanged && this.canCheck ? this.checkNow(true) : undefined))
+          .finally(() => this.stopChecking(checking));
       }
+    },
+    /** an address row of the screen, focused (into view where needed); false when not shown */
+    focusRow(key: string): boolean {
+      const rows = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('[data-fwum-row]');
+      const row = Array.from(rows).find((element) => element.dataset.fwumRow === key);
+      if (!row) {
+        return false;
+      }
+      row.setAttribute('tabindex', '-1');
+      row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
+      row.focus();
+      return true;
+    },
+    /** the outage's row in the list, focused (it scrolls into view); else the list */
+    showOutage(key: string): void {
+      const root = this.$el as HTMLElement;
+      const row = Array.from(root.querySelectorAll<HTMLElement>('[data-fwum-outage]'))
+        .find((element) => element.dataset.fwumOutage === key)
+        || root.querySelector<HTMLElement>('.fwum-outages');
+      if (!row) {
+        return;
+      }
+      row.setAttribute('tabindex', '-1');
+      row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
+      row.focus();
+    },
+    /**
+     * After a change the button that started it is gone with its hint: the focus to the pencil, in
+     * a widget (no pencil) to its answer, focusable only while it holds the focus (a click on the
+     * card's text then focuses nothing)
+     */
+    focusAfterChange(): void {
+      const root = this.$el as HTMLElement;
+      const pencils = root.querySelectorAll<HTMLElement>('.fwum-tool');
+      // a website whose only address changed shows its first-check state until the check
+      const answer = root.querySelector<HTMLElement>('.fwum-answer')
+        || root.querySelector<HTMLElement>('.fwum-empty');
+      if (document.activeElement !== document.body && document.activeElement) {
+        return;
+      }
+      if (pencils.length) {
+        pencils[pencils.length - 1].focus();
+      } else if (answer) {
+        answer.setAttribute('tabindex', '-1');
+        answer.addEventListener('blur', () => answer.removeAttribute('tabindex'), { once: true });
+        answer.focus();
+      }
+    },
+    /**
+     * "Switch to https" at an address set by hand that works only with https: saved at once,
+     * the row says "Checking" until its check has run; the panel stays at the pencil
+     */
+    switchToHttps(row: AddressRow): void {
+      if (!row.hintHttps) {
+        return;
+      }
+      this.checkNote = '';
+      this.switchError = null;
+      const checking = this.canCheck ? [row.key] : [];
+      this.startChecking(checking);
+      api.updateTarget(this.config.idSite, row.key, row.hintHttps, '')
+        .then(() => this.load())
+        // the focus stays at the changed row, where its "Checking" and then its result show
+        .then(() => this.$nextTick(() => this.focusRow(row.key) || this.focusAfterChange()))
+        .then(() => (this.canCheck ? this.checkNow(true) : undefined))
+        .then(() => this.stopChecking(checking))
+        .catch((e: unknown) => {
+          // not saved: the reason at the row, the focus back on the button (shown again)
+          this.switchError = {
+            key: row.key,
+            text: `${translate('FeinwerkUptimeMonitor_UiSwitchFailed')} ${errorText(e)}`,
+          };
+          this.stopChecking(checking);
+          this.$nextTick(() => {
+            const again = Array.from((this.$el as HTMLElement)
+              .querySelectorAll<HTMLElement>('[data-fwum-switch]'))
+              .find((button) => button.dataset.fwumSwitch === row.key);
+            if (again) {
+              again.focus();
+            }
+          });
+        });
+    },
+    /** these addresses say "Checking" until stopChecking(); other flows keep theirs */
+    startChecking(keys: string[]): void {
+      this.checkingKeys = [...this.checkingKeys, ...keys];
+    },
+    stopChecking(keys: string[]): void {
+      const left = [...this.checkingKeys];
+      keys.forEach((key) => {
+        const at = left.indexOf(key);
+        if (at >= 0) {
+          left.splice(at, 1);
+        }
+      });
+      this.checkingKeys = left;
     },
     /**
      * One address of a group; sides: the group shows results from outside, so the address has its
@@ -2875,7 +3058,7 @@ export default defineComponent({
       }
       // a past day's address says nothing about now: there the "Now" line counts the hints
       const hint = hintOf(local);
-      return {
+      const row: AddressRow = {
         key: target.targetKey,
         label: targetLabel(target),
         outcome,
@@ -2903,12 +3086,36 @@ export default defineComponent({
         hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
         hintEdit: !this.past && !!hint && hint.change && this.config.isAdmin
           && !this.config.embedded && target.urlSource !== 'default',
+        hintHttps: hint && hint.change && target.url ? httpsOf(target.url) : undefined,
         hinted: !!hint,
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
         server: serverSide,
         outside: outsideSide,
       };
+      // just changed: its old result and uptime belong to the address before
+      if (this.checkingKeys.includes(target.targetKey)) {
+        const checkingText = translate('FeinwerkUptimeMonitor_UiChecking');
+        return {
+          ...row,
+          outcome: 'none',
+          tone: 'none',
+          text: checkingText,
+          textTitle: undefined,
+          uptime: '',
+          hint: '',
+          hintHref: '',
+          hintEdit: false,
+          // with results from outside the cells read the sides: both wait for the new address too
+          server: {
+            ...row.server, outcome: 'none', text: checkingText, uptime: '', percent: null,
+          },
+          outside: row.outside ? {
+            ...row.outside, outcome: 'none', text: checkingText, uptime: '', percent: null,
+          } : row.outside,
+        };
+      }
+      return row;
     },
     /**
      * One side of an address: its current state in a few words and its uptime in the period.

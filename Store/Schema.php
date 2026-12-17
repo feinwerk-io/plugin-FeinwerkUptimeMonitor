@@ -39,6 +39,61 @@ final class Schema
         return Common::prefixTable($name);
     }
 
+    /** whether the checks table has the run interval column, asked once per request */
+    private static ?bool $runInterval = null;
+
+    /**
+     * Whether the checks table has the column with each check's run interval (since 5.12.0; the update adds it). Until
+     * the update ran, the checks are stored and read without it, as before.
+     *
+     * @param bool $fresh ask the database again (after the column was added or dropped)
+     */
+    public static function hasRunInterval(bool $fresh = false): bool
+    {
+        if ($fresh || self::$runInterval === null) {
+            // no placeholder: Matomo's MYSQLI adapter prepares every statement on the server, where SHOW ... LIKE ? fails
+            self::$runInterval = array_key_exists('run_interval', DbHelper::getTableColumns(self::table(self::CHECK)));
+        }
+
+        return self::$runInterval;
+    }
+
+    /**
+     * Whether the samples' index holds the bulk flag and the milliseconds too: the reads of the processing time then
+     * need no row of the table (older installs have the time only)
+     */
+    public static function sampleIndexCovers(): bool
+    {
+        return self::sampleIndexColumns() === ['sampled_at', 'is_bulk', 'ms'];
+    }
+
+    /**
+     * The columns of the samples' index "sampled_at" in their order ([] without it). SHOW INDEX names the table as
+     * Matomo does (no comparison of table names, which differ in case with lower_case_table_names), and has no
+     * placeholder (Matomo's MYSQLI adapter prepares every statement on the server).
+     *
+     * @return string[]
+     */
+    private static function sampleIndexColumns(): array
+    {
+        $columns = [];
+        foreach (Db::fetchAll('SHOW INDEX FROM `' . self::table(self::SAMPLE) . '`') as $row) {
+            if (strtolower((string) ($row['Key_name'] ?? '')) === 'sampled_at') {
+                $columns[(int) ($row['Seq_in_index'] ?? 0)] = (string) $row['Column_name'];
+            }
+        }
+        ksort($columns);
+
+        return array_values($columns);
+    }
+
+    /** the statement that widens the samples' index of an older install (adds it where it is missing) */
+    public static function widenSampleIndexSql(): string
+    {
+        return 'ALTER TABLE `' . self::table(self::SAMPLE) . '` ' . (self::sampleIndexColumns() === [] ? '' : 'DROP INDEX `sampled_at`, ')
+            . 'ADD INDEX `sampled_at` (`sampled_at`, `is_bulk`, `ms`)';
+    }
+
     public static function create(): void
     {
         DbHelper::createTable(self::TARGET, '
@@ -73,10 +128,16 @@ final class Schema
             `ms_ttfb` INT UNSIGNED NOT NULL DEFAULT 0,
             `ms_total` INT UNSIGNED NOT NULL DEFAULT 0,
             `cert_not_after` DATE NULL,
+            `run_interval` SMALLINT UNSIGNED NULL,
             PRIMARY KEY (`idcheck`),
             KEY `target_time` (`idtarget`, `checked_at`),
             KEY `checked_at` (`checked_at`)
         ');
+        // a checks table from before 5.12.0 (the plugin activated again over its old tables)
+        if (!self::hasRunInterval(true)) {
+            Db::exec('ALTER TABLE `' . self::table(self::CHECK) . '` ADD COLUMN `run_interval` SMALLINT UNSIGNED NULL');
+            self::hasRunInterval(true);
+        }
         DbHelper::createTable(self::STATE, '
             `idtarget` INT UNSIGNED NOT NULL,
             `source` VARCHAR(10) NOT NULL,
@@ -129,8 +190,12 @@ final class Schema
             `ms` INT UNSIGNED NOT NULL,
             `is_bulk` TINYINT(1) NOT NULL DEFAULT 0,
             PRIMARY KEY (`idsample`),
-            KEY `sampled_at` (`sampled_at`)
+            KEY `sampled_at` (`sampled_at`, `is_bulk`, `ms`)
         ');
+        // an install from before 5.12.0 activated again: the index as the update widens it
+        if (!self::sampleIndexCovers()) {
+            Db::exec(self::widenSampleIndexSql());
+        }
     }
 
     public static function drop(): void

@@ -31,6 +31,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\ScreenProps;
 use Piwik\Plugin\Manager as PluginManager;
 use Piwik\Site;
 use Piwik\Version;
+use Piwik\Plugins\SitesManager\Model as SitesModel;
 
 /**
  * Uptime of Matomo itself (interface, tracker endpoint, JavaScript tracker) and of the tracked websites (main URL,
@@ -51,6 +52,8 @@ use Piwik\Version;
 class API extends \Piwik\Plugin\API
 {
     public const NOW_RATE_SECONDS = 60;
+    /** the option that keeps a website's last "check now" (rate limit), followed by its idSite */
+    public const OPTION_NOW_PREFIX = 'fw_uptimemonitor_now_';
     public const MAX_WEB_TARGETS = 5;
     /** the hour strip of at most this many days (a year and a leap day): one cell per day */
     public const MAX_TIMELINE_DAYS = 366;
@@ -163,7 +166,8 @@ class API extends \Piwik\Plugin\API
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range (Matomo's periods, in the website's timezone; UTC for idSite 0)
-     * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD"
+     * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD" or lastN (today and
+     *                     the N - 1 days before it, e.g. last2)
      * @param string $source all|local|external; local = checked from the Matomo server, external = from outside (another plugin);
      *                       default all
      * @param int $timezoneOf only with idSite 0: a website ID whose timezone the period follows (view access needed);
@@ -195,7 +199,8 @@ class API extends \Piwik\Plugin\API
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range (Matomo's periods, in the website's timezone; UTC for idSite 0)
-     * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD"
+     * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD" or lastN (today and
+     *                     the N - 1 days before it, e.g. last2)
      * @param string $source which results the cells sum: local (checked from the Matomo server), external (checked from
      *                       outside, by another plugin) or all (default): both added up, so an hour measured from both
      *                       sides counts its seconds twice (up to 7200 measured seconds per target and hour) and a cell
@@ -254,7 +259,8 @@ class API extends \Piwik\Plugin\API
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range
-     * @param string $date a date or for range "YYYY-MM-DD,YYYY-MM-DD"
+     * @param string $date a date (YYYY-MM-DD, today, yesterday) or for range "YYYY-MM-DD,YYYY-MM-DD" or lastN (today and
+     *                     the N - 1 days before it, e.g. last2)
      * @param string $targetKey a key from getTargets, e.g. "tracker", "web:1a2b3c4d" or "processing" (idSite 0: the
      *                          processing time of real tracking requests)
      * @param string $source all|local|external, default all
@@ -419,13 +425,14 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Adds a check target by hand: another address of the website or its tracking proxy (admin of the website), or
-     * one of Matomo's own addresses (idSite 0, super users), which replaces the default.
+     * one of Matomo's own addresses (idSite 0, super users), which replaces the default. An address a target of the
+     * website checks already is not added twice: that target comes back as it is, switched on.
      *
      * @param int $idSite website ID (admin access), or 0 for the Matomo instance (super user)
      * @param string $kind web|proxy for a website (at most 5 web targets per website), ui|tracker|js for idSite 0
      * @param string $url http:// or https:// address without user name or password, at most 2048 characters
-     * @return array the target: {targetKey: string, kind: string, url: string, urlSource: manual, enabled: bool,
-     *               lastCheckedAt: null}
+     * @return array the target: {targetKey: string, kind: string, url: string, urlSource: default|detected|manual
+     *               (manual for a new one), enabled: bool, lastCheckedAt: ISO time|null (null for a new one)}
      */
     public function addTarget($idSite, $kind, $url)
     {
@@ -434,15 +441,32 @@ class API extends \Piwik\Plugin\API
         $url = $this->url($url, $kind);
         $store = new TargetStore();
         $key = $kind === Kind::WEB ? DefaultTargets::webKey($url) : $kind;
-        if ($kind === Kind::WEB && $store->get($idSite, $key) === null) {
+        if ($kind === Kind::WEB) {
+            // an address a target of the website checks already, whatever its key (a main target keeps its key when its
+            // address changes; a row the 5.11.0 update repaired keeps the key of its escaped address): that target
+            foreach ($store->forSite($idSite) as $target) {
+                if ($target->kind === Kind::WEB && TargetStore::sameAddress($target->url, $url)) {
+                    $key = $target->key;
+                    break;
+                }
+            }
+            // the key belongs to a target that checks another address: a key of its own, never that target rewritten
+            $key = $store->freeKey($idSite, $key, $url);
+        }
+        $existing = $store->get($idSite, $key);
+        // the address is checked already: that target as it is (a default keeps following Matomo's address), switched on
+        if ($existing !== null && TargetStore::sameAddress($existing->url, $url) && $store->listed($idSite, $key) !== null) {
+            return self::targetRow($existing->enabled ? $existing : ($store->setEnabled($idSite, $key, true) ?? $existing), true);
+        }
+        // a new target, or a retired one checked again
+        if ($kind === Kind::WEB && ($existing === null || $store->listed($idSite, $key) === null)) {
             $webTargets = array_filter($store->forSite($idSite), static fn(Target $t): bool => $t->kind === Kind::WEB);
             if (count($webTargets) >= self::MAX_WEB_TARGETS) {
                 throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorTargetLimit', [self::MAX_WEB_TARGETS]));
             }
         }
-        $existing = $store->get($idSite, $key);
 
-        return self::targetRow($store->setUrl($idSite, $key, $kind, $url, TargetStore::SOURCE_MANUAL, $existing->extra ?? self::extra($idSite)), true);
+        return self::targetRow($store->setUrl($idSite, $key, $kind, $url, TargetStore::SOURCE_MANUAL, $existing->extra ?? self::extra()), true);
     }
 
     /**
@@ -459,7 +483,7 @@ class API extends \Piwik\Plugin\API
     public function updateTarget($idSite, $targetKey, $url = '', $enabled = '')
     {
         $idSite = $this->writableSite($idSite);
-        $target = $this->target($idSite, $targetKey);
+        $target = $this->listedTarget($idSite, $targetKey);
         $store = new TargetStore();
         if (Params::text($url) !== '') {
             $target = $store->setUrl($idSite, $target->key, $target->kind, $this->url($url, $target->kind), TargetStore::SOURCE_MANUAL, $target->extra);
@@ -472,26 +496,33 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Removes a check target that was added by hand or found on the website. For a changed default (e.g. a renamed
-     * tracker) Matomo's default comes back with the next check run. Defaults themselves cannot be removed: switch them off
-     * with updateTarget and enabled=0.
+     * Removes a check target that was added by hand or found on the website. One of Matomo's own addresses changed by
+     * hand (ui, tracker, js of idSite 0) is reset instead: Matomo's address (for the tracker the setting trackerBaseUrl)
+     * is checked again from the next run on, under the same entry, so its history stays. Defaults themselves cannot be
+     * removed: switch them off with updateTarget and enabled=0.
      *
      * @param int $idSite website ID (admin access), or 0 for the Matomo instance (super user)
      * @param string $targetKey a key from getTargets
-     * @return array {deleted: true, targetKey: string}
+     * @return array {deleted: true, targetKey: string, reset: bool (true: one of Matomo's own addresses was reset to
+     *               Matomo's address, the entry and its history stay)}
      */
     public function deleteTarget($idSite, $targetKey)
     {
         $idSite = $this->writableSite($idSite);
-        $target = $this->target($idSite, $targetKey);
+        $target = $this->listedTarget($idSite, $targetKey);
         if ($target->urlSource === TargetStore::SOURCE_DEFAULT) {
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorDefaultTarget', [$target->key]));
         }
-        (new TargetStore())->delete($idSite, $target->key);
+        $reset = $idSite === 0 && in_array($target->kind, Kind::INSTANCE, true);
+        if ($reset) {
+            (new TargetStore())->backToDefault([$target->id]);
+        } else {
+            (new TargetStore())->delete($idSite, $target->key);
+        }
         // Matomo's default comes back with the next check run, not only with the hourly sync
         Option::delete(CheckRunner::OPTION_SYNCED_INPUTS);
 
-        return ['deleted' => true, 'targetKey' => $target->key];
+        return ['deleted' => true, 'targetKey' => $target->key, 'reset' => $reset];
     }
 
     /**
@@ -513,9 +544,11 @@ class API extends \Piwik\Plugin\API
     {
         $idSite = $this->writableSite($idSite, false);
         $apply = $this->flag('apply', $apply);
+        // the main page by its key, which stays when its address was changed by hand (the https hint, the pencil)
+        $mainKey = (new TargetStore())->mainKeys([$idSite => DefaultTargets::webKey(trim((string) Site::getMainUrlFor($idSite)))])[$idSite];
         $main = null;
         foreach ((new TargetStore())->forSite($idSite) as $target) {
-            if ($target->kind === Kind::WEB && $target->urlSource === TargetStore::SOURCE_DEFAULT) {
+            if ($target->kind === Kind::WEB && $target->key === $mainKey) {
                 $main = $target;
             }
         }
@@ -568,15 +601,17 @@ class API extends \Piwik\Plugin\API
     public function checkNow($idSite)
     {
         $idSite = $this->writableSite($idSite);
-        $option = 'fw_uptimemonitor_now_' . $idSite;
+        $option = self::OPTION_NOW_PREFIX . $idSite;
         $last = (int) Option::get($option);
         $wait = $last + self::NOW_RATE_SECONDS - time();
         if ($wait > 0) {
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorCheckNowTooSoon', [$wait]), null, 429);
         }
-        Option::set($option, (string) time());
-
         $report = CheckRunner::create(25)->run('now', $idSite);
+        // a run that held the lock checked nothing: that costs no minute (two clicks at once: the lock keeps one out)
+        if (!$report->locked) {
+            Option::set($option, (string) time());
+        }
         // after the run: on the very first one, the run itself creates the default targets
         $keys = [];
         foreach ((new TargetStore())->forSite($idSite) as $target) {
@@ -642,7 +677,10 @@ class API extends \Piwik\Plugin\API
      *               downFromServerOnly) has no current result, hints: int (how many switched-on targets the Matomo
      *               server reaches, but with something to correct: the notes https_only, ipv4_tls, ipv4_connect,
      *               ipv6_tls and ipv6_connect of getStatus; counted beside the states, such a target is up unless
-     *               it is down from outside)}
+     *               it is down from outside), trackerSetByHand: list of string (Matomo's row only: tracker and/or js,
+     *               the kinds whose address was set by hand or adopted from a suggestion, so the setting
+     *               trackerBaseUrl is not used for them; removing that target with deleteTarget brings the setting's
+     *               address back with the next run; empty in the other rows)}
      */
     public function getSitesOverview()
     {
@@ -696,7 +734,9 @@ class API extends \Piwik\Plugin\API
      * Whether results checked from outside, reported by another plugin, are coming in (empty without such a plugin).
      * A source counts as delivering when active is true and reachedAt lies within the last 2 hours; only then do
      * getStatus, getCertificates and getSitesOverview include its results. Over HTTP Matomo cuts the list at 100 rows unless
-     * the request names filter_limit (-1 = all rows).
+     * the request names filter_limit (-1 = all rows). Users with admin access to a website (or super users) get every
+     * source; other users only the one that delivers, without settingsUrl, alerts and resultsAt (null, false, null), as
+     * the screens show it; anonymous users none (an error).
      *
      * @return array list of {name: string, active: bool (licensed and delivering), reachedAt: ISO time|null (when it
      *               last reached its service, also to send settings), settingsUrl: string|null (its settings page,
@@ -707,8 +747,14 @@ class API extends \Piwik\Plugin\API
     public function getExternalSources()
     {
         Piwik::checkUserHasSomeViewAccess();
+        Piwik::checkUserIsNotAnonymous();
+        $sources = ExternalResults::sources();
+        if (Piwik::isUserHasSomeAdminAccess()) {
+            return $sources;
+        }
+        $active = ExternalResults::activeOf($sources, time());
 
-        return ExternalResults::sources();
+        return $active === null ? [] : [['settingsUrl' => null, 'alerts' => false, 'resultsAt' => null] + $active];
     }
 
     /**
@@ -779,6 +825,21 @@ class API extends \Piwik\Plugin\API
         return $target;
     }
 
+    /**
+     * A target the write methods may change: one getTargets lists. The tracker's processing time and retired targets
+     * are unknown here (their history would go with a deletion; a retired one would be checked again).
+     */
+    private function listedTarget(int $idSite, $targetKey): Target
+    {
+        $key = $this->targetKey($targetKey);
+        $target = (new TargetStore())->listed($idSite, $key);
+        if ($target === null) {
+            throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorTargetUnknown', [$key]));
+        }
+
+        return $target;
+    }
+
     /** The target key as text; a wrongly typed value (an array) is that parameter's bad input, naming it. */
     private function targetKey($value): string
     {
@@ -801,7 +862,7 @@ class API extends \Piwik\Plugin\API
             return $report->range($idSite, $period, Params::text($date), $timezoneOf, $cutAtNow);
         } catch (\Throwable $e) {
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorParameterNotAllowed',
-                ['date', Params::text($date), 'YYYY-MM-DD, today, yesterday, YYYY-MM-DD,YYYY-MM-DD']));
+                ['date', Params::text($date), 'YYYY-MM-DD, today, yesterday, YYYY-MM-DD,YYYY-MM-DD, lastN']));
         }
     }
 
@@ -880,7 +941,13 @@ class API extends \Piwik\Plugin\API
     private static function suggestionsFor(int $idSite): array
     {
         $out = [];
-        foreach (DetectionJob::suggestions() as $fromSite => $list) {
+        $suggestions = DetectionJob::suggestions();
+        // found on a website that no longer exists: offered nowhere
+        $existing = $suggestions === [] ? [] : array_flip(array_map('intval', (new SitesModel())->getSitesId()));
+        foreach ($suggestions as $fromSite => $list) {
+            if (!isset($existing[(int) $fromSite])) {
+                continue;
+            }
             foreach ((array) $list as $suggestion) {
                 $for = (int) ($suggestion['idSite'] ?? -1);
                 if ($for !== $idSite || ($idSite > 0 && (int) $fromSite !== $idSite)) {
@@ -907,7 +974,8 @@ class API extends \Piwik\Plugin\API
         ];
     }
 
-    private static function extra(int $idSite): array
+    /** what a new target needs to know: Matomo's host (a tracker on it is Matomo's own) */
+    private static function extra(): array
     {
         $ui = (new TargetStore())->get(0, Kind::UI);
 

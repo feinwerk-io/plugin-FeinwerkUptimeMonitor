@@ -98,7 +98,9 @@ final class DefaultTargets
             }
             $idSite = (int) $site['idsite'];
             $siteIds[$idSite] = true;
-            $specs[] = ['idSite' => $idSite, 'key' => self::webKey($stored), 'kind' => Kind::WEB, 'url' => $url, 'extra' => $base];
+            // marked as the website's main page: when Matomo's address of the website changes, the target keeps its key
+            // and history (TargetStore::syncDefaults()), and the detection reads it (TargetStore::mainKeys())
+            $specs[] = ['idSite' => $idSite, 'key' => self::webKey($stored), 'kind' => Kind::WEB, 'url' => $url, 'extra' => $base + ['main' => true]];
         }
 
         $containers = $this->containers();
@@ -116,6 +118,25 @@ final class DefaultTargets
         }
 
         return $specs;
+    }
+
+    /**
+     * The key of each website's main page target, from the address Matomo stores: it stays when the address is changed
+     * by hand (the https hint, the pencil), so the detection reads that page whatever the address's source.
+     *
+     * @return array<int, string> key by idSite
+     */
+    public function mainKeys(): array
+    {
+        $keys = [];
+        foreach ($this->sites() as $site) {
+            $stored = trim((string) ($site['main_url'] ?? ''));
+            if ($stored !== '') {
+                $keys[(int) $site['idsite']] = self::webKey($stored);
+            }
+        }
+
+        return $keys;
     }
 
     /**

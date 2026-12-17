@@ -13,8 +13,10 @@ use Piwik\Common;
 use Piwik\Config;
 use Piwik\Container\StaticContainer;
 use Piwik\Option;
+use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\Schema;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Tracker\QueueState;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Tracker\TimingSampler;
 use Piwik\Tracker;
 
@@ -52,8 +54,8 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     }
 
     /**
-     * Samples the processing time of real tracking requests. Cheap on a miss: one config lookup in memory and one
-     * random number. Never throws: Matomo posts Tracker.end outside its own try, so an error here would break the
+     * Samples the processing time of real tracking requests. Cheap on a miss: a config lookup in memory, the sampler
+     * built and one random number drawn (only the config lookup with the measurement switched off). Never throws: Matomo posts Tracker.end outside its own try, so an error here would break the
      * tracking response.
      */
     public function onTrackerEnd(): void
@@ -69,8 +71,18 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     {
         $section = Config::getInstance()->FeinwerkUptimeMonitor;
         $rate = is_array($section) && isset($section['tracker_timing_sample']) ? (int) $section['tracker_timing_sample'] : 100;
+        if ($rate <= 0) {
+            return; // switched off: nothing else is built
+        }
 
-        (new TimingSampler($rate, static function (string $at, int $ms, bool $isBulk): void {
+        // as Matomo reads a request value: the URL first, then the body
+        $flag = $_GET['queuedtracking'] ?? $_POST['queuedtracking'] ?? null;
+        (new TimingSampler($rate, static function (string $at, int $ms, bool $isBulk) use ($flag): void {
+            // while QueuedTracking queues the requests they are processed later: what this request takes is no
+            // processing time, so nothing is measured (the page says so)
+            if (QueueState::inThisMatomo($flag)) {
+                return;
+            }
             $db = self::connectedTrackerDb();
             if ($db === null) {
                 return; // no database in this request (e.g. a queue in front of it): no sample rather than a connection
@@ -78,7 +90,7 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
             // Matomo ran its scheduled tasks inside this tracking request (browser-triggered archiving): its time is
             // no tracking time
             $started = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? 0);
-            if ((int) Option::get('lastTrackerCronRun') >= (int) floor($started)) {
+            if (self::lastTasksStart() >= (int) floor($started)) {
                 return;
             }
             $db->query(
@@ -86,7 +98,34 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
                 [$at, $ms, $isBulk ? 1 : 0]
             );
         }, null, StaticContainer::get(Capabilities::class)))
-            ->onTrackerEnd($_SERVER, $_GET, $_POST, static fn(): string => (string) file_get_contents('php://input'));
+            ->onTrackerEnd(
+                $_SERVER,
+                $_GET,
+                $_POST,
+                static fn(): string => (string) file_get_contents('php://input'),
+                // the status Matomo set for this request: a refused or failed one (unknown website, bad token, a database
+                // error) is not measured
+                static fn(): int => function_exists('http_response_code') ? (int) http_response_code() : 200
+            );
+    }
+
+    /**
+     * When Matomo last started its scheduled tasks from a tracking request. Read from the tracker cache that every
+     * tracking request already holds, where Matomo notes the start before it runs them (ScheduledTasksRunner), so a
+     * sampled request costs no query; the option only when the cache cannot be read.
+     */
+    private static function lastTasksStart(): int
+    {
+        try {
+            $general = \Piwik\Tracker\Cache::getCacheGeneral();
+            if (is_array($general) && array_key_exists('lastTrackerCronRun', $general)) {
+                return (int) $general['lastTrackerCronRun'];
+            }
+        } catch (\Throwable $e) {
+            // the option below
+        }
+
+        return (int) Option::get('lastTrackerCronRun');
     }
 
     /**
@@ -144,6 +183,15 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
         $files[] = 'plugins/FeinwerkUptimeMonitor/stylesheets/connectorinstaller.css';
     }
 
+    /**
+     * The screens' Vue bundle loads with the first screen that shows it (Visitors > Uptime, its widgets, the admin
+     * page), not with every Matomo page; they mount through vue-entry, which loads such a bundle by itself.
+     */
+    public function shouldLoadUmdOnDemand()
+    {
+        return true;
+    }
+
     /** The kit's scripts: the tip line's hiding and one-per-page rule, the installer button's busy state. */
     public function getJavaScriptFiles(&$files): void
     {
@@ -157,8 +205,11 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     {
         try {
             (new Store\TargetStore())->deleteSite((int) $idSite);
+            Runner\DetectionJob::forgetSite((int) $idSite);
+            Option::delete(API::OPTION_NOW_PREFIX . (int) $idSite);
         } catch (\Throwable $e) {
-            // never block Matomo's own deletion; due() skips targets of websites that no longer exist
+            // never block Matomo's own deletion; due() skips targets of websites that no longer exist, and the
+            // screens offer no suggestion of a website that is gone
         }
     }
 
@@ -169,20 +220,13 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     }
 
     /**
-     * The texts of the Vue screens: every key starting with "Ui", "Cause_", "Feedback" or "Support" of lang/en.json,
-     * the menu title and the tip line's hide label.
+     * The texts of the Vue screens, only on pages that can show the uptime page, a widget or the administration page
+     * (Matomo writes them into every page it renders): Ui\ClientTexts.
      */
     public function getClientSideTranslationKeys(&$keys): void
     {
-        $file = __DIR__ . '/lang/en.json';
-        $data = json_decode((string) @file_get_contents($file), true);
-        foreach (array_keys($data['FeinwerkUptimeMonitor'] ?? []) as $key) {
-            if (strpos($key, 'Ui') === 0 || strpos($key, 'Cause_') === 0 || strpos($key, 'Feedback') === 0
-                || strpos($key, 'Support') === 0 || $key === 'MenuTitle' || $key === 'PromoDismiss'
-                || $key === 'ErrorUrl' || $key === 'SettingSlowTracker'
-            ) {
-                $keys[] = 'FeinwerkUptimeMonitor_' . $key;
-            }
+        foreach (Ui\ClientTexts::keys(Piwik::getModule()) as $key) {
+            $keys[] = $key;
         }
     }
 

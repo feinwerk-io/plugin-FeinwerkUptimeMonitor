@@ -25,7 +25,6 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
 
     public const DEFAULT_SLOW_TRACKER_MS = Thresholds::DEFAULT_SLOW_TRACKER_MS;
     public const DEFAULT_CERT_WARNING_DAYS = Thresholds::DEFAULT_CERT_WARNING_DAYS;
-    public const CERT_CRITICAL_DAYS = Thresholds::CERT_CRITICAL_DAYS;
 
     /** @var SystemSetting */
     public $trackerBaseUrl;
@@ -42,18 +41,40 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     /** @var SystemSetting */
     public $certWarningDays;
 
+    /**
+     * A line for the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in the check
+     * targets: the setting is not used for them. Matomo builds the field only for the settings form and for saving, so
+     * the one query costs nothing elsewhere.
+     */
+    private static function trackerSetByHand(): string
+    {
+        try {
+            $store = new Store\TargetStore();
+            $urls = [];
+            foreach ([Check\Kind::TRACKER, Check\Kind::JS] as $kind) {
+                $target = $store->get(0, $kind);
+                if ($target !== null && $target->urlSource !== Store\TargetStore::SOURCE_DEFAULT) {
+                    $urls[] = $target->url;
+                }
+            }
+        } catch (\Throwable $e) {
+            return '';
+        }
+
+        return $urls === [] ? '' : ' ' . Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseByHand', implode(', ', $urls));
+    }
+
     protected function init()
     {
         $this->title = self::TITLE;
 
         $this->trackerBaseUrl = $this->makeSetting('trackerBaseUrl', '', FieldConfig::TYPE_STRING, function (FieldConfig $field) {
             $field->title = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBase');
-            $field->description = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseHelp');
+            $field->description = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseHelp') . self::trackerSetByHand();
             $field->uiControl = FieldConfig::UI_CONTROL_URL;
             $field->validate = static function ($value): void {
-                $value = trim((string) $value);
-                if ($value !== '' && (!preg_match('~^https?://[^/\s]+(/\S*)?$~i', $value) || preg_match('~[?#]~', $value))) {
-                    throw new \Exception(Piwik::translate('FeinwerkUptimeMonitor_ErrorUrl'));
+                if (!Input\TrackerBase::isValid((string) $value)) {
+                    throw new \Exception(Piwik::translate('FeinwerkUptimeMonitor_ErrorTrackerBase'));
                 }
             };
         });

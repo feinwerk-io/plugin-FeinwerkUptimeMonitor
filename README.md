@@ -229,9 +229,11 @@ handles https), the tracker endpoint, the JavaScript tracker and the containers 
 `https_redirect`), and the admin page suggests `assume_secure_protocol = 1` in `[General]`.
 
 The tracker's response time is measured on a sample of real tracking requests: one in 100 by default, with one small
-database write per sampled request. With a smaller number in `tracker_timing_sample` more requests are measured, and a
-week, month or year that contains today reads all of today's with every view (260,000 of them take about 0.3 seconds):
-on a busy instance keep 100 or more. With the plugin QueuedTracking it shows the time until a request is queued.
+database write per sampled request. Requests Matomo refuses or that fail (an unknown website, a wrong token, a database error) are not measured, and a
+bulk request counts as one, marked as bulk. With a smaller number in `tracker_timing_sample` more requests are measured, and a
+week, month or year that contains today reads all of today's once after each check run (260,000 of them take about 0.3
+seconds; later views reuse the result): on a busy instance keep 100 or more. While the plugin QueuedTracking queues the requests (its queue switched on) nothing is
+measured, as they are processed later from the queue; Visitors > Uptime says so.
 
 ### Websites that work only in part
 

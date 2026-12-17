@@ -19,54 +19,113 @@ final class CheckStore
 {
     /**
      * @param CheckResult[] $results
+     * @param int|null $runInterval the interval of the run that made them (IntervalTracker::interval()): each check counts
+     *        with it in the rollups
      */
-    public function insertMany(array $results): void
+    public function insertMany(array $results, ?int $runInterval = null): void
     {
         $rows = [];
         foreach ($results as $r) {
             $t = $r->timings;
             $rows[] = [$r->idTarget, $r->checkedAt, $r->outcome, $r->error, $r->note, $r->status,
                 (int) ($t['dns'] ?? 0), (int) ($t['connect'] ?? 0), (int) ($t['tls'] ?? 0), (int) ($t['ttfb'] ?? 0),
-                (int) ($t['total'] ?? 0), $r->certNotAfter];
+                (int) ($t['total'] ?? 0), $r->certNotAfter, $runInterval];
         }
-        Sql::insertRows(
-            Schema::table(Schema::CHECK),
-            ['idtarget', 'checked_at', 'outcome', 'error', 'note', 'status', 'ms_dns', 'ms_connect', 'ms_tls', 'ms_ttfb', 'ms_total', 'cert_not_after'],
-            $rows
-        );
+        $columns = ['idtarget', 'checked_at', 'outcome', 'error', 'note', 'status', 'ms_dns', 'ms_connect', 'ms_tls', 'ms_ttfb', 'ms_total', 'cert_not_after', 'run_interval'];
+        // until the update added the column, the checks are stored without their interval, as before
+        if (!Schema::hasRunInterval()) {
+            array_pop($columns);
+            $rows = array_map(static fn(array $row): array => array_slice($row, 0, -1), $rows);
+        }
+        Sql::insertRows(Schema::table(Schema::CHECK), $columns, $rows);
     }
 
     /**
-     * Checks between $from and $to (UTC), plus the checks of the $lookbackSeconds before $from (two check intervals),
-     * so that the last one before the window reaches into it. All targets or the given ones.
+     * The checks of [$from, $to) (UTC) of these targets, one target at a time, oldest first: streamed, so a day of
+     * per-minute checks of many targets is never in memory at once.
      *
-     * @return array<int, list<array{checked_at: string, outcome: string, ms_total: int, cert_not_after: ?string}>> by idtarget
+     * @param int[] $idTargets
+     * @return \Generator<int, list<array{checked_at: string, outcome: string, ms_total: int, cert_not_after: ?string, run_interval: ?int}>>
      */
-    public function between(string $from, string $to, int $lookbackSeconds = 7200, ?array $idTargets = null): array
+    public function eachTarget(string $from, string $to, array $idTargets): \Generator
     {
-        $table = Schema::table(Schema::CHECK);
-        $sql = "SELECT idtarget, checked_at, outcome, ms_total, cert_not_after FROM $table
-             WHERE checked_at >= DATE_SUB(?, INTERVAL ? SECOND) AND checked_at < ?";
-        $bind = [$from, $lookbackSeconds, $to];
-        if ($idTargets !== null) {
-            if ($idTargets === []) {
-                return [];
+        if ($idTargets === []) {
+            return;
+        }
+        $statement = Db::query(
+            'SELECT idtarget, checked_at, outcome, ms_total, cert_not_after, ' . self::runInterval() . ' FROM ' . Schema::table(Schema::CHECK)
+            . ' WHERE checked_at >= ? AND checked_at < ? AND idtarget IN (' . Sql::placeholders($idTargets) . ') ORDER BY idtarget, checked_at',
+            array_merge([$from, $to], array_values($idTargets))
+        );
+        $current = null;
+        $checks = [];
+        while ($row = $statement->fetch()) {
+            $idTarget = (int) $row['idtarget'];
+            if ($idTarget !== $current) {
+                if ($current !== null) {
+                    yield $current => $checks;
+                }
+                [$current, $checks] = [$idTarget, []];
             }
-            $sql .= ' AND idtarget IN (' . Sql::placeholders($idTargets) . ')';
-            $bind = array_merge($bind, $idTargets);
+            $checks[] = self::row($row);
         }
-        $rows = Db::fetchAll($sql . ' ORDER BY idtarget, checked_at', $bind);
+        if ($current !== null) {
+            yield $current => $checks;
+        }
+    }
+
+    /**
+     * The newest checks of each target before $before, oldest first: a rollup needs the checks just before its window
+     * to know how far they reach into it and how often their target was checked. One statement, each part on the
+     * target_time index.
+     *
+     * @param int[] $idTargets
+     * @param int $count at most this many checks per target
+     * @param int $reachSeconds none older than this before $before (a check reaches at most two hours)
+     * @return array<int, list<array{checked_at: string, outcome: string, ms_total: int, cert_not_after: ?string, run_interval: ?int}>>
+     *         by target
+     */
+    public function lastBefore(array $idTargets, string $before, int $count = 3, int $reachSeconds = 7200): array
+    {
+        if ($idTargets === []) {
+            return [];
+        }
+        $table = Schema::table(Schema::CHECK);
+        $parts = [];
+        $bind = [];
+        foreach ($idTargets as $idTarget) {
+            $parts[] = '(SELECT idtarget, checked_at, outcome, ms_total, cert_not_after, ' . self::runInterval() . " FROM $table WHERE idtarget = ?"
+                . ' AND checked_at < ? AND checked_at >= DATE_SUB(?, INTERVAL ? SECOND) ORDER BY checked_at DESC LIMIT ' . max(1, $count) . ')';
+            array_push($bind, (int) $idTarget, $before, $before, $reachSeconds);
+        }
         $byTarget = [];
-        foreach ($rows as $row) {
-            $byTarget[(int) $row['idtarget']][] = [
-                'checked_at' => (string) $row['checked_at'],
-                'outcome' => (string) $row['outcome'],
-                'ms_total' => (int) $row['ms_total'],
-                'cert_not_after' => $row['cert_not_after'] !== null ? (string) $row['cert_not_after'] : null,
-            ];
+        foreach (Db::fetchAll(implode(' UNION ALL ', $parts), $bind) as $row) {
+            $byTarget[(int) $row['idtarget']][] = self::row($row);
         }
+        foreach ($byTarget as &$rows) {
+            usort($rows, static fn(array $a, array $b): int => strcmp($a['checked_at'], $b['checked_at']));
+        }
+        unset($rows);
 
         return $byTarget;
+    }
+
+    /** the run interval column, or none until the update added it */
+    private static function runInterval(): string
+    {
+        return Schema::hasRunInterval() ? 'run_interval' : 'NULL AS run_interval';
+    }
+
+    /** @return array{checked_at: string, outcome: string, ms_total: int, cert_not_after: ?string, run_interval: ?int} */
+    private static function row(array $row): array
+    {
+        return [
+            'checked_at' => (string) $row['checked_at'],
+            'outcome' => (string) $row['outcome'],
+            'ms_total' => (int) $row['ms_total'],
+            'cert_not_after' => $row['cert_not_after'] !== null ? (string) $row['cert_not_after'] : null,
+            'run_interval' => isset($row['run_interval']) && (int) $row['run_interval'] > 0 ? (int) $row['run_interval'] : null,
+        ];
     }
 
     /**

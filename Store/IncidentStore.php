@@ -213,25 +213,29 @@ final class IncidentStore
     }
 
     /**
-     * Incidents of a website's targets (idSite 0: the instance targets and the gaps) that overlap [$from, $to).
+     * Incidents of a website's targets (idSite 0: the instance targets and the gaps) that overlap [$from, $to), retired
+     * targets included. Selected by the website's target ids, so the indexes on idtarget carry the query rather than a
+     * walk through every website's incidents.
      *
      * @param string $state all|open|closed
      */
     public function find(int $idSite, string $from, string $to, string $state, int $limit, string $source = 'all'): array
     {
+        $ids = self::targetIdsOf($idSite);
+        if ($idSite === 0) {
+            // the gaps of the instance are stored without a target
+            $ids[] = 0;
+        }
+        if ($ids === []) {
+            return [];
+        }
         $targets = Schema::table(Schema::TARGET);
         $sql = 'SELECT i.idincident, i.idtarget, i.source, i.kind, i.started_at, i.ended_at, i.cause, i.detail, i.down_samples,'
-            . ' t.target_key, t.kind AS target_kind, t.url'
+            . ' t.target_key, t.kind AS target_kind'
             . ' FROM ' . self::table() . ' i LEFT JOIN ' . $targets . ' t ON t.idtarget = i.idtarget'
-            . ' WHERE i.started_at < ? AND (i.ended_at IS NULL OR i.ended_at >= ?)';
-        $bind = [$to, $from];
-        if ($idSite === 0) {
-            $sql .= ' AND (t.idsite = 0 OR (i.idtarget = 0 AND i.kind = ?))';
-            $bind[] = self::GAP;
-        } else {
-            $sql .= ' AND t.idsite = ?';
-            $bind[] = $idSite;
-        }
+            . ' WHERE i.idtarget IN (' . Sql::placeholders($ids) . ') AND (i.idtarget > 0 OR i.kind = ?)'
+            . ' AND i.started_at < ? AND (i.ended_at IS NULL OR i.ended_at >= ?)';
+        $bind = array_merge($ids, [self::GAP, $to, $from]);
         if ($state === 'open') {
             $sql .= ' AND i.ended_at IS NULL';
         } elseif ($state === 'closed') {
@@ -244,6 +248,41 @@ final class IncidentStore
         $sql .= ' ORDER BY i.started_at DESC, i.idincident DESC LIMIT ' . max(1, min(1000, $limit));
 
         return Db::fetchAll($sql, $bind);
+    }
+
+    /**
+     * How many outages of these targets overlap [$from, $to), by target and source, without a cap.
+     *
+     * @param list<int> $idTargets
+     * @return array<string, int> keyed "idtarget|source"
+     */
+    public function countOutages(array $idTargets, string $from, string $to, string $source = 'all'): array
+    {
+        if ($idTargets === []) {
+            return [];
+        }
+        $sql = 'SELECT idtarget, source, COUNT(*) AS outages FROM ' . self::table()
+            . ' WHERE kind = ? AND idtarget IN (' . Sql::placeholders($idTargets) . ')'
+            . ' AND started_at < ? AND (ended_at IS NULL OR ended_at >= ?)';
+        $bind = array_merge([self::OUTAGE], array_values($idTargets), [$to, $from]);
+        if ($source !== 'all') {
+            $sql .= ' AND source = ?';
+            $bind[] = $source;
+        }
+        $out = [];
+        foreach (Db::fetchAll($sql . ' GROUP BY idtarget, source', $bind) as $row) {
+            $out[$row['idtarget'] . '|' . $row['source']] = (int) $row['outages'];
+        }
+
+        return $out;
+    }
+
+    /** @return list<int> every target of a website, retired ones too (their outages stay in the history) */
+    private static function targetIdsOf(int $idSite): array
+    {
+        $rows = Db::fetchAll('SELECT idtarget FROM ' . Schema::table(Schema::TARGET) . ' WHERE idsite = ?', [$idSite]);
+
+        return array_map('intval', array_column($rows, 'idtarget'));
     }
 
     /**

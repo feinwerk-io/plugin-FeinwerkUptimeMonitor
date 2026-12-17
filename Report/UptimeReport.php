@@ -129,13 +129,7 @@ final class UptimeReport
         $targets = $this->targets($idSite);
         $ids = array_map(static fn(Target $t): int => $t->id, $targets);
         $rows = $this->rows($ids, $range, $source);
-        $outages = [];
-        foreach ((new IncidentStore())->find($idSite, self::utc($range['from']), self::utc($range['to']), 'all', 1000, $source) as $incident) {
-            if ($incident['kind'] === IncidentStore::OUTAGE) {
-                $key = $incident['idtarget'] . '|' . $incident['source'];
-                $outages[$key] = ($outages[$key] ?? 0) + 1;
-            }
-        }
+        $outages = (new IncidentStore())->countOutages($ids, self::utc($range['from']), self::utc($range['to']), $source);
         $span = max(1, $range['to'] - $range['from']);
 
         $grouped = [];
@@ -651,7 +645,14 @@ final class UptimeReport
                 'timezone' => $zones[$idRow] ?? 'UTC', 'targets' => 0,
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
-                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0];
+                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => []];
+            // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion): the setting "Tracker
+            // address" is not used for them
+            if ($target->idSite === 0 && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
+                && $target->urlSource !== TargetStore::SOURCE_DEFAULT
+            ) {
+                $row['trackerSetByHand'][] = $target->kind;
+            }
             if (!$target->enabled) {
                 // listed so that a super user can switch it on again from the overview (a container: from its website)
                 $row['off']++;

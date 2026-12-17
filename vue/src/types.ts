@@ -174,6 +174,8 @@ export interface AddressRow {
   hintHref: string;
   /** hintEdit: the address was set by hand, an admin changes it in the target panel (key) */
   hintEdit: boolean;
+  /** with hintEdit: the address with https, which one click saves */
+  hintHttps?: string;
   /** there is such a hint now, also on the page of a past period (its "Now" line counts them) */
   hinted: boolean;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
@@ -261,6 +263,8 @@ export interface SiteOverview {
   certificateLevel?: 'ok' | 'warning' | 'critical' | 'expired' | null;
   /** Matomo's row: the websites whose Tag Manager container is not reachable */
   containersDown?: Array<{ idSite: number; name: string }>;
+  /** Matomo's row: tracker and/or js set by hand, so the setting "Tracker address" is not used */
+  trackerSetByHand?: string[];
   /** how many of notCheckable cannot be checked from outside either */
   notCheckableOutside?: number;
   /** how many of down only the Matomo server finds down while the outside reaches them */

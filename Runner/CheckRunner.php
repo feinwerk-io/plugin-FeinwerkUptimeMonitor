@@ -59,6 +59,10 @@ final class CheckRunner
     public const OPTION_SYNCED = 'fw_uptimemonitor_synced_at';
     /** DefaultTargets::inputs() at the last sync: a changed setting syncs at once */
     public const OPTION_SYNCED_INPUTS = 'fw_uptimemonitor_synced_inputs';
+    /** the latest past hour (its start, unix time) rolled up by a run after it ended: done, no later run reads it again */
+    public const OPTION_HOURS_ROLLED = 'fw_uptimemonitor_hours_rolled';
+    /** seconds into an hour from which the previous one counts as complete (late samples of lagging clocks) */
+    public const HOUR_SETTLED = 300;
     /** the hour (its start, unix time) of the last run that rolled up the processing time */
     public const OPTION_PROCESSING_HOUR = 'fw_uptimemonitor_processing_hour';
     /**
@@ -257,6 +261,13 @@ final class CheckRunner
         $checkedAt = gmdate('Y-m-d H:i:s', $nowTs);
         $previous = $this->checks->lastCheckAt();
         $interval = $this->interval->interval($nowTs);
+        if ($onlyIdSite === null) {
+            try {
+                $this->retention->pruneSamples($this->samplesDoneBefore($nowTs));
+            } catch (\Throwable $e) {
+                // housekeeping: the checks go on, the end of the run tries again
+            }
+        }
 
         // Matomo's websites and containers change rarely: sync in the first run of each clock hour (Matomo's hourly task
         // comes earlier or later within its hour, depending on how long archiving takes), for "check now" of a website that has
@@ -285,11 +296,13 @@ final class CheckRunner
         // classify each result as it arrives and keep no bodies (memory); on the daily run, read the main pages of
         // the websites for the detection right away and keep only what was found
         $detect = $onlyIdSite === null && Option::get(self::OPTION_DAILY) !== gmdate('Y-m-d', $nowTs);
+        // the main page by its key, which stays when its address was changed by hand
+        $mainKeys = $detect ? $this->targets->mainKeys($this->defaults->mainKeys()) : [];
         $results = [];
         $pages = [];
-        $consume = function (Target $target, ProbeResponse $response) use (&$results, &$pages, $detect, $checkedAt): void {
+        $consume = function (Target $target, ProbeResponse $response) use (&$results, &$pages, $detect, $checkedAt, $mainKeys): void {
             $results[$target->id] = $this->classifier->classify($target, $response, $checkedAt);
-            if ($detect && $target->kind === Kind::WEB && $target->urlSource === TargetStore::SOURCE_DEFAULT
+            if ($detect && $target->kind === Kind::WEB && ($mainKeys[$target->idSite] ?? null) === $target->key
                 && $response->status !== null && $response->status < 400 && $response->body !== ''
             ) {
                 $pages[$target->idSite] = ['url' => $response->finalUrl, 'found' => $this->detection->read($response->body, $response->finalUrl)];
@@ -332,16 +345,18 @@ final class CheckRunner
         $list = array_values($results);
         $this->rememberDisabledFunctions($list);
         $confirmed = $this->withConfirmedHints($list);
-        $this->checks->insertMany($list);
+        $this->checks->insertMany($list, $interval);
         $list = $confirmed;
         $this->states->upsertMany($list, StateStore::LOCAL);
         $this->targets->markChecked($list);
         $this->incidents->apply($list);
-        // nothing was sent (Matomo's internet features off, PHP functions disabled, a name that needs PHP intl): these
-        // addresses are no longer checked, so an outage that was open ends instead of growing for as long as nothing is
-        // sent; at its last failing check, never at this run's minute
+        // nothing was sent (Matomo's internet features off, PHP functions disabled, a name that needs PHP intl, an
+        // address the address check refuses, e.g. a name that moved to a private address): these addresses are no
+        // longer checked, so an outage that was open ends instead of growing for as long as nothing is sent; at its
+        // last failing check, never at this run's minute
         $stopped = array_values(array_map(static fn(CheckResult $r): int => $r->idTarget,
             array_filter($list, fn(CheckResult $r): bool => in_array($r->note, Outcome::NOTHING_SENT, true)
+                || ($r->outcome === Outcome::NOT_CHECKABLE && $r->error === Outcome::BLOCKED)
                 || $this->notSentThroughProxy($byId[$r->idTarget], $r))));
         $this->incidents->endAtLastFailure($stopped);
 
@@ -355,8 +370,25 @@ final class CheckRunner
         $hour = intdiv($nowTs, 3600) * 3600;
         $processing = $this->targets->processingTargetId();
         // the checks' hours come first: a run only looks back one hour for them, so a catch-up that fails or is killed run
-        // after run must not keep them from being stored (the strips would lack the hours for good)
-        $this->rollups->rollHours(gmdate('Y-m-d H:i:s', $hour - 3600), gmdate('Y-m-d H:i:s', $hour + 3600), $interval, $processing);
+        // after run must not keep them from being stored (the strips would lack the hours for good). The previous hour
+        // once, by the first full run after it ended (its checks are all stored then: runs never overlap), the current
+        // one in every run; "check now" only the current hour of the addresses it checked, the rest waits for the next
+        // full run. Done only when the mark names exactly that hour: a mark from a clock that was ahead is no reason to
+        // skip it
+        $previousDone = (int) Option::get(self::OPTION_HOURS_ROLLED) === $hour - 3600;
+        if ($onlyIdSite !== null) {
+            $this->rollups->rollCheckHours(gmdate('Y-m-d H:i:s', $hour), gmdate('Y-m-d H:i:s', $hour + 3600), $interval,
+                array_values(array_unique(array_map(static fn(CheckResult $r): int => $r->idTarget, $list))));
+            $this->rollups->rollProcessingHours(gmdate('Y-m-d H:i:s', $hour - 3600), gmdate('Y-m-d H:i:s', $hour + 3600), $processing);
+        } else {
+            $this->rollups->rollHours(gmdate('Y-m-d H:i:s', $previousDone ? $hour : $hour - 3600), gmdate('Y-m-d H:i:s', $hour + 3600),
+                $interval, $processing);
+            // marked done only from a run some minutes into the new hour: a tracking server whose clock lags stores a
+            // sample of the previous hour a little after it ended, and a day with an hour that missed one has no true value
+            if (!$previousDone && $nowTs >= $hour + self::HOUR_SETTLED) {
+                Option::set(self::OPTION_HOURS_ROLLED, (string) ($hour - 3600));
+            }
+        }
         $missed = $this->rollMissedProcessing($hour, $nowTs, $processing);
         if ($missed !== null) {
             $this->rollMissedProcessingDays($missed, $nowTs, $processing);
@@ -370,6 +402,25 @@ final class CheckRunner
         }
 
         return new RunReport(count($results), count($due) - count($results) - $superseded, false, $list);
+    }
+
+    /**
+     * Before when the tracker samples are no longer needed: a day past their days, and only those already rolled up,
+     * into hours (the hour before the last processed one is rolled again) and into days (a day's median and 95 % value
+     * come from all its samples, daily()), or too old for any catch-up (rollMissedProcessing(), daily()); the end of the
+     * full run deletes the rest of their days.
+     */
+    private function samplesDoneBefore(int $nowTs): string
+    {
+        $hoursDone = intdiv((int) Option::get(self::OPTION_PROCESSING_HOUR), 3600) * 3600 - 3600;
+        $rolledDay = (string) Option::get(self::OPTION_ROLLED_DAY);
+        // the first day ever rolled up is the one two days back (daily())
+        $daysDone = $rolledDay === ''
+            ? intdiv($nowTs - Retention::SAMPLE_DAYS * 86400, 86400) * 86400
+            : (int) strtotime($rolledDay . ' 00:00:00 UTC') + 86400;
+        $neverRolled = (intdiv($nowTs, 86400) - self::MAX_CATCH_UP_DAYS) * 86400;
+
+        return gmdate('Y-m-d H:i:s', min($nowTs - (Retention::SAMPLE_DAYS + 1) * 86400, max(min($hoursDone, $daysDone), $neverRolled)));
     }
 
     /**
@@ -395,13 +446,14 @@ final class CheckRunner
     }
 
     /**
-     * Whether nothing was sent for an address that goes through Matomo's proxy: the server has no address for its name, or
-     * none it may connect to. Like a check that sends nothing at all, it says nothing more about an open outage. (A proxy
-     * that refuses the tunnel does not count: the website may still be down.)
+     * Whether nothing was sent for an address that goes through Matomo's proxy because the server has no address for its
+     * name (an address it may not connect to is a refusal of the address check, which counts on every path). Like a
+     * check that sends nothing at all, it says nothing more about an open outage. (A proxy that refuses the tunnel does
+     * not count: the website may still be down.)
      */
     private function notSentThroughProxy(Target $target, CheckResult $result): bool
     {
-        return $result->outcome === Outcome::NOT_CHECKABLE && in_array($result->error, [Outcome::DNS, Outcome::BLOCKED], true)
+        return $result->outcome === Outcome::NOT_CHECKABLE && $result->error === Outcome::DNS
             && $this->prober->usesProxyFor((string) parse_url($target->url, PHP_URL_HOST));
     }
 

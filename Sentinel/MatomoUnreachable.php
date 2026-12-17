@@ -15,7 +15,8 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 
 /**
  * U01: Matomo's interface, tracker endpoint or JavaScript tracker cannot be reached from the Matomo server.
- * Silent while Feinwerk Uptime Monitor Pro checks from outside (its own alerts, no double alarm).
+ * Silent while Feinwerk Uptime Monitor Pro checks from outside and sends its own alerts (no double alarm); while Pro
+ * sends none, this check alerts.
  */
 final class MatomoUnreachable extends UptimeCheck
 {
@@ -37,7 +38,7 @@ final class MatomoUnreachable extends UptimeCheck
     public function evaluate(CheckContext $context): array
     {
         $cache = $this->cache($context);
-        if ($cache->proActive()) {
+        if ($cache->proAlerts()) {
             return [];
         }
         $results = [];

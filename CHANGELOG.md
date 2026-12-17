@@ -1,5 +1,94 @@
 # Changelog
 
+## 5.12.0
+
+- Matomo pages that show nothing of Uptime Monitor no longer carry its texts (about 25 KB less per page view), reports
+  and dashboards about 5 KB less.
+- Each check stores the interval of its run and counts with it. When a system cron that checks every minute is added,
+  the hours and the day before keep their true uptime and measured time; before, that day could show a wrong uptime and
+  far too little measured time. When such a cron is removed or stops running, the time until the hourly checks take
+  over shows as not measured, as no check ran then. "Check now" between two hourly checks changes nothing in the
+  measured time, and addresses that are checked only every few runs (many addresses, a short time budget) are measured
+  between their checks. The update adds one column to the plugin's own table of checks; on MySQL 5.7 with a very large
+  table, run it on the console with `./console core:update`. Until it ran, the checks go on as before.
+- While Feinwerk Uptime Monitor Pro checks from outside but sends no alerts itself (no recipient set), Feinwerk Sentinel
+  alerts about outages again; before, nobody was told about an outage then.
+- When a website's address is changed in Matomo (for example from http to https, as the hint suggests), its uptime goes
+  on under the same entry: the history, the strips and the outages stay. A main address changed by hand in the check
+  targets is never replaced: when Matomo's address becomes the same, the entry counts as taken from Matomo again; when
+  it becomes another one, that address is checked in an entry of its own. An address that is a check target already is
+  not checked twice.
+- A tracking proxy that was found on a website's page and is no longer there for 14 days is no longer checked, so it
+  raises no outages; its history stays, and found again it is checked again. A Tag Manager container whose copy on the
+  website is gone for 14 days is checked at Matomo's own address again. This is decided only on days the page could be
+  read. Addresses set by hand are never affected.
+- A website's addresses and Matomo's interface follow up to 10 redirects (before: 3), each one through the same address
+  check, so a website that redirects several times is no longer shown as not reachable.
+- While the plugin QueuedTracking queues the tracking requests (its queue switched on), the tracker's processing time is
+  not measured (the requests are processed later from the queue, so the time would show the queue's work), and
+  Visitors > Uptime says so.
+- When the tracker address was set by hand in the check targets, a line under the setting "Tracker address" and in
+  Matomo's row on the administration page says so and how to use the setting again. `getSitesOverview` returns
+  `trackerSetByHand` in Matomo's row.
+- Removing one of Matomo's own addresses that was set by hand (interface, tracker endpoint, JavaScript tracker) resets it:
+  Matomo's address is checked again from the next run on, under the same entry, so its uptime history stays.
+  `deleteTarget` returns `reset`.
+- The daily search for a website's tracking code (tracking proxy, renamed tracker, Tag Manager containers) goes on after
+  the website's main address was changed in the check targets, for example with "Change the address"; before, it
+  stopped for that website, and `detectTargets` answered that there was no address to read.
+- An address set by hand that works only with https changes with one click: "Switch to https" beside the hint saves the
+  https address and checks it at once, without opening the check targets.
+- A changed address says "Checking" until its first result, without the old address's uptime.
+- After "Check now" or a change, the keyboard focus stays on the button when the new result changes the answer.
+- The "Uptime: Website" widget names a single address that is not reachable, in red, as Visitors > Uptime does beside it;
+  from two addresses on it counts them.
+- Today's answer on Visitors > Uptime names the outages that ended earlier today in a muted line, "Earlier today: 1
+  outage, 12 min (3:20 AM, www.example.com)"; the time leads to the outage in the list.
+- A measured tracking request no longer asks the database whether Matomo started its scheduled tasks in it: the answer
+  comes from the tracker cache that every tracking request already holds.
+- `getUptime` counts every outage of the period in `outages`; before, the count stopped at 1000.
+- Outages are read by the addresses of the website (or of Matomo) instead of through all websites' outages, which keeps
+  Visitors > Uptime fast on instances with many websites.
+- The plugin's screens load their scripts only when one of them is shown (Visitors > Uptime, its dashboard widgets, the
+  administration page); other Matomo pages no longer load them.
+- Visitors > Uptime and its widgets no longer read Matomo's plugins folder to learn whether Feinwerk Sentinel is there;
+  they use Matomo's list of installed plugins. Only the administration page also looks for Sentinel's files when it was
+  never activated.
+- Tracker response time: requests Matomo refuses or that fail (for example an unknown website) are no longer measured,
+  since their fast error answers lowered the median; a bulk request sent to an address with a query string counts as bulk.
+- Measured tracking requests older than three days are removed at the start of every check run, once they are counted
+  in the hours and days, so they cannot pile up when runs stop before their end.
+- `updateTarget` and `deleteTarget` take only targets that `getTargets` lists: the tracker's processing time and
+  retired addresses answer "unknown target" (HTTP 400), so their history cannot be lost by mistake.
+- A deleted website takes its suggestions with it; addresses found on it are no longer offered for Matomo.
+- "Check now" while a check run is going costs no minute: the next click is not refused.
+- Anonymous viewers of a public Visitors > Uptime no longer see the feedback row, whose vote was refused for them.
+- `getExternalSources` says no more than the screens: users without admin access get only the source that delivers,
+  without its settings page; anonymous users get an error.
+- The setting "Tracker address" refuses an address with a user name or password, which could never be checked, and its
+  message names what is not allowed (a user name, a password, ? or #).
+- An outage that was open ends at its last failing check when the address check refuses the address from then on (for
+  example when its name moved to a private address); before, it read ongoing for good.
+- The daily summary reads the checks one address at a time, so it needs far less memory on instances with many
+  addresses checked every minute.
+- Each check run reads the past hour's checks only in the first minutes after the hour ended, and then only the current
+  hour; "Check now" of a website summarizes only that website's addresses. This halves the reads of a run with a
+  per-minute cron.
+- The index of the measured tracking requests holds what their summaries read, so the database no longer looks up each
+  request's row (the update rebuilds it in a moment; the requests are kept two days).
+- A week, month or year that contains today reads today's measured tracking requests once after each check run; later
+  views reuse the result instead of reading them again.
+- Screens side by side (a dashboard with Visitors > Uptime and its widgets) send an identical request only once while it
+  is under way.
+- The tip line and the dashboard card react only when such a line or card is added to the page, instead of on every
+  change of a Matomo page; the Feinwerk Connector's install page reads only the connector's own files and offers the
+  install when its plugin.json cannot be read.
+- German, French, Spanish and Italian messages quote names in their own quotation marks („…“, « … », «…»).
+- When Matomo's address of a website becomes one that another check target of the website already checks (its address
+  set by hand), it is not checked a second time.
+- Adding an address that a check target of the website already checks (for example one repaired by the update to
+  5.11.0) changes that target instead of adding a second one.
+
 ## 5.11.0
 
 - The limit line in the tracker row is solid over the hours or days that were slow, so they stand out at once; in a

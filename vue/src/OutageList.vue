@@ -40,6 +40,7 @@
       <li
         v-for="row in outages"
         :key="row.key"
+        :data-fwum-outage="row.key"
       >
         <span class="fwum-outages__first">
           <span class="fwum-outages__when"><span class="fwum-sr">{{
@@ -97,6 +98,7 @@
           <tr
             v-for="row in outages"
             :key="row.key"
+            :data-fwum-outage="row.key"
           >
             <td class="label fwum-outages__start">
               <a

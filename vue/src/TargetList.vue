@@ -32,6 +32,7 @@
       v-for="row in rows"
       :key="row.key"
       :class="`is-${past ? row.dayOutcome : row.tone}`"
+      :data-fwum-row="row.key"
       :title="row.title"
     >
       <span class="fwum-cell-label">
@@ -119,8 +120,14 @@
       }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
         type="button"
         class="fwum-link-button"
-        @click="$emit('edit', row.key)"
-      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress') }}</button></template></span>
+        :data-fwum-switch="row.key"
+        @click="$emit('switch', row)"
+      >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps') }}</button></template></span>
+      <span
+        v-if="switchError && switchError.key === row.key"
+        class="fwum-switch-error"
+        role="alert"
+      >{{ switchError.text }}</span>
     </li>
   </ul>
 </template>
@@ -137,6 +144,8 @@ import {
 export default defineComponent({
   props: {
     rows: { type: Array as PropType<AddressRow[]>, required: true },
+    /** a refused "Switch to https": its reason, shown at its row */
+    switchError: { type: Object as PropType<{ key: string; text: string } | null>, default: null },
     /** false: the group heading (or the widget's figure) names the one certificate of all rows */
     showCert: { type: Boolean, default: true },
     /** a past day or period is shown */
@@ -153,7 +162,7 @@ export default defineComponent({
      */
     measured: { type: Boolean, default: true },
   },
-  emits: ['edit'],
+  emits: ['edit', 'switch'],
   methods: {
     translate,
     breakParts,
