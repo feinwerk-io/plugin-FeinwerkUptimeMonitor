@@ -129,13 +129,19 @@ final class CheckStore
     }
 
     /**
+     * @param int[]|null $only these targets only (null: all), through the key of a target's checks
      * @return int[] ids of the targets with checks between $from and $to, one query
      */
-    public function targetsBetween(string $from, string $to): array
+    public function targetsBetween(string $from, string $to, ?array $only = null): array
     {
+        $ids = $only === null ? [] : array_values(array_unique(array_map('intval', $only)));
+        if ($only !== null && $ids === []) {
+            return [];
+        }
         $rows = Db::fetchAll(
-            'SELECT DISTINCT idtarget FROM ' . Schema::table(Schema::CHECK) . ' WHERE checked_at >= ? AND checked_at < ?',
-            [$from, $to]
+            'SELECT DISTINCT idtarget FROM ' . Schema::table(Schema::CHECK) . ' WHERE checked_at >= ? AND checked_at < ?'
+            . ($only === null ? '' : ' AND idtarget IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'),
+            array_merge([$from, $to], $ids)
         );
 
         return array_map('intval', array_column($rows, 'idtarget'));

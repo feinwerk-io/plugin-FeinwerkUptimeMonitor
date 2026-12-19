@@ -35,8 +35,18 @@ final class RollupStore
     public const HOUR = 3600;
     public const DAY = 86400;
 
-    /** checks closer than this to the one before are retries of the same run, not the target's rhythm */
+    /** the shortest interval a check counts with (a per-minute cron) */
     private const MIN_SPACING = 60;
+    /**
+     * checks closer than this to the one before are retries of the same run, not the target's rhythm (runs of a
+     * per-minute cron start 58 to 62 s apart)
+     */
+    private const RETRY_SPACING = 30;
+    /**
+     * how far back a check can reach into a window: the newest check before it covers at most its own interval, at
+     * most an hour
+     */
+    private const REACH = self::HOUR;
     private const TARGET_CHUNK = 50;
     /** the running days' values as views computed them, with what they depend on (processingDays()) */
     public const OPTION_DAY_MEMO = 'fw_uptimemonitor_day_memo';
@@ -370,10 +380,9 @@ final class RollupStore
         // in chunks of targets, each chunk's rows written at once; the checks are read one target at a time: a day of
         // per-minute checks of many targets would not fit into memory together
         $checkStore = new CheckStore();
-        $ids = $checkStore->targetsBetween(gmdate('Y-m-d H:i:s', $fromTs - 2 * $interval), $to);
-        if ($only !== null) {
-            $ids = array_values(array_intersect($ids, $only));
-        }
+        // a target checked hourly by a per-minute cron's rotation is found by its check before the window, also when
+        // none falls into the window
+        $ids = $checkStore->targetsBetween(gmdate('Y-m-d H:i:s', $fromTs - max(2 * $interval, self::REACH)), $to, $only);
         foreach (array_chunk($ids, self::TARGET_CHUNK) as $chunk) {
             // the window's checks and each target's last ones before it: they reach into the window, and their spacing
             // tells how often the target was checked
@@ -406,15 +415,24 @@ final class RollupStore
             }
             // each check counts with the interval of the run it ran in (checks stored before 5.12.0 have none: the
             // rolling run's), or with its spacing to the check before when its target was checked less often (the
-            // runs rotate targets, a slower cron is noted after a while); a retry within a minute is no spacing; 60 s
-            // to an hour
+            // runs rotate targets, a slower cron is noted after a while); a retry within half a minute is no
+            // spacing; 60 s to an hour
             $before = -1;
+            $rhythm = [];
             foreach ($checks as $k => $check) {
-                while ($before + 1 < $k && $times[$before + 1] <= $times[$k] - self::MIN_SPACING) {
+                while ($before + 1 < $k && $times[$before + 1] <= $times[$k] - self::RETRY_SPACING) {
                     $before++;
                 }
-                $spacing = $before >= 0 && $times[$before] <= $times[$k] - self::MIN_SPACING ? $times[$k] - $times[$before] : 0;
+                $spacing = $before >= 0 && $times[$before] <= $times[$k] - self::RETRY_SPACING ? $times[$k] - $times[$before] : 0;
                 $own = max(self::MIN_SPACING, min(self::HOUR, max($check['run_interval'] ?? $interval, $spacing)));
+                $rhythm[$k] = $own;
+                // an extra check shortly after another ("Check now" after a rotated hourly one) counts at least with
+                // what the check before it still had to go by its own rhythm, so the rest of that interval stays
+                // measured; only its own rhythm, never a reach it inherited itself, so a reach does not pass on from
+                // check to check (after a pause of the cron, the next pause would count as measured)
+                if ($k > 0) {
+                    $own = max($own, min(self::HOUR, $rhythm[$k - 1] - ($times[$k] - $times[$k - 1])));
+                }
                 if ($check['outcome'] !== Outcome::NOT_CHECKABLE) {
                     $samples[] = [$times[$k], $check['outcome'] === Outcome::UP, $own];
                 }

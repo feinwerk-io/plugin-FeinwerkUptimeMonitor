@@ -161,6 +161,7 @@
               <button
                 type="button"
                 class="btn-flat fwum-icon-only"
+                :data-fwum-pencil="row.idSite"
                 :title="translate('FeinwerkUptimeMonitor_UiEditTargetsOf', row.name)"
                 :aria-label="translate('FeinwerkUptimeMonitor_UiEditTargetsOf', row.name)"
                 @click="openPanel(row)"
@@ -179,11 +180,19 @@
                 :language="config.language"
                 :any-site="anySite"
               />
+              <!-- an address set by hand: which one, and the one action that uses the setting
+                   again -->
               <span
-                v-if="row.trackerSetByHand && row.trackerSetByHand.length"
+                v-for="kind in row.trackerSetByHand || []"
+                :key="kind"
                 class="fwum-admin__byhand fwum-muted"
-              >{{ byHandFacts.before }}<a :href="settingsUrl">{{
-                byHandFacts.link }}</a>{{ byHandFacts.after }}</span>
+              >{{ byHandFacts(kind).before }}<a :href="settingsUrl">{{
+                byHandFacts(kind).link }}</a>{{ byHandFacts(kind).after }}{{ ' ' }}<button
+                type="button"
+                class="fwum-link-button"
+                :aria-label="useAgainLabel(kind)"
+                @click="openReset(row, kind)"
+              >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
             </span>
             <span
               v-if="row.certificateDaysLeft !== null || row.lastCheckedAt"
@@ -232,6 +241,7 @@
                 <button
                   type="button"
                   class="btn-flat fwum-icon-only"
+                  :data-fwum-pencil="row.idSite"
                   :title="translate('FeinwerkUptimeMonitor_UiEditTargetsOf', row.name)"
                   :aria-label="translate('FeinwerkUptimeMonitor_UiEditTargetsOf', row.name)"
                   @click="openPanel(row)"
@@ -251,12 +261,18 @@
                   :any-site="anySite"
                 />
                 <span
-                  v-if="row.trackerSetByHand && row.trackerSetByHand.length"
+                  v-for="kind in row.trackerSetByHand || []"
+                  :key="kind"
                   class="fwum-admin__byhand fwum-muted"
-                >{{ byHandFacts.before }}<a
+                >{{ byHandFacts(kind).before }}<a
                   :href="settingsUrl"
                 >{{
-                  byHandFacts.link }}</a>{{ byHandFacts.after }}</span>
+                  byHandFacts(kind).link }}</a>{{ byHandFacts(kind).after }}{{ ' ' }}<button
+                  type="button"
+                  class="fwum-link-button"
+                  :aria-label="useAgainLabel(kind)"
+                  @click="openReset(row, kind)"
+                >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
               </td>
               <!-- the warning and critical colours of the uptime page and the widgets -->
               <td
@@ -421,6 +437,7 @@
       :id-site="panelSite"
       :site-name="panelName"
       :notice="config.internetOff ? translate('FeinwerkUptimeMonitor_UiInternetOff') : ''"
+      :reset-key="panelRemove"
       @close="onPanelClose"
     />
   </div>
@@ -455,6 +472,8 @@ export default defineComponent({
       failed: false,
       panelSite: null as number | null,
       panelName: '',
+      /** the key of an address whose reset question the panel opens at ('' none) */
+      panelRemove: '',
       /** the folded websites shown in the table again, and the reason open */
       showFolded: false,
       whyOpen: false,
@@ -590,13 +609,7 @@ export default defineComponent({
     httpsLine(): string {
       return 'assume_secure_protocol = 1';
     },
-    /** UiAdminTrackerByHand around the setting's name (%1$s ... %2$s), linked to the settings */
-    byHandFacts(): { before: string; link: string; after: string } {
-      const [before, rest = ''] = translate('FeinwerkUptimeMonitor_UiAdminTrackerByHand', '\u0001', '\u0002')
-        .split('\u0001');
-      const [link, after = ''] = rest.split('\u0002');
-      return { before, link, after };
-    },
+
     /** UiAdminHttpsTrackerAddress around the field's name (%1$s ... %2$s), linked */
     trackerFacts(): { before: string; link: string; after: string } {
       const [before, rest = ''] = translate('FeinwerkUptimeMonitor_UiAdminHttpsTrackerAddress',
@@ -714,7 +727,29 @@ export default defineComponent({
     },
     openPanel(row: SiteOverview): void {
       this.panelName = row.name;
+      this.panelRemove = '';
       this.panelSite = row.idSite;
+    },
+    /** the button's name with its address's kind: two of them are told apart */
+    useAgainLabel(kind: string): string {
+      return `${translate('FeinwerkUptimeMonitor_UiUseSettingAgain')}: ${
+        translate(`FeinwerkUptimeMonitor_UiKind_${kind}`)}`;
+    },
+    /** "Use the setting again": the panel at that address's reset question */
+    openReset(row: SiteOverview, kind: string): void {
+      this.panelName = row.name;
+      this.panelRemove = kind;
+      this.panelSite = row.idSite;
+    },
+    /**
+     * UiAdminSetByHand: the address's kind and the setting's name around it (%2$s ... %3$s),
+     * linked to the settings
+     */
+    byHandFacts(kind: string): { before: string; link: string; after: string } {
+      const [before, rest = ''] = translate('FeinwerkUptimeMonitor_UiAdminSetByHand',
+        translate(`FeinwerkUptimeMonitor_UiKind_${kind}`), '\u0001', '\u0002').split('\u0001');
+      const [link, after = ''] = rest.split('\u0002');
+      return { before, link, after };
     },
     /**
      * the same rule as the cards of the uptime page (format.ts sidedStatusOf): a one-sided failure
@@ -762,14 +797,39 @@ export default defineComponent({
      */
     onPanelClose(changed: boolean, addressChanged = false): void {
       const idSite = this.panelSite;
+      const reset = this.panelRemove !== '';
       this.panelSite = null;
-      if (!changed) {
+      this.panelRemove = '';
+      // opened at a reset question: the overview again in any case (another tab may have
+      // reset it)
+      if (!changed && !reset) {
         return;
       }
       const check = addressChanged && idSite !== null && !this.config.internetOff
         ? api.checkNow(idSite).then(() => true, () => false) : Promise.resolve(false);
       // the overview again once the check has run
-      this.load().then(() => check).then((ran) => (ran ? this.load() : undefined));
+      this.load().then(() => {
+        if (reset && idSite !== null) {
+          this.$nextTick(() => this.focusPencil(idSite));
+        }
+        return check;
+      }).then((ran) => (ran ? this.load() : undefined));
+    },
+    /**
+     * After a reset the line with "Use the setting again" is gone, and the focus with it: it goes
+     * to the row's pencil, the one shown in this layout
+     */
+    focusPencil(idSite: number): void {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) {
+        return;
+      }
+      const pencil = Array.from((this.$el as HTMLElement)
+        .querySelectorAll<HTMLElement>(`[data-fwum-pencil="${idSite}"]`))
+        .find((button) => button.offsetParent !== null);
+      if (pencil) {
+        pencil.focus();
+      }
     },
   },
 });

@@ -1,5 +1,31 @@
 # Changelog
 
+## 5.13.0
+
+- With a cron job every minute, a failed check before a short pause (for example while the daily work runs) counts for
+  two minutes, no longer for up to four.
+- An address that is checked about once an hour, for example because many addresses share the checks of a cron job
+  every minute, keeps its measured time in the hour after its last check, also after a "Check now" shortly after
+  that check.
+- After a reset, the tracker endpoint or the JavaScript tracker is checked with the address of the setting "Tracker
+  address" as soon as the check targets close. A switched-off address is no longer named as set by hand.
+- A tracker address set by hand: the Matomo row on the admin page names which one (tracker endpoint or JavaScript
+  tracker) and offers "Use the setting again", which opens the check targets right at its reset question. The setting
+  "Tracker address" names the address set by hand as well.
+- Matomo's own addresses are reset, not removed: the button says "Reset", and the question names what is checked
+  afterwards (the address of the setting "Tracker address", or Matomo's own while the setting is empty).
+- When "Switch to https" is refused, the message offers "Change the address", which opens the check targets with the
+  https address filled in.
+- Today's line "Earlier today" with several outages: the count leads to the newest of them in the outage list, which
+  scrolls into the middle of the window.
+- On phones, tapping a button in an address row no longer opens the address's tooltip over the row.
+- Screen readers announce the note after "Check now" reliably.
+- Dark mode: the ring of a focused row is easier to see.
+- French and Italian use one form of apostrophe throughout.
+- With checks from outside: when a website seems to block the first address of the Feinwerk Uptime service and its
+  second address reaches the website, the address reads reachable with a quiet hint that names this (results from
+  outside of Feinwerk Uptime Monitor Pro 5.3.0 or later).
+
 ## 5.12.0
 
 - Matomo pages that show nothing of Uptime Monitor no longer carry its texts (about 25 KB less per page view), reports

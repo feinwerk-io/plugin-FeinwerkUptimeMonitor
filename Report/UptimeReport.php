@@ -646,9 +646,9 @@ final class UptimeReport
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
                 'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => []];
-            // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion): the setting "Tracker
-            // address" is not used for them
-            if ($target->idSite === 0 && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
+            // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion) and checked: the
+            // setting "Tracker address" is not used for them
+            if ($target->idSite === 0 && $target->enabled && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
                 && $target->urlSource !== TargetStore::SOURCE_DEFAULT
             ) {
                 $row['trackerSetByHand'][] = $target->kind;
@@ -684,6 +684,8 @@ final class UptimeReport
                 $row['notCheckableOutside'] += $outcome === Outcome::NOT_CHECKABLE
                     && self::outcomeOf($both[StateStore::EXTERNAL] ?? null, $staleOutside, $now) === Outcome::NOT_CHECKABLE ? 1 : 0;
                 // only the server's checks give hints, and only a current result that is up counts, as on the uptime page
+                // (the outside's note source_blocked is a hint of the page's address row only: it asks nothing of the
+                // owner of the Matomo server)
                 $row['hints'] += $local === Outcome::UP
                     && in_array($sides[StateStore::LOCAL]['note'] ?? null, Outcome::HINTS, true) ? 1 : 0;
                 if ($target->kind === Kind::CONTAINER && $outcome === Outcome::DOWN) {

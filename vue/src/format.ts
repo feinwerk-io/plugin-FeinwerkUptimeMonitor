@@ -524,3 +524,16 @@ export function errorText(e: unknown): string {
     ? translate('FeinwerkUptimeMonitor_UiRequestFailed')
     : message;
 }
+
+/**
+ * A text that starts with a label ("Earlier today: 2 outages, 25 min in all"): what leads to the
+ * words after it (the label with its colon and spaces) and those words; without the label at the
+ * start all of it is the words
+ */
+export function splitAfter(text: string, label: string): [string, string] {
+  if (!label || !text.startsWith(label)) {
+    return ['', text];
+  }
+  const words = text.slice(label.length).replace(/^[\s\u00a0\u202f:]+/, '');
+  return [text.slice(0, text.length - words.length), words];
+}

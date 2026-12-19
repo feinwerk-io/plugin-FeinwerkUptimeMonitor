@@ -511,9 +511,12 @@
   .fwum-targets__hint .fwum-link-button { margin: 0; white-space: nowrap; }
   // a refused "Switch to https": its reason at the row, as an error
   .fwum-switch-error { display: block; margin-top: 2px; padding-left: 15px; font-size: 0.92em; color: var(--fwum-down); }
+  .fwum-switch-error .fwum-link-button { margin: 0; white-space: nowrap; }
   // the row a change or the "Earlier today" time leads to holds the focus: a ring, also on table rows
   [data-fwum-row]:focus, [data-fwum-outage]:focus {
     outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: -2px;
+    // Matomo's ring has about 2.9:1 on the dark rows; the dark ring of the primary buttons at least 3:1
+    .fwum-dark({ outline-color: #8fc0f5; });
   }
   // "Earlier today": the bracket stays with the time, the time button without the link buttons' margin
   .fwum-answer__earlier .fwum-keep { white-space: nowrap; }
@@ -528,7 +531,8 @@
     }
     // an address wraps at its <wbr> after dots and slashes; a word breaks only when it alone is too wide
     .fwum-targets__label { font-weight: 600; min-width: 0; overflow-wrap: break-word; }
-    .fwum-targets__hint { flex: 1 0 100%; min-width: 0; }
+    // the hint and a refusal each on a line of their own, both past the dot
+    .fwum-targets__hint, .fwum-switch-error { flex: 1 0 100%; min-width: 0; }
     // response, uptime and certificate as one unit on the right: beside a short address, or as a whole on the next
     // line. A unit wider than the row wraps between its values, each line at the right edge ("HTTP status 503" with its
     // own certificate in a quarter column): a state text that does not fit beside the numbers takes its own line ("No

@@ -186,7 +186,8 @@ final class ExternalResults
     }
 
     /**
-     * @param list<array{idtarget: int, outcome: string, error: ?string, status: ?int, ms_total: ?int, cert_not_after: ?string, checked_at: string, source?: string}> $states
+     * @param list<array{idtarget: int, outcome: string, error: ?string, status: ?int, ms_total: ?int, cert_not_after: ?string, checked_at: string, source?: string, note?: ?string}> $states
+     *        note: one of Outcome::OUTSIDE_NOTES (source_blocked), else it is not stored
      */
     public function setLatest(array $states): void
     {
@@ -196,7 +197,10 @@ final class ExternalResults
             if (!in_array($state['outcome'], [Outcome::UP, Outcome::DOWN, Outcome::NOT_CHECKABLE], true)) {
                 throw new \InvalidArgumentException('outcome must be up, down or not_checkable');
             }
-            $results[] = new CheckResult((int) $state['idtarget'], $state['outcome'], $state['error'] ?? null, null,
+            // the notes of the outside all qualify a reached address
+            $note = $state['outcome'] === Outcome::UP && in_array($state['note'] ?? null, Outcome::OUTSIDE_NOTES, true)
+                ? $state['note'] : null;
+            $results[] = new CheckResult((int) $state['idtarget'], $state['outcome'], $state['error'] ?? null, $note,
                 $state['status'] ?? null, ['total' => (int) ($state['ms_total'] ?? 0)], $state['cert_not_after'] ?? null,
                 (string) $state['checked_at']);
         }

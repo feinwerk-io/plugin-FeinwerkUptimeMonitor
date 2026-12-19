@@ -39,6 +39,18 @@ export function hintOf(state: State | null | undefined): Hint | null {
   };
 }
 
+/**
+ * The outside's side of an address that is up (the note source_blocked of a result from outside):
+ * only the outside service's second address reached it, so the website seems to block its first
+ * one. A quiet line as the other hints; null otherwise.
+ */
+export function outsideHintOf(state: State | null | undefined): Hint | null {
+  if (!state || state.stale || state.outcome !== 'up' || state.note !== 'source_blocked') {
+    return null;
+  }
+  return { text: translate('FeinwerkUptimeMonitor_UiHintSourceBlocked'), change: false };
+}
+
 /** "1 hint", "3 hints" */
 export function hintCount(count: number): string {
   return count === 1 ? translate('FeinwerkUptimeMonitor_UiNowHintOne')

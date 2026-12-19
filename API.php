@@ -121,7 +121,7 @@ class API extends \Piwik\Plugin\API
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
      *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
-     *               ipv4_connect|ipv6_tls|ipv6_connect|null (protected:
+     *               ipv4_connect|ipv6_tls|ipv6_connect|source_blocked|null (protected:
      *               behind a password or bot protection; too_large: a Tag Manager container larger than 4 MB, not read
      *               whole, so not checkable; php_disabled: not checkable, the server's PHP disables functions the check
      *               needs, nothing was requested, see disabledPhpFunctions; internet_off: not checkable, Matomo's
@@ -134,7 +134,9 @@ class API extends \Piwik\Plugin\API
      *               ipv6_tls, ipv6_connect: up, but one of the host's IPv4 or IPv6 addresses does not work, its
      *               certificate (tls) or no usable connection or answer there (connect): visitors whose device uses that
      *               address do not reach the page; named once two checks in a row found such an address. A result has at
-     *               most one note: protected before https_only, then these four, then https_redirect), httpStatus: int|null,
+     *               most one note: protected before https_only, then these four, then https_redirect; source_blocked, a
+     *               result from outside only: up, the outside service's main address seemed blocked by the website and
+     *               its second address reached it), httpStatus: int|null,
      *               responseMs: int|null, checkedAt: ISO time, stale: bool (older than two check intervals: the checks
      *               stopped; not current. From outside: older than 2 h 15 min, since such results arrive when the
      *               other plugin pulls them)}

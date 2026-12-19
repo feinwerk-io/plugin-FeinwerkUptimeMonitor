@@ -47,7 +47,8 @@ final class ClientTexts
         'UiDays', 'UiDelete', 'UiDone', 'UiDuration', 'UiEarlierToday', 'UiEditTargets', 'UiEndpointTime',
         'UiEndpointTimeDays', 'UiEndpointTimeFigure', 'UiFirstCheck', 'UiFromBoth', 'UiFromOutside',
         'UiFromOutsidePart', 'UiFromOutsideShare', 'UiFromServer', 'UiGap', 'UiGroupReachable', 'UiHintAddress',
-        'UiHintAddressNoAnswer', 'UiHintChangeAddress', 'UiHintHttpsOnly', 'UiHintSwitchHttps', 'UiHours',
+        'UiHintAddressNoAnswer', 'UiHintChangeAddress', 'UiHintHttpsOnly', 'UiHintSourceBlocked', 'UiHintSwitchHttps',
+        'UiHours',
         'UiHoursGone', 'UiHoursMinutes', 'UiInThisPeriod', 'UiInternetOff', 'UiInternetOffNeutral', 'UiKind_container',
         'UiKind_js', 'UiKind_proxy', 'UiKind_tracker', 'UiKind_ui', 'UiKind_web', 'UiLegendLimit', 'UiLegendP95',
         'UiLegendTracker', 'UiLoadFailed', 'UiLoading', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured',
@@ -67,7 +68,8 @@ final class ClientTexts
         'UiPartlyDownManyFromServer', 'UiPartlyDownOne', 'UiPartlyDownOneFromOutside', 'UiPartlyDownOneFromServer',
         'UiPartlyReachable', 'UiPastNoOutage', 'UiPastNotMeasured', 'UiPastNotMeasuredStart', 'UiPastOnlyOutside',
         'UiPastOutageOne', 'UiPastOutagesAtLeast', 'UiPastOutagesMany', 'UiQueuedTracking', 'UiReachable',
-        'UiRemoveConfirm', 'UiResetConfirm', 'UiRequestCountMany', 'UiRequestCountOne', 'UiRequestFailed', 'UiResponse',
+        'UiRemoveConfirm', 'UiReset', 'UiResetConfirm', 'UiResetConfirmTracker', 'UiRequestCountMany',
+        'UiRequestCountOne', 'UiRequestFailed', 'UiResponse',
         'UiResponseTime', 'UiResponseTimeDays', 'UiRetry', 'UiSave', 'UiShortCauseChecksOff', 'UiShortCauseInternetOff',
         'UiShortCauseNeedsIntl', 'UiShortCausePhpDisabled', 'UiShowMore', 'UiSince', 'UiSourceOutside',
         'UiSourceServer', 'UiSource_default', 'UiSource_detected', 'UiSource_manual', 'UiStart', 'UiStripCell',
@@ -83,12 +85,12 @@ final class ClientTexts
     public const ADMIN = [
         'MenuTitle', 'UiAdminContainersDown', 'UiAdminContainersDownMany', 'UiAdminContainersDownSeveral',
         'UiAdminHttpsRedirect', 'UiAdminHttpsRedirectHint', 'UiAdminHttpsTrackerAddress', 'UiAdminIntro',
-        'UiAdminTrackerByHand',
-        'UiAdminIntroOutside', 'UiAdminNotCheckableHelp', 'UiAdminTransportCurlExec', 'UiAdminTransportStreams',
+        'UiAdminIntroOutside', 'UiAdminSetByHand', 'UiAdminNotCheckableHelp', 'UiAdminTransportCurlExec',
+        'UiAdminTransportStreams',
         'UiChecksAndAlerts', 'UiCronActive', 'UiCronActiveMinute', 'UiCronHelp', 'UiCronInternetOff', 'UiEditTargetsOf',
         'UiHide', 'UiLastCheck', 'UiOutsideActive', 'UiOutsideActiveNoResults', 'UiOutsideAlerts', 'UiSentinelActive',
         'UiSentinelFacts', 'UiSentinelInactive', 'UiSentinelLink', 'UiSentinelMissing', 'UiSentinelOld',
-        'UiSentinelPluginsLink', 'UiSettings', 'UiShow', 'UiSiteName', 'UiStatus',
+        'UiSentinelPluginsLink', 'UiSettings', 'UiShow', 'UiSiteName', 'UiStatus', 'UiUseSettingAgain',
     ];
 
     /**

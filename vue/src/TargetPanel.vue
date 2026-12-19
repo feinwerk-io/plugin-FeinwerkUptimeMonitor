@@ -150,8 +150,8 @@
                   v-if="target.urlSource !== 'default'"
                   type="button"
                   class="btn-flat fwum-icon-only"
-                  :title="translate('FeinwerkUptimeMonitor_UiDelete')"
-                  :aria-label="`${translate('FeinwerkUptimeMonitor_UiDelete')}: ${target.url}`"
+                  :title="removeWord(target)"
+                  :aria-label="`${removeWord(target)}: ${target.url}`"
                   :disabled="busy"
                   @click="startRemove(target)"
                 ><span
@@ -207,7 +207,7 @@
                 class="btn btn-outline btn-small"
                 :disabled="busy"
                 @click="remove(target)"
-              >{{ translate('FeinwerkUptimeMonitor_UiDelete') }}</button>
+              >{{ removeWord(target) }}</button>
             </div>
             <p
               v-if="error && errorAt === target.targetKey"
@@ -295,6 +295,11 @@ export default defineComponent({
      * filled in, to be saved
      */
     edit: { type: String, default: '' },
+    /**
+     * the key of one of Matomo's own addresses set by hand (their keys are their kinds: tracker,
+     * js): the panel opens at its reset question ("Use the setting again" on the admin page)
+     */
+    resetKey: { type: String, default: '' },
   },
   emits: ['close'],
   data() {
@@ -316,6 +321,8 @@ export default defineComponent({
       changedKeys: [] as string[],
       /** the address whose change is still to be opened (edit), '' none or done */
       toEdit: this.edit,
+      /** the address whose reset question is still to be opened (remove), '' none or done */
+      toRemove: this.resetKey,
       draftUrl: '',
       newKind: 'web',
       newUrl: '',
@@ -343,7 +350,10 @@ export default defineComponent({
     document.addEventListener('keydown', this.onKey);
     this.bodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    this.load().then(() => this.openEdit());
+    this.load().then(() => {
+      this.openEdit();
+      this.openRemove();
+    });
   },
   beforeUnmount() {
     document.removeEventListener('keydown', this.onKey);
@@ -384,8 +394,21 @@ export default defineComponent({
             next.focus();
           }
           this.openEdit();
+          this.openRemove();
         });
       });
+    },
+    /** once the list is there: the reset question the panel was opened for */
+    openRemove(): void {
+      // a list that could not be loaded keeps the question for "Try again"
+      if (this.loadFailed) {
+        return;
+      }
+      const target = this.targets.find((t) => t.targetKey === this.toRemove);
+      this.toRemove = '';
+      if (target && target.urlSource !== 'default') {
+        this.startRemove(target);
+      }
     },
     /** once the list is there: the change the panel was opened for, with the https address */
     openEdit(): void {
@@ -427,10 +450,24 @@ export default defineComponent({
         panel.focus();
       }
     },
-    /** one of Matomo's own addresses set by hand goes back to Matomo's, its history stays */
+    /** one of Matomo's own addresses set by hand goes back to what Matomo checks without it */
+    isReset(target: TargetRow): boolean {
+      return this.idSite <= 0 && ['ui', 'tracker', 'js'].includes(target.kind);
+    },
+    /** the trash's and the confirmation's word: Matomo's own addresses are reset, others deleted */
+    removeWord(target: TargetRow): string {
+      return translate(this.isReset(target) ? 'FeinwerkUptimeMonitor_UiReset'
+        : 'FeinwerkUptimeMonitor_UiDelete');
+    },
+    /**
+     * the question names what is checked afterwards: for the tracker and the JavaScript tracker
+     * the address of the setting "Tracker address" or, without it, Matomo's own; the history stays
+     */
     removeQuestion(target: TargetRow): string {
-      const reset = this.idSite <= 0 && ['ui', 'tracker', 'js'].includes(target.kind);
-      const key = reset ? 'UiResetConfirm' : 'UiRemoveConfirm';
+      let key = 'UiRemoveConfirm';
+      if (this.isReset(target)) {
+        key = target.kind === 'ui' ? 'UiResetConfirm' : 'UiResetConfirmTracker';
+      }
       return translate(`FeinwerkUptimeMonitor_${key}`, target.url || '');
     },
     startRemove(target: TargetRow): void {
@@ -567,7 +604,15 @@ export default defineComponent({
         [target.targetKey, 'change'], target.targetKey);
     },
     remove(target: TargetRow): void {
-      this.run(api.deleteTarget(this.idSite, target.targetKey), null, target.targetKey);
+      // a reset takes the setting's address with the next run: closing the panel checks at once
+      const reset = this.isReset(target);
+      this.run(api.deleteTarget(this.idSite, target.targetKey).then((answer) => {
+        if (reset) {
+          this.addressChanged = true;
+          this.changedKeys.push(target.targetKey);
+        }
+        return answer;
+      }), null, target.targetKey);
     },
     add(): void {
       if (!this.validUrl(this.newUrl)) {

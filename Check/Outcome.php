@@ -80,6 +80,14 @@ final class Outcome
     public const IPV6_TLS = 'ipv6_tls';
     public const IPV6_CONNECT = 'ipv6_connect';
     public const BROKEN_ADDRESS = [self::IPV4_TLS, self::IPV4_CONNECT, self::IPV6_TLS, self::IPV6_CONNECT];
+    /**
+     * up from outside (an outside source's result only): the outside service's main address seemed blocked by the
+     * website (no connection, HTTP 403 or 429) and its second address reached it, so a firewall or bot protection
+     * there seems to block the first one
+     */
+    public const SOURCE_BLOCKED = 'source_blocked';
+    /** the notes an outside source may store with its latest results (External\ExternalResults::setLatest()) */
+    public const OUTSIDE_NOTES = [self::SOURCE_BLOCKED];
     /** notes the screens show as a hint under an address that is up (vue/src/hints.ts) */
     public const HINTS = [self::HTTPS_ONLY, ...self::BROKEN_ADDRESS];
 

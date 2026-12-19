@@ -42,26 +42,27 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     public $certWarningDays;
 
     /**
-     * A line for the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in the check
-     * targets: the setting is not used for them. Matomo builds the field only for the settings form and for saving, so
-     * the one query costs nothing elsewhere.
+     * Lines for the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in the check
+     * targets: which address is set by hand (the setting is not used for it) and where one click uses the setting again.
+     * Matomo builds the field only for the settings form and for saving, so the queries cost nothing elsewhere.
      */
     private static function trackerSetByHand(): string
     {
         try {
             $store = new Store\TargetStore();
-            $urls = [];
+            $lines = [];
             foreach ([Check\Kind::TRACKER, Check\Kind::JS] as $kind) {
                 $target = $store->get(0, $kind);
-                if ($target !== null && $target->urlSource !== Store\TargetStore::SOURCE_DEFAULT) {
-                    $urls[] = $target->url;
+                if ($target !== null && $target->enabled && $target->urlSource !== Store\TargetStore::SOURCE_DEFAULT) {
+                    $lines[] = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseByHand',
+                        [Piwik::translate('FeinwerkUptimeMonitor_UiKind_' . $kind), $target->url]);
                 }
             }
         } catch (\Throwable $e) {
             return '';
         }
 
-        return $urls === [] ? '' : ' ' . Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseByHand', implode(', ', $urls));
+        return $lines === [] ? '' : ' ' . implode(' ', $lines) . ' ' . Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseAgain');
     }
 
     protected function init()

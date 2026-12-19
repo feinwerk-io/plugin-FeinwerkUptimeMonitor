@@ -33,9 +33,12 @@
       :key="row.key"
       :class="`is-${past ? row.dayOutcome : row.tone}`"
       :data-fwum-row="row.key"
-      :title="row.title"
     >
-      <span class="fwum-cell-label">
+      <!-- the address's tooltip on the address only: a tap on a button of the row opens none -->
+      <span
+        class="fwum-cell-label"
+        :title="row.title"
+      >
         <span
           class="fwum-dot"
           aria-hidden="true"
@@ -123,11 +126,16 @@
         :data-fwum-switch="row.key"
         @click="$emit('switch', row)"
       >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps') }}</button></template></span>
+      <!-- the refusal with the way out it names: the panel at this address -->
       <span
         v-if="switchError && switchError.key === row.key"
         class="fwum-switch-error"
         role="alert"
-      >{{ switchError.text }}</span>
+      >{{ switchError.text }}{{ ' ' }}<button
+        type="button"
+        class="fwum-link-button"
+        @click="$emit('edit', row.key)"
+      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress') }}</button></span>
     </li>
   </ul>
 </template>

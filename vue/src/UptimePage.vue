@@ -81,11 +81,14 @@
             aria-hidden="true"
           /> {{ translate('FeinwerkUptimeMonitor_UiEditTargets') }}</button>
         </div>
-        <p
-          v-if="checkNote"
-          class="fwum-note"
-          role="status"
-        >{{ checkNote }}</p>
+        <!-- the live region stays, only its text comes and goes: one inserted together with its
+             text is not read by every screen reader -->
+        <div role="status">
+          <p
+            v-if="checkNote"
+            class="fwum-note"
+          >{{ checkNote }}</p>
+        </div>
       </div>
       <template v-else>
         <div class="fwum-answer">
@@ -184,7 +187,14 @@
               v-if="earlierToday"
               class="fwum-answer__now fwum-answer__earlier"
             >
-              <span class="fwum-muted">{{ earlierToday.text }}<template
+              <span class="fwum-muted"><template v-if="earlierToday.link">{{
+                earlierToday.lead }}<button
+                type="button"
+                class="fwum-link-button fwum-answer__count"
+                @click="showOutage(earlierToday.key)"
+              >{{ earlierToday.link }}</button></template><template
+                v-else
+              >{{ earlierToday.text }}</template><template
                 v-if="earlierToday.time || earlierToday.names"
               >{{ ' ' }}<span class="fwum-keep">(<button
                 v-if="earlierToday.time"
@@ -203,11 +213,12 @@
             >{{ announce }}</span>
           </div>
         </div>
-        <p
-          v-if="checkNote"
-          class="fwum-note"
-          role="status"
-        >{{ checkNote }}</p>
+        <div role="status">
+          <p
+            v-if="checkNote"
+            class="fwum-note"
+          >{{ checkNote }}</p>
+        </div>
         <!-- cron hints: super users on the page, today, while no system cron runs the checks;
              the admin page has the cron line to copy -->
         <p
@@ -645,11 +656,13 @@
                            { 'fwum-row--split': !!splitOf(row) }]"
                   :data-fwum-row="row.key"
                 >
-                  <td
-                    class="label"
-                    :title="row.title"
-                  >
-                    <span class="fwum-cell-label">
+                  <!-- the address's tooltip on the address only: a tap on the hint's or the
+                       refusal's button below it opens no tooltip over the row -->
+                  <td class="label">
+                    <span
+                      class="fwum-cell-label"
+                      :title="row.title"
+                    >
                       <span
                         class="fwum-dot"
                         aria-hidden="true"
@@ -672,11 +685,16 @@
                       @click="switchToHttps(row)"
                     >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps')
                     }}</button></template></span>
+                    <!-- the refusal with the way out it names: the panel at this address -->
                     <span
                       v-if="switchError && switchError.key === row.key"
                       class="fwum-switch-error"
                       role="alert"
-                    >{{ switchError.text }}</span>
+                    >{{ switchError.text }}{{ ' ' }}<button
+                      type="button"
+                      class="fwum-link-button"
+                      @click="openPanel(row.key)"
+                    >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress') }}</button></span>
                   </td>
                   <template v-if="!showOutside">
                     <td
@@ -952,12 +970,14 @@ import {
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, clockOrDate, dateTime, dayKey, duration,
   errorText, hostOf, hourOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
-  sharePercent, shiftDay, sidedStatusOf, targetLabel,
+  sharePercent, shiftDay, sidedStatusOf, splitAfter, targetLabel,
 } from './format';
 import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
-import { hintCount, hintOf, httpsOf } from './hints';
+import {
+  hintCount, hintOf, httpsOf, outsideHintOf,
+} from './hints';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
@@ -2470,10 +2490,12 @@ export default defineComponent({
     },
     /**
      * Today: the outages that ended earlier, "Earlier today: 1 outage, 12 min (3:20 AM,
-     * www.example.com)", the time of a single one leading to its row; null without any, on a past
-     * day and in the widgets
+     * www.example.com)", the time of a single one leading to its row, the count of several (lead,
+     * link) to the outage list; null without any, on a past day and in the widgets
      */
-    earlierToday(): { text: string; time: string; key: string; names: string } | null {
+    earlierToday(): {
+      text: string; time: string; key: string; names: string; lead: string; link: string;
+    } | null {
       if (!this.isPage || !this.todaySelected) {
         return null;
       }
@@ -2496,11 +2518,16 @@ export default defineComponent({
       const single = rows.length === 1 && count === 1;
       const keys = incidents.map((i) => i.targetKey || '')
         .filter((key, n, all) => all.indexOf(key) === n);
+      // several: the words after "Earlier today:" lead to today's newest of them in the list (the
+      // label and colon stay text)
+      const [lead, link] = single ? ['', ''] : splitAfter(text, label);
       return {
         text,
+        lead,
+        link,
         time: single ? keepUnits(clockOrDate(rows[0].start, language, this.config.timezone || '',
           this.tick)) : '',
-        key: single ? rows[0].key : '',
+        key: rows[0].key,
         names: keys.length <= 3 ? this.namedOutages(incidents) : '',
       };
     },
@@ -2912,7 +2939,11 @@ export default defineComponent({
       }
       row.setAttribute('tabindex', '-1');
       row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
-      row.focus();
+      // in the middle of the window, so the jump is seen (at the lower edge its ring is cut off)
+      row.focus({ preventScroll: true });
+      if (typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'center' });
+      }
     },
     /**
      * After a change the button that started it is gone with its hint: the focus to the pencil, in
@@ -3056,8 +3087,9 @@ export default defineComponent({
       } else if (day && day.dayOutcome === 'up') {
         dayOutcome = 'up';
       }
-      // a past day's address says nothing about now: there the "Now" line counts the hints
-      const hint = hintOf(local);
+      // a past day's address says nothing about now: there the "Now" line counts the hints; the
+      // Matomo server's hint first (it may ask for a change), else what the outside found
+      const hint = hintOf(local) || (sides ? outsideHintOf(target.states.external) : null);
       const row: AddressRow = {
         key: target.targetKey,
         label: targetLabel(target),
