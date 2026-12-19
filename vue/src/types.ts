@@ -8,6 +8,7 @@
 import type { PromoVariables } from './PromoLine.vue';
 import type { PromoCardVariables } from './PromoCard.vue';
 import type { Side } from './sides';
+import type { HintPart } from './hints';
 
 export type Outcome = 'up' | 'down' | 'not_checkable';
 
@@ -167,10 +168,22 @@ export interface AddressRow {
    */
   serverNote?: string | null;
   /**
+   * the Matomo server cannot check it for a reason of its own (nothing sent, a file too large to
+   * read), not the general one (firewall, private address, password); known also without the note
+   */
+  serverOwnReason?: boolean;
+  /**
    * today, an address that can be reached: what its owner should know (hints.ts), '' for nothing;
    * hintHref: where an admin changes the address ('' for nobody else, or nothing to change)
    */
   hint: string;
+  /**
+   * what to do about the hint, on the page only (the widgets show hint alone): its words and the
+   * addresses to copy (hints.ts HintPart); empty without an action
+   */
+  hintAction?: HintPart[];
+  /** whose finding the hint is: in the split table the outside's stands under its own side */
+  hintSide?: 'server' | 'outside';
   hintHref: string;
   /** hintEdit: the address was set by hand, an admin changes it in the target panel (key) */
   hintEdit: boolean;
@@ -207,6 +220,11 @@ export interface ExternalSource {
    * to count (Freshness::sidesMargin(); sides.ts SIDES_MARGIN_SECONDS without it)
    */
   sidesMargin?: number;
+  /**
+   * the outside service's first source addresses, which the hint of a website that blocks them
+   * names with a copy chip each; admins of the website and super users only, else empty
+   */
+  firstAddresses?: string[];
 }
 
 export interface Incident {
@@ -235,6 +253,12 @@ export interface TargetRow {
   urlSource: 'default' | 'detected' | 'manual';
   enabled: boolean;
   lastCheckedAt: string | null;
+  /**
+   * Matomo's own addresses (getTargets, super users): the address a reset checks from the next run
+   * on, and where it comes from; null otherwise
+   */
+  resetUrl?: string | null;
+  resetFrom?: 'setting' | 'matomo' | null;
 }
 
 export interface Suggestion {
@@ -280,6 +304,11 @@ export interface ScreenConfig {
   variant: 'page' | 'matomo' | 'site' | 'admin';
   isSuperUser: boolean;
   isAdmin: boolean;
+  /**
+   * whether getStatus gives this user the notes of the website's addresses and of Matomo's own
+   * (NoteAccess): without them a missing note says nothing; missing: as with them
+   */
+  notes?: { site: boolean; matomo: boolean };
   language: string;
   queuedTracking: boolean;
   sentinel: 'active' | 'old' | 'inactive' | 'absent';

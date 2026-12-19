@@ -452,7 +452,9 @@ import {
   ago, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
 } from './format';
 import { observeNarrow } from './narrow';
-import { CRON_HASH, CRON_ROW, uptimePageToday } from './links';
+import {
+  CRON_HASH, CRON_ROW, resetKindOf, uptimePageToday,
+} from './links';
 import { INTERNET_LINE } from './configLines';
 import TargetPanel from './TargetPanel.vue';
 import AdminStatus from './AdminStatus.vue';
@@ -676,7 +678,10 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.load().then(() => this.$nextTick()).then(() => this.toCronRow());
+    this.load().then(() => this.$nextTick()).then(() => {
+      this.toCronRow();
+      this.toReset();
+    });
     this.timer = window.setInterval(() => {
       this.tick = Date.now();
     }, 60000);
@@ -703,6 +708,18 @@ export default defineComponent({
       if (row && window.location.hash === CRON_HASH) {
         row.scrollIntoView({ block: 'center' });
         row.focus({ preventScroll: true });
+      }
+    },
+    /**
+     * "Use the setting again" under the setting "Tracker address" leads here: the check targets at
+     * that address's reset question, as the Matomo row's own button opens them, while it is still
+     * set by hand
+     */
+    toReset(): void {
+      const kind = resetKindOf(window.location.hash);
+      const row = this.rows.find((r) => r.idSite === 0);
+      if (kind && row && (row.trackerSetByHand || []).includes(kind)) {
+        this.openReset(row, kind);
       }
     },
     load(): Promise<void> {
@@ -732,8 +749,8 @@ export default defineComponent({
     },
     /** the button's name with its address's kind: two of them are told apart */
     useAgainLabel(kind: string): string {
-      return `${translate('FeinwerkUptimeMonitor_UiUseSettingAgain')}: ${
-        translate(`FeinwerkUptimeMonitor_UiKind_${kind}`)}`;
+      return translate('FeinwerkUptimeMonitor_UiUseSettingAgainFor',
+        translate(`FeinwerkUptimeMonitor_UiKind_${kind}`));
     },
     /** "Use the setting again": the panel at that address's reset question */
     openReset(row: SiteOverview, kind: string): void {

@@ -123,7 +123,7 @@ final class CheckRunner
             new RollupStore(),
             self::prober($guard),
             new ResponseClassifier(),
-            new DefaultTargets((string) $settings->trackerBaseUrl->getValue(), (string) $settings->loginHost->getValue()),
+            DefaultTargets::fromSettings($settings),
             new DetectionJob($targets),
             new Retention(),
             new IntervalTracker(),

@@ -114,18 +114,13 @@
           :class="`is-${row.certLevel}`"
         >{{ translate('FeinwerkUptimeMonitor_UiCertificateValue', row.cert) }}</span></span>
       </template>
-      <span
+      <!-- a widget shows the hint's first sentence; what to do about it is on the page -->
+      <HintLine
         v-if="row.hint"
-        class="fwum-targets__hint"
-      >{{ keepHyphens(row.hint) }}<template v-if="row.hintHref">{{ ' ' }}<a
-        :href="row.hintHref"
-      >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
-      }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
-        type="button"
-        class="fwum-link-button"
-        :data-fwum-switch="row.key"
-        @click="$emit('switch', row)"
-      >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps') }}</button></template></span>
+        :row="row"
+        :with-action="!widget"
+        @switch="$emit('switch', row)"
+      />
       <!-- the refusal with the way out it names: the panel at this address -->
       <span
         v-if="switchError && switchError.key === row.key"
@@ -148,8 +143,10 @@ import { breakParts, keepHyphens } from './format';
 import {
   aside, keepServer, Side, sideTone, sideWords, speaks, split, uptimeLines, widgetSide,
 } from './sides';
+import HintLine from './HintLine.vue';
 
 export default defineComponent({
+  components: { HintLine },
   props: {
     rows: { type: Array as PropType<AddressRow[]>, required: true },
     /** a refused "Switch to https": its reason, shown at its row */

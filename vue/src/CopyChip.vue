@@ -9,10 +9,10 @@
   it copies ("Copy checkWithInternetFeaturesOff = 1"), and "Copied" is said in a polite region that
   is there, empty, before the click; a second click empties it and fills it again, so screen readers
   say it again. The button itself reads "Copied" once its line is copied. The parent gives the chip
-  its class (fwum-chip, fwum-cron).
+  its class (fwum-chip, fwum-cron). Inline (an address inside a sentence) it is a span.
 -->
 <template>
-  <div>
+  <component :is="inline ? 'span' : 'div'">
     <code>{{ line }}</code>
     <button
       type="button"
@@ -25,7 +25,7 @@
       class="fwum-sr"
       aria-live="polite"
     >{{ announced }}</span>
-  </div>
+  </component>
 </template>
 
 <script lang="ts">
@@ -39,6 +39,8 @@ export default defineComponent({
   props: {
     /** the line, exactly as it is copied */
     line: { type: String, required: true },
+    /** inside a sentence: a span instead of a block */
+    inline: { type: Boolean, default: false },
   },
   data() {
     return {
@@ -65,6 +67,9 @@ export default defineComponent({
     copy(): void {
       const text = this.line;
       const fallback = () => {
+        // the hidden field takes the focus to select its text: give it back to the button
+        // afterwards, so a keyboard user goes on from here
+        const before = document.activeElement as HTMLElement | null;
         const area = document.createElement('textarea');
         area.value = text;
         area.setAttribute('readonly', '');
@@ -78,6 +83,9 @@ export default defineComponent({
           }
         } finally {
           document.body.removeChild(area);
+          if (before && typeof before.focus === 'function') {
+            before.focus({ preventScroll: true });
+          }
         }
       };
       if (navigator.clipboard && window.isSecureContext) {

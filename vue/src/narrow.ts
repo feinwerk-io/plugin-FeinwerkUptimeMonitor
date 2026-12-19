@@ -16,6 +16,12 @@ export const NARROW_PX = 600;
 export const ROWS_PX = 400;
 
 /**
+ * below this width (px) the uptime page puts each strip's uptime under its name (is-tiny): a
+ * dashboard column of a quarter on a laptop leaves no room for both on one line
+ */
+export const TINY_PX = 220;
+
+/**
  * Calls back whether the element is narrower than NARROW_PX, and its width (px), now and whenever
  * its own width changes: a screen follows its own width, not the window's (a dashboard column, a
  * phone). A dashboard reload replaces a widget's HTML without unmounting the app: the observer lets

@@ -260,10 +260,11 @@
     // phones: name and uptime on one line above the strip
     .fwum-strips--page { display: block; }
     .fwum-strips--page .fwum-strips__row--page {
-      // the name stays whole, the uptime takes the rest (its "measured" wraps under the number when needed)
-      display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "name uptime" "strip strip";
-      column-gap: 12px; row-gap: 4px; margin-bottom: 6px;
-      .fwum-strips__name { grid-area: name; white-space: nowrap; overflow-wrap: normal; }
+      // the uptime keeps the room its figure needs, the name takes the rest and wraps when it must (the uptime's
+      // "measured" wraps under the number when needed)
+      display: grid; grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+      grid-template-areas: "name uptime" "strip strip"; column-gap: 12px; row-gap: 4px; margin-bottom: 6px;
+      .fwum-strips__name { grid-area: name; white-space: normal; overflow-wrap: break-word; }
       > .fwum-strip { grid-area: strip; }
       .fwum-strips__uptime { grid-area: uptime; }
     }
@@ -280,8 +281,9 @@
     .fwum-strips--page .fwum-strips__pair { margin-bottom: 6px; }
     .fwum-strips--page .fwum-strips__pair--next { margin-top: 10px; }
     .fwum-strips--page .fwum-strips__head {
-      display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "name uptime"; column-gap: 12px;
-      .fwum-strips__name { grid-area: name; white-space: nowrap; overflow-wrap: normal; }
+      display: grid; grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+      grid-template-areas: "name uptime"; column-gap: 12px;
+      .fwum-strips__name { grid-area: name; white-space: normal; overflow-wrap: break-word; }
       .fwum-strips__uptime { grid-area: uptime; }
     }
     .fwum-strips--page .fwum-strips__head--lane { margin-top: 2px; .fwum-strips__name { line-height: 1.25; } }
@@ -292,6 +294,19 @@
     }
     .fwum-legend { margin-left: 0; }
   });
+  // a dashboard column narrower than about 220 px (the class is-tiny, from the element's own width): the uptime under the
+  // name, each with the whole width, so neither the name nor the figure is cut
+  &.is-tiny {
+    .fwum-strips--page .fwum-strips__row--page {
+      grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "uptime" "strip"; row-gap: 2px;
+    }
+    .fwum-strips--page .fwum-strips__row--lane { grid-template-areas: "strip" "name" "uptime"; }
+    .fwum-strips--page .fwum-strips__head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "uptime"; }
+    .fwum-strips--page .fwum-strips__uptime { min-width: 0; text-align: left; }
+    // the freshness wraps at its spaces, the quiet icons stay together after it: one unit would cross the edge
+    .fwum-fresh { max-width: 100%; white-space: normal; }
+    .fwum-tools { display: inline-block; white-space: nowrap; }
+  }
   .fwum-strip { position: relative; }
   .fwum-strip__cells {
     display: flex; gap: 2px; height: 28px; list-style: none; margin: 0; padding: 0;
@@ -471,6 +486,8 @@
     td.label.fwum-subrow__side {
       padding-left: 15px; font-size: 0.92em; color: var(--fwum-muted); white-space: nowrap;
     }
+    // the outside's hint under the sub-row's name, in line with it: it wraps in the column, in the hint's own size
+    td.label.fwum-subrow__side .fwum-subrow__hint { padding-left: 0; font-size: 1em; white-space: normal; }
   }
   // outages in the same look, every column text and left-aligned
   .fwum-table-wrap table.fwum-outages__table.dataTable {
@@ -521,6 +538,8 @@
   // "Earlier today": the bracket stays with the time, the time button without the link buttons' margin
   .fwum-answer__earlier .fwum-keep { white-space: nowrap; }
   .fwum-answer__earlier .fwum-link-button { margin: 0; }
+  // the names of the addresses are long words: in a narrow dashboard column they break inside
+  .fwum-answer__earlier { overflow-wrap: anywhere; }
 
   // the widgets' compact list
   .fwum-targets {
@@ -531,8 +550,8 @@
     }
     // an address wraps at its <wbr> after dots and slashes; a word breaks only when it alone is too wide
     .fwum-targets__label { font-weight: 600; min-width: 0; overflow-wrap: break-word; }
-    // the hint and a refusal each on a line of their own, both past the dot
-    .fwum-targets__hint, .fwum-switch-error { flex: 1 0 100%; min-width: 0; }
+    // the hint and a refusal each on a line of their own, both past the dot (the indent inside the row's width)
+    .fwum-targets__hint, .fwum-switch-error { flex: 1 0 100%; min-width: 0; box-sizing: border-box; }
     // response, uptime and certificate as one unit on the right: beside a short address, or as a whole on the next
     // line. A unit wider than the row wraps between its values, each line at the right edge ("HTTP status 503" with its
     // own certificate in a quarter column): a state text that does not fit beside the numbers takes its own line ("No
@@ -600,6 +619,8 @@
   .fwum-link-button {
     margin: 0 6px 0 2px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
     color: ~"var(--theme-color-link, #1976d2)"; text-decoration: underline;
+    // a button centres a wrapped line: as the text around it
+    text-align: inherit;
     // Matomo 5.0 takes the outline off buttons: an own ring for the keyboard, like the strip cells
     &:focus { outline: none; }
     &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 2px; border-radius: 2px; }
@@ -620,6 +641,12 @@
 }
 // the page's chip under its hint, in the hint's size
 .fwum-page .fwum-internet-note .fwum-chip { margin: 4px 0 0; font-size: 0.9em; }
+// an address to copy inside a hint's sentence: a small chip in the line, its Copy button no taller than the text
+.fwum-page .fwum-targets__hint .fwum-chip--inline {
+  display: inline-flex; gap: 4px; max-width: 100%; margin: 1px 0; vertical-align: baseline;
+  code { padding: 0 4px; }
+  .btn { height: auto; min-height: 0; padding: 0 6px; font-size: 0.92em; line-height: 1.6; }
+}
 
 // the reload icon turns while a check runs
 @keyframes fwum-spin { to { transform: rotate(360deg); } }
@@ -682,6 +709,8 @@
   .fwum-admin__containers { display: block; white-space: normal; font-weight: normal; margin-top: 2px; }
   // the setting "Tracker address" is not used while the tracker is set by hand
   .fwum-admin__byhand { display: block; white-space: normal; font-weight: normal; margin-top: 2px; font-size: 0.9em; }
+  // its button follows the sentence after a space; on a line of its own it starts at the line's start
+  .fwum-admin__byhand .fwum-link-button { margin: 0; }
   // phones, stacked rows: the name with its pencil, the status, then certificate and last check (muted)
   .fwum-admin__list {
     list-style: none; margin: 8px 0 0; padding: 0;

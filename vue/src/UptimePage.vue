@@ -32,7 +32,8 @@
   <div
     class="fwum-page"
     :class="[`fwum-page--${config.variant}`, {
-      'fwum-page--in-widget': config.inWidget, 'is-narrow': narrow, 'is-past': !!past,
+      'fwum-page--in-widget': config.inWidget, 'is-narrow': narrow, 'is-tiny': tiny,
+      'is-past': !!past,
     }]"
     :lang="config.language || undefined"
     @click="onDayClick"
@@ -191,6 +192,7 @@
                 earlierToday.lead }}<button
                 type="button"
                 class="fwum-link-button fwum-answer__count"
+                :title="translate('FeinwerkUptimeMonitor_UiShowInOutageList')"
                 @click="showOutage(earlierToday.key)"
               >{{ earlierToday.link }}</button></template><template
                 v-else
@@ -672,19 +674,12 @@
                         :key="p"
                       >{{ part }}<wbr></template></span>
                     </span>
-                    <span
-                      v-if="row.hint"
-                      class="fwum-targets__hint"
-                    >{{ keepHyphens(row.hint) }}<template v-if="row.hintHref">{{ ' ' }}<a
-                      :href="row.hintHref"
-                    >{{ translate('FeinwerkUptimeMonitor_UiHintChangeAddress')
-                    }}</a></template><template v-if="row.hintEdit">{{ ' ' }}<button
-                      type="button"
-                      class="fwum-link-button"
-                      :data-fwum-switch="row.key"
-                      @click="switchToHttps(row)"
-                    >{{ translate('FeinwerkUptimeMonitor_UiHintSwitchHttps')
-                    }}</button></template></span>
+                    <!-- the outside's hint of a split row stands under its sub-row -->
+                    <HintLine
+                      v-if="row.hint && !hintUnderSide(row)"
+                      :row="row"
+                      @switch="switchToHttps(row)"
+                    />
                     <!-- the refusal with the way out it names: the panel at this address -->
                     <span
                       v-if="switchError && switchError.key === row.key"
@@ -761,10 +756,15 @@
                   class="fwum-subrow"
                   :class="{ 'fwum-subrow--last': n === (splitOf(row) || []).length - 1 }"
                 >
-                  <!-- the address first, for screen readers -->
+                  <!-- the address first, for screen readers; the side's own hint under its name -->
                   <td class="label fwum-subrow__side"><span class="fwum-sr">{{
                     row.label }}{{ side.tooLarge ? '' : ', ' }}</span>{{
-                    side.tooLarge ? '' : sideName(side) }}</td>
+                    side.tooLarge ? '' : sideName(side) }}<HintLine
+                    v-if="row.hint && hintUnderSide(row) && side.key === row.hintSide"
+                    :row="row"
+                    class="fwum-subrow__hint"
+                    @switch="switchToHttps(row)"
+                  /></td>
                   <td
                     v-if="!past"
                     class="column fwum-targets__text"
@@ -982,7 +982,7 @@ import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
 } from './sides';
-import { observeNarrow, ROWS_PX } from './narrow';
+import { observeNarrow, ROWS_PX, TINY_PX } from './narrow';
 import { ownsDashboardCard, watchDashboardCard } from './cardPlace';
 import { INTERNET_LINE } from './configLines';
 import {
@@ -998,6 +998,7 @@ import HourStrip from './HourStrip.vue';
 import TrackerStrip from './TrackerStrip.vue';
 import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
+import HintLine from './HintLine.vue';
 
 type Row = AddressRow;
 
@@ -1137,6 +1138,21 @@ interface Vantage {
   tooLarge: boolean;
   /** the note of a current result that cannot check the address, else null */
   note: string | null;
+  /**
+   * a current result for which nothing was sent (the server's PHP, Matomo's internet features, a
+   * name only PHP's intl converts): no check. Known also without the note, which only users with
+   * admin access read: such a result is the only one that cannot be checked without an error
+   */
+  sentNothing: boolean;
+  /**
+   * a current result that cannot be checked for a reason the general one (firewall, private
+   * address, password) does not fit: nothing sent, or a file too large to read (its note). An
+   * answer with the wrong content and no note is either a container too large whose note this
+   * user does not read (ScreenConfig.notes), or an address found on the website that answered
+   * with the wrong content before it was ever confirmed: without the notes it counts as an own
+   * reason, since it may be the first; with them it is the second and keeps the general reason
+   */
+  ownReason: boolean;
   /** why the outside cannot check it (its cell's tooltip); '' otherwise */
   title: string;
   /** the server's short reason it sends nothing for it (shortReason); '' */
@@ -1235,6 +1251,7 @@ export default defineComponent({
     TrackerStrip,
     TargetList,
     CopyChip,
+    HintLine,
   },
   props: {
     config: { type: Object as PropType<ScreenConfig>, required: true },
@@ -1248,6 +1265,8 @@ export default defineComponent({
       narrow: false,
       /** narrower than ROWS_PX: the Matomo widget's figures as rows */
       slim: false,
+      /** narrower than TINY_PX: each strip's uptime under its name (is-tiny) */
+      tiny: false,
       /** what screen readers hear about a check: that it runs, then the new freshness */
       announce: '',
       resize: null as ResizeObserver | null,
@@ -1986,6 +2005,8 @@ export default defineComponent({
      */
     nowExtras(): NowExtra[] {
       const out: NowExtra[] = [];
+      // every hint the page shows today, the outside's too (the admin overview counts only the
+      // server's: those ask the owner of the Matomo server); only users with admin access get hints
       const hints = this.isPage && this.past
         ? this.groups.flatMap((g) => g.rows).filter((r) => r.hinted).length : 0;
       if (hints) {
@@ -2411,10 +2432,11 @@ export default defineComponent({
      * the general reasons (firewall, private address, password) and the link to allow private
      * addresses fit: not for a container too large, nor where nothing was sent (the server's PHP,
      * Matomo's internet features: the admin page and the internet line say why), nor for a name
-     * that needs PHP's intl (its own reason)
+     * that needs PHP's intl (its own reason); users without the notes get no general reason for
+     * these either (serverOwnReason)
      */
     notCheckableExplained(): boolean {
-      return this.notCheckableRows.some((r) => !r.tooLarge
+      return this.notCheckableRows.some((r) => !r.tooLarge && !r.serverOwnReason
         && !NOT_EXPLAINED.includes(r.serverNote || ''));
     },
     /** a name only PHP's intl converts safely, on a server without it: its own reason */
@@ -2564,6 +2586,7 @@ export default defineComponent({
       this.resize = observeNarrow(this.$el, (narrow, width) => {
         this.narrow = narrow;
         this.slim = width < ROWS_PX;
+        this.tiny = width < TINY_PX;
       });
       this.cardHere = ownsDashboardCard(this.$el);
       // a widget minimised or restored, added or removed: every widget decides again, so the
@@ -2615,7 +2638,8 @@ export default defineComponent({
     /**
      * Why the server sends nothing for an address, in a few words. The server's configuration for
      * super users only, never in an embed: everyone else reads that the checks are switched off,
-     * and nothing about PHP. A name that needs intl: for everyone, as its reason behind "Why?" is.
+     * and nothing about PHP. A name that needs intl: for everyone who reads the note (admins of
+     * the website, super users for Matomo's own addresses), as its reason behind "Why?" is.
      */
     shortReason(note: string | null): string {
       if (note === 'needs_intl') {
@@ -2879,6 +2903,8 @@ export default defineComponent({
           if (answer.locked) {
             this.checkNote = translate(quiet ? 'FeinwerkUptimeMonitor_UiCheckLater'
               : 'FeinwerkUptimeMonitor_UiCheckBusy');
+            // nothing checked: the hidden status no longer says "Checking", the note says why
+            this.announce = '';
             return undefined;
           }
           return containersToo ? api.checkNow(this.config.idSite) : answer;
@@ -2897,8 +2923,10 @@ export default defineComponent({
           });
         })
         .catch((e: unknown) => {
-          // e.g. "once a minute": said here, next to the button
+          // e.g. "once a minute": said here, next to the button; the hidden status no longer says
+          // "Checking"
           this.checkNote = quiet ? translate('FeinwerkUptimeMonitor_UiCheckLater') : errorText(e);
+          this.announce = '';
         })
         .finally(() => {
           this.checking = false;
@@ -3027,7 +3055,15 @@ export default defineComponent({
       // an address this server never checks: not checkable before its first check too (no time)
       const local = target.states.local || (target.serverRefuses ? REFUSED : undefined);
       const twoSided = this.showOutside;
-      const server = this.vantage(local, of('local'), twoSided);
+      // one of Matomo's own addresses: its interface, tracker and JavaScript tracker, and a Tag
+      // Manager container on Matomo's default address (Target::isInstanceAddress())
+      const instance = MATOMO_KINDS.includes(target.kind)
+        || (target.kind === CONTAINER && target.urlSource === 'default');
+      // whether this user reads the notes the page guesses from: Matomo's own come from idSite 0; a
+      // container's size (too_large) is for the website's admins also on Matomo's address
+      const notes = this.config.notes ? this.config.notes[MATOMO_KINDS.includes(target.kind)
+        ? 'matomo' : 'site'] : true;
+      const server = this.vantage(local, of('local'), twoSided, false, notes);
       const outside = sides ? this.vantage(target.states.external, of('external'), true, true) : null;
       // an address the outside cannot check (a private address, a port it does not check) adds
       // nothing to the dot, the answer and the freshness; its cell still says so
@@ -3089,7 +3125,8 @@ export default defineComponent({
       }
       // a past day's address says nothing about now: there the "Now" line counts the hints; the
       // Matomo server's hint first (it may ask for a change), else what the outside found
-      const hint = hintOf(local) || (sides ? outsideHintOf(target.states.external) : null);
+      const hint = hintOf(local) || (sides ? outsideHintOf(target.states.external,
+        this.config.external?.firstAddresses || [], this.config.language, instance) : null);
       const row: AddressRow = {
         key: target.targetKey,
         label: targetLabel(target),
@@ -3107,14 +3144,17 @@ export default defineComponent({
         certDays: target.certificate ? target.certificate.daysLeft : null,
         // the newer of the two sides' current results; a result of the server that sent nothing is
         // no check
-        checkedAt: [NOTHING_SENT.includes(server.note || '') ? '' : server.checkedAt,
+        checkedAt: [server.sentNothing ? '' : server.checkedAt,
           counted ? counted.checkedAt : ''].sort().pop() || '',
         host: hostOf(target.url),
         // a past day's dot follows that day's uptime: all of it, part of it, nothing measured
         dayOutcome,
         tooLarge: server.tooLarge,
         serverNote: server.note,
+        serverOwnReason: server.ownReason,
         hint: !this.past && hint ? hint.text : '',
+        hintAction: !this.past && hint ? hint.action : [],
+        hintSide: !this.past && hint ? hint.side : undefined,
         hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
         hintEdit: !this.past && !!hint && hint.change && this.config.isAdmin
           && !this.config.embedded && target.urlSource !== 'default',
@@ -3136,6 +3176,7 @@ export default defineComponent({
           textTitle: undefined,
           uptime: '',
           hint: '',
+          hintAction: [],
           hintHref: '',
           hintEdit: false,
           // with results from outside the cells read the sides: both wait for the new address too
@@ -3158,6 +3199,7 @@ export default defineComponent({
       uptime: UptimeRow | undefined,
       short = false,
       fromOutside = false,
+      notes = true,
     ): Vantage {
       const { language, timezone } = this.config;
       let outcome = state ? state.outcome : 'none';
@@ -3181,7 +3223,10 @@ export default defineComponent({
           : 'FeinwerkUptimeMonitor_UiNotCheckable');
         // the server's short reason; with both sides on the screen in its own field (sides.ts
         // sideWords), so the sides agree and split as before
-        reason = fromOutside ? '' : this.shortReason(state.note);
+        // a note withheld from this user: when nothing was sent and the page says that Matomo's
+        // internet features are off, the short reason says so as the page does
+        const withheldOff = state.note === null && state.error === null && this.config.internetOff;
+        reason = fromOutside ? '' : this.shortReason(withheldOff ? 'internet_off' : state.note);
         if (reason && !short) {
           words = translate('FeinwerkUptimeMonitor_UiNotCheckableCause', reason);
         }
@@ -3211,6 +3256,11 @@ export default defineComponent({
         tooLarge: !!state && !state.stale && state.outcome === 'not_checkable'
           && state.note === 'too_large',
         note: state && !state.stale && state.outcome === 'not_checkable' ? state.note : null,
+        sentNothing: !fromOutside && !!state && !state.stale && state.outcome === 'not_checkable'
+          && (NOTHING_SENT.includes(state.note || '') || state.error === null),
+        ownReason: !fromOutside && !!state && !state.stale && state.outcome === 'not_checkable'
+          && (NOT_EXPLAINED.includes(state.note || '') || state.note === 'too_large'
+            || state.error === null || (!notes && state.error === 'content')),
         title,
         reason,
       };
@@ -3280,6 +3330,14 @@ export default defineComponent({
      */
     splitOf(row: Row): Side[] | null {
       return this.showOutside && row.outside ? split(row.server, row.outside, !!this.past) : null;
+    },
+    /**
+     * the hint of a row the sides disagree on belongs to the side that found it: the outside's
+     * under the sub-row "Outside", as the narrow list puts it after "from outside"; the server's
+     * (it may ask to change the address) stays under the address
+     */
+    hintUnderSide(row: Row): boolean {
+      return row.hintSide === 'outside' && !!this.splitOf(row);
     },
     /** a sub-row's name, "Matomo server" or "Outside" (the server's name whole) */
     sideName(side: Side): string {

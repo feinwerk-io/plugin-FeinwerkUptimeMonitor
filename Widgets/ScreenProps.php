@@ -17,6 +17,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoLine;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Report\NoteAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\Freshness;
@@ -65,6 +66,9 @@ final class ScreenProps
             // the page as a dashboard widget or an embed: Matomo's widget frame has no padding of its own
             'inWidget' => $variant === 'page' && ($onDashboard || $embedded),
             'isSuperUser' => Piwik::hasUserSuperUserAccess(),
+            // whether getStatus gives this user the notes of the website's addresses and of Matomo's own (NoteAccess): without
+            // them a missing note says nothing, so the screens guess no reason
+            'notes' => ['site' => $idSite > 0 && NoteAccess::shown($idSite), 'matomo' => NoteAccess::shown(0)],
             'isAdmin' => $idSite > 0 && Piwik::isUserHasAdminAccess($idSite),
             // anonymous visitors of a public dashboard see the website only, not Matomo's own health
             'isAnonymous' => Piwik::isUserIsAnonymous(),
@@ -125,9 +129,12 @@ final class ScreenProps
      * screens, which never read it). resultsAt: when its latest results arrived (null: none yet, or it does not say;
      * the admin page only, like alerts). sidesMargin: how much newer (seconds) one side's result must be than the start
      * of the other side's failure to count (Freshness::sidesMargin(), the same as getSitesOverview; vue/src/sides.ts).
+     * firstAddresses: the outside service's first source addresses, which the hint of a website that blocks them names
+     * with a copy chip each; only for admins of the website and super users while the source is active (the hint goes
+     * out only to them), else empty.
      *
      * @param string $variant page|matomo|site|admin
-     * @return array{active: bool, name: string, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, sidesMargin: int}|null
+     * @return array{active: bool, name: string, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, sidesMargin: int, firstAddresses: list<string>}|null
      */
     private static function external(int $idSite, string $variant): ?array
     {
@@ -152,6 +159,7 @@ final class ScreenProps
                 'alerts' => $variant === 'admin' && $active !== null && $active['alerts'],
                 'resultsAt' => $variant === 'admin' ? ($source['resultsAt'] ?? null) : null,
                 'sidesMargin' => Freshness::sidesMargin(),
+                'firstAddresses' => $admin && $active !== null ? $active['firstAddresses'] : [],
             ];
         } catch (\Throwable $e) {
             return null;

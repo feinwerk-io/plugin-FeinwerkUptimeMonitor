@@ -1,5 +1,32 @@
 # Changelog
 
+## 5.14.0
+
+- Hints about an address (for example that only https works or that one IP address does not work), and the reason the
+  check itself found why an address cannot be checked (for example a Tag Manager container too large to read), show
+  only to users with admin access to the website, for Matomo's own addresses (also Tag Manager containers on Matomo's
+  address, except the hint that a container is too large) only to super users. Users with view access and anonymous
+  viewers see the state without them, on every screen and in the API. Feinwerk Sentinel's check U05 (an IP address of
+  the website does not work) follows Sentinel's own access rules.
+- With checks from outside: when a website seems to block the first address of the Feinwerk Uptime service, the hint
+  names those addresses (IPv4 and IPv6), each with a copy button, and says to allow them in the website's firewall, for Matomo's own addresses in
+  the firewall in front of Matomo (with Feinwerk Uptime Monitor Pro versions that give these addresses). The dashboard
+  widgets show the hint's first sentence only.
+- With checks from outside: in the table of Visitors > Uptime, the outside's hint stands under the row "Outside" when
+  the two sides show different values.
+- The question before resetting one of Matomo's own addresses names the address checked afterwards and where it comes
+  from (the setting "Tracker address" or Matomo's own address); for a switched-off address, that it is used once the
+  address is switched on. Right after a reset the check targets show that address. The API's `getTargets` gives it as
+  `resetUrl` and `resetFrom`.
+- When the tracker endpoint or the JavaScript tracker is set by hand, a line of its own under the setting "Tracker
+  address" names which one, with a link "Use the setting again" that opens the check targets at its reset question.
+- In narrow dashboard columns the names of the strips wrap and their uptime keeps its room; below about 220 px the
+  uptime stands under the name, and the time of the last check wraps, so nothing is cut at the widget's edge.
+- After a refused reset the focus returns to the question's Reset button; after a refused "Check now" screen readers no
+  longer hear "Checking". The count in "Earlier today" says that it leads to the outage list.
+- The help texts of "Slow tracker" and "Certificate warning" no longer repeat the default value that Matomo shows below
+  them. On the admin page the button "Use the setting again" starts at the line's start when it wraps.
+
 ## 5.13.0
 
 - With a cron job every minute, a failed check before a short pause (for example while the daily work runs) counts for

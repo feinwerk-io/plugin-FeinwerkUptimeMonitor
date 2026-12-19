@@ -17,6 +17,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\BadRequest;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\InvalidParameter;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\Params;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Report\NoteAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CheckRunner;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\CronLine;
@@ -121,7 +122,14 @@ class API extends \Piwik\Plugin\API
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
      *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
-     *               ipv4_connect|ipv6_tls|ipv6_connect|source_blocked|null (protected:
+     *               ipv4_connect|ipv6_tls|ipv6_connect|source_blocked|null (local and from outside only for users with
+     *               admin access to the website; for Matomo's own addresses, idSite 0 and the Tag Manager containers on
+     *               Matomo's default address, only for super users, except too_large, which the website's admins read;
+     *               each note goes to whoever can act on it: the website's admins change its addresses and containers,
+     *               super users the Matomo server; null for everyone else, anonymous viewers
+     *               too, also where a note exists. error and httpStatus stay for every viewer, so a result that sent
+     *               nothing (not_checkable with error null) or a password (http_status 401 or 403) still shows as such.
+     *               protected:
      *               behind a password or bot protection; too_large: a Tag Manager container larger than 4 MB, not read
      *               whole, so not checkable; php_disabled: not checkable, the server's PHP disables functions the check
      *               needs, nothing was requested, see disabledPhpFunctions; internet_off: not checkable, Matomo's
@@ -147,7 +155,7 @@ class API extends \Piwik\Plugin\API
         $report = new UptimeReport();
 
         return [
-            'targets' => $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess()),
+            'targets' => $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess(), NoteAccess::forSite($idSite)),
             'processing' => $idSite === 0 ? $report->processingLastHour() : null,
             // the server's PHP configuration: super users only
             'disabledPhpFunctions' => Piwik::hasUserSuperUserAccess() ? CheckRunner::disabledPhpFunctions() : [],
@@ -405,20 +413,31 @@ class API extends \Piwik\Plugin\API
 
     /**
      * The check targets of a website (idSite 0: Matomo's interface, tracker endpoint and JavaScript tracker) and the
-     * addresses found on the website that were only suggested, not adopted.
+     * addresses found on the website that were only suggested, not adopted. For Matomo's own addresses also what a reset
+     * (deleteTarget) would check from the next run on, so a client can say it before the reset.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance (URLs of idSite 0 only for super users)
      * @return array {targets: list of {targetKey: string, kind: string, url: string|null, urlSource:
-     *               default|detected|manual, enabled: bool, lastCheckedAt: ISO time|null}, suggestions: list of
-     *               {idSite: int, key: string, kind: string, url: string}}
+     *               default|detected|manual, enabled: bool, lastCheckedAt: ISO time|null, resetUrl: string|null (idSite 0
+     *               ui, tracker and js, super users only: the address a reset brings back, the one the next sync of
+     *               Matomo's own addresses writes; normally the current url while urlSource is default, but right after
+     *               a reset, or after Matomo's address or the setting changed, url still holds the old one until the
+     *               next check run; checked only while the target is switched on; null for every other target and user,
+     *               and when it cannot be read),
+     *               resetFrom: setting|matomo|null (where resetUrl comes from: setting = the setting "Tracker address"
+     *               (trackerBaseUrl, tracker and js while it is set), matomo = Matomo's own address; null with resetUrl
+     *               null)}, suggestions: list of {idSite: int, key: string, kind: string, url: string}}
      */
     public function getTargets($idSite)
     {
         $idSite = $this->viewableSite($idSite);
         $withUrls = $idSite > 0 || Piwik::hasUserSuperUserAccess();
+        $reset = $idSite === 0 && $withUrls ? self::resetUrls() : [];
         $targets = [];
         foreach ((new TargetStore())->forSite($idSite) as $target) {
-            $targets[] = self::targetRow($target, $withUrls);
+            $to = $idSite === 0 ? ($reset[$target->kind] ?? null) : null;
+            $targets[] = self::targetRow($target, $withUrls)
+                + ['resetUrl' => $to['url'] ?? null, 'resetFrom' => $to['from'] ?? null];
         }
 
         // Matomo's own addresses, also found ones, only for super users
@@ -591,7 +610,9 @@ class API extends \Piwik\Plugin\API
      * @return array {locked: bool (another check run is going; nothing done), results: list of {targetKey: string,
      *               outcome: up|down|not_checkable, error: string|null, note:
      *               protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
-     *               ipv4_connect|ipv6_tls|ipv6_connect|null (as in getStatus;
+     *               ipv4_connect|ipv6_tls|ipv6_connect|null (as in getStatus: for users with admin access to the website,
+     *               which this method requires; the notes of Matomo's own addresses, also its Tag Manager containers on
+     *               Matomo's default address, only for super users;
      *               php_disabled: the server's PHP disables functions the check needs, named by getStatus
      *               disabledPhpFunctions; internet_off: Matomo's internet features are off, nothing was sent, see
      *               getStatus internetFeaturesOff; needs_intl: the host needs PHP's intl extension; https_redirect: up
@@ -615,17 +636,19 @@ class API extends \Piwik\Plugin\API
             Option::set($option, (string) time());
         }
         // after the run: on the very first one, the run itself creates the default targets
-        $keys = [];
+        $targets = [];
         foreach ((new TargetStore())->forSite($idSite) as $target) {
-            $keys[$target->id] = $target->key;
+            $targets[$target->id] = $target;
         }
         $results = [];
+        $notes = NoteAccess::forSite($idSite);
         foreach ($report->results as $result) {
+            $target = $targets[$result->idTarget] ?? null;
             $results[] = [
-                'targetKey' => $keys[$result->idTarget] ?? (string) $result->idTarget,
+                'targetKey' => $target !== null ? $target->key : (string) $result->idTarget,
                 'outcome' => $result->outcome,
                 'error' => $result->error,
-                'note' => $result->note,
+                'note' => $target !== null ? $notes->note($target, $result->note) : null,
                 'httpStatus' => $result->status,
                 'responseMs' => (int) ($result->timings['total'] ?? 0),
             ];
@@ -737,14 +760,16 @@ class API extends \Piwik\Plugin\API
      * A source counts as delivering when active is true and reachedAt lies within the last 2 hours; only then do
      * getStatus, getCertificates and getSitesOverview include its results. Over HTTP Matomo cuts the list at 100 rows unless
      * the request names filter_limit (-1 = all rows). Users with admin access to a website (or super users) get every
-     * source; other users only the one that delivers, without settingsUrl, alerts and resultsAt (null, false, null), as
-     * the screens show it; anonymous users none (an error).
+     * source; other users only the one that delivers, without settingsUrl, alerts, resultsAt and firstAddresses (null,
+     * false, null, []), as the screens show it; anonymous users none (an error).
      *
      * @return array list of {name: string, active: bool (licensed and delivering), reachedAt: ISO time|null (when it
      *               last reached its service, also to send settings), settingsUrl: string|null (its settings page,
      *               relative to Matomo), alerts: bool (it sends alerts for outages itself; false when it does not say),
      *               resultsAt: ISO time|null (when its latest results arrived; null before the first ones or when it
-     *               does not say)}
+     *               does not say), firstAddresses: list of string (the IP addresses its service checks from first,
+     *               IPv4 first, at most 4; a website that blocks them is reached only through the service's second
+     *               address, the note source_blocked of getStatus; empty when the source does not say)}
      */
     public function getExternalSources()
     {
@@ -756,7 +781,9 @@ class API extends \Piwik\Plugin\API
         }
         $active = ExternalResults::activeOf($sources, time());
 
-        return $active === null ? [] : [['settingsUrl' => null, 'alerts' => false, 'resultsAt' => null] + $active];
+        $hidden = ['settingsUrl' => null, 'alerts' => false, 'resultsAt' => null, 'firstAddresses' => []];
+
+        return $active === null ? [] : [$hidden + $active];
     }
 
     /**
@@ -974,6 +1001,21 @@ class API extends \Piwik\Plugin\API
             'enabled' => $target->enabled,
             'lastCheckedAt' => $target->lastCheckedAt !== null ? UptimeReport::iso((int) strtotime($target->lastCheckedAt . ' UTC')) : null,
         ];
+    }
+
+    /**
+     * Matomo's own addresses as a reset brings them back (DefaultTargets::instanceUrls(), built from the settings as the
+     * check runs build it); empty when they cannot be read.
+     *
+     * @return array<string, array{url: string, from: string}>
+     */
+    private static function resetUrls(): array
+    {
+        try {
+            return DefaultTargets::fromSettings(new SystemSettings())->instanceUrls();
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /** what a new target needs to know: Matomo's host (a tracker on it is Matomo's own) */

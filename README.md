@@ -257,6 +257,11 @@ Two findings are hints under the address, not outages:
   a changed or added address is checked at once. Its
   certificate is checked too.
 
+These hints, and the reason the check itself found why an address cannot be checked (for example a Tag Manager container
+too large to read), show only to users with admin access to the website; for Matomo's own addresses only to super users.
+Users with view access and anonymous viewers of a public website see the address's state without them. Feinwerk
+Sentinel's check U05 (an IP address of the website does not work) follows Sentinel's own access rules.
+
 ### Alerts through Feinwerk Sentinel
 
 With Feinwerk Sentinel 5.0.0 or newer installed, five checks appear in its settings (an older Sentinel gets none, and
@@ -295,7 +300,12 @@ part inside the requested period (`startInPeriod`, `durationInPeriodSeconds`): a
 of `getSitesOverview` the level of its soonest certificate (`certificateLevel`: ok, warning, critical or expired).
 `getStatus` says for each address whether the Matomo server never checks it (`serverRefuses`, for example a private
 address while private addresses are not allowed in the settings): such an address is not checkable from the moment it
-is set. With `idSite=0` its `processing` names the last hour's processing time of tracking requests together with the
+is set. The `note` of a state (what to correct at an address, or why it cannot be checked) goes only to users with
+admin access to the website, for Matomo's own addresses (`idSite=0`, and Tag Manager containers on Matomo's address,
+except the note that a container is too large) only to super users; everyone else reads `null`, in `getStatus` and
+`checkNow`. `error` and `httpStatus` stay for everyone. `getTargets` with `idSite=0` names for super users what a reset of one of Matomo's own
+addresses (`deleteTarget`) checks from the next run on (`resetUrl`) and where it comes from (`resetFrom`: `setting` for
+the setting "Tracker address", `matomo` for Matomo's own address). For `idSite=0` the `processing` of `getStatus` names the last hour's processing time of tracking requests together with the
 setting "Slow tracker from (ms)" (`limitMs`) and whether the screens show it in the warning colour (`slow`: the median
 above the limit, from 20 measured requests on). For super users it also names the PHP functions the latest check run did not find (`disabledPhpFunctions`, for
 example `curl_exec` on a server whose php.ini lists it under `disable_functions`): until they are allowed again, the

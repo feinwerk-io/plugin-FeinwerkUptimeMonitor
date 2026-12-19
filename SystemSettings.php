@@ -42,11 +42,22 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     public $certWarningDays;
 
     /**
-     * Lines for the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in the check
-     * targets: which address is set by hand (the setting is not used for it) and where one click uses the setting again.
-     * Matomo builds the field only for the settings form and for saving, so the queries cost nothing elsewhere.
+     * Administration > Diagnostic > Uptime Monitor at the reset question of one of Matomo's own addresses, followed by
+     * its kind (tracker or js): the admin page opens it once its list has loaded (vue/src/links.ts RESET_HASH, the same
+     * form as Matomo's anchors "#/id").
      */
-    private static function trackerSetByHand(): string
+    public const RESET_LINK = 'index.php?module=FeinwerkUptimeMonitor&action=admin#/fwum-reset-';
+
+    /**
+     * The inline help of the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in
+     * the check targets: one line per address, which kind is set by hand (the setting is not used for it), and the link
+     * "Use the setting again" to its reset question on the admin page. HTML, as Matomo shows inline help (sanitized,
+     * from 5.0.0 on). Only the plugin's own texts and a fixed link go in, never the address itself: Matomo's JSON
+     * answer decodes HTML entities before the browser reads the HTML, so an escaped address (one a website's HTML can
+     * suggest) would arrive as markup. The address shows in the check targets. Null without such an address. Matomo
+     * builds the field only for the settings form and for saving, so the queries cost nothing elsewhere.
+     */
+    private static function trackerSetByHand(): ?string
     {
         try {
             $store = new Store\TargetStore();
@@ -54,15 +65,27 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
             foreach ([Check\Kind::TRACKER, Check\Kind::JS] as $kind) {
                 $target = $store->get(0, $kind);
                 if ($target !== null && $target->enabled && $target->urlSource !== Store\TargetStore::SOURCE_DEFAULT) {
-                    $lines[] = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseByHand',
-                        [Piwik::translate('FeinwerkUptimeMonitor_UiKind_' . $kind), $target->url]);
+                    $name = Piwik::translate('FeinwerkUptimeMonitor_UiKind_' . $kind);
+                    $again = Piwik::translate('FeinwerkUptimeMonitor_UiUseSettingAgain');
+                    $state = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseByHand', [$name]);
+                    // the link's name with the address's kind: two such links are told apart, as on the admin page
+                    $link = self::html(self::RESET_LINK . $kind);
+                    $label = self::html(Piwik::translate('FeinwerkUptimeMonitor_UiUseSettingAgainFor', [$name]));
+                    $lines[] = self::html($state) . ' <a href="' . $link . '" aria-label="' . $label . '">'
+                        . self::html($again) . '</a>';
                 }
             }
         } catch (\Throwable $e) {
-            return '';
+            return null;
         }
 
-        return $lines === [] ? '' : ' ' . implode(' ', $lines) . ' ' . Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseAgain');
+        return $lines === [] ? null : implode('<br>', $lines);
+    }
+
+    /** the plugin's own text for HTML: also quotes, so it is safe inside an attribute */
+    private static function html(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     protected function init()
@@ -71,7 +94,9 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
 
         $this->trackerBaseUrl = $this->makeSetting('trackerBaseUrl', '', FieldConfig::TYPE_STRING, function (FieldConfig $field) {
             $field->title = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBase');
-            $field->description = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseHelp') . self::trackerSetByHand();
+            $field->description = Piwik::translate('FeinwerkUptimeMonitor_SettingTrackerBaseHelp');
+            // an address set by hand: its own line under the help, with the way back to the setting
+            $field->inlineHelp = self::trackerSetByHand();
             $field->uiControl = FieldConfig::UI_CONTROL_URL;
             $field->validate = static function ($value): void {
                 if (!Input\TrackerBase::isValid((string) $value)) {

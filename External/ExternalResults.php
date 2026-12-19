@@ -31,7 +31,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\ContainerSource;
  * false when the entry does not say) and resultsAt (when its latest results arrived; null when the entry does not
  * say); the event EVENT_TARGETS_CHANGED; endOutages() (also forgets the latest state from outside of those targets,
  * except a not_checkable one); isActive(), activeOf() and activeSource(). writeIncidents() never opens again an
- * outage that has ended here. The VERSION 1 methods keep their parameters.
+ * outage that has ended here. The VERSION 1 methods keep their parameters. Added later within VERSION 2, optional for
+ * the source: firstAddresses in sources(), the outside service's first source addresses, which the hint of a result
+ * with the note source_blocked names (an entry without them gives an empty list and the hint without addresses).
  *
  * The free plugin takes results checked from outside into account only while a source is active (activeSource()):
  * without one, old outside results give no state or certificate in getStatus, getCertificates, getSitesOverview and
@@ -63,6 +65,9 @@ final class ExternalResults
      * a page view at most every 5 minutes), so between pulls it is older than the local checks' window allows
      */
     public const STALE_AFTER = self::ACTIVE_WITHIN + 900;
+
+    /** at most this many first source addresses of a source (sources() firstAddresses) */
+    public const MAX_FIRST_ADDRESSES = 4;
 
     /** the keys of a target's extra that the seam gives out: what the classifier needs */
     private const EXTRA_TEXT = ['matomoHost', 'loginHost', 'idContainer'];
@@ -209,14 +214,16 @@ final class ExternalResults
 
     /**
      * The registered outside sources, e.g. Pro: its name, whether it is licensed and working, when it last reached its
-     * service, the page of its settings, whether it sends alerts for outages itself, and when its latest results
-     * arrived. Entries without a name are dropped.
+     * service, the page of its settings, whether it sends alerts for outages itself, when its latest results arrived,
+     * and the outside service's first source addresses. Entries without a name are dropped.
      *
-     * @return list<array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string}>
+     * @return list<array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}>
      *         reachedAt: ISO 8601 UTC or null (its last contact with its service, also a push of settings); settingsUrl:
      *         a relative address of this Matomo ("index.php?..."), else null; alerts: true only when the entry says so
      *         (it sends alerts for outages somewhere, e.g. by e-mail); resultsAt: ISO 8601 UTC, when it last wrote
-     *         results through this seam, else null (none yet, or the entry does not say)
+     *         results through this seam, else null (none yet, or the entry does not say); firstAddresses: the IP
+     *         addresses the outside service checks from first, in the entry's order (the service lists IPv4 first),
+     *         at most MAX_FIRST_ADDRESSES: what is not a valid IP address is left out, an entry without a list gives []
      */
     public static function sources(): array
     {
@@ -229,7 +236,9 @@ final class ExternalResults
              * @param array &$sources append ['name' => string, 'active' => bool, 'reachedAt' => ?string (ISO 8601 UTC),
              *                        'settingsUrl' => ?string (relative, "index.php?module=..."), 'alerts' => bool (it
              *                        sends alerts for outages itself; optional, default false), 'resultsAt' => ?string
-             *                        (ISO 8601 UTC, when it last wrote results; optional, default null)]
+             *                        (ISO 8601 UTC, when it last wrote results; optional, default null),
+             *                        'firstAddresses' => list<string> (the IP addresses its service checks from
+             *                        first, IPv4 first; optional, default [])]
              */
             Piwik::postEvent(self::EVENT_SOURCES, [&$sources]);
         } catch (\Throwable $e) {
@@ -252,7 +261,37 @@ final class ExternalResults
                 'settingsUrl' => is_string($url) && preg_match('/^index\.php\?[^\s"\'<>\\\\]*$/D', $url) === 1 ? $url : null,
                 'alerts' => ($source['alerts'] ?? false) === true,
                 'resultsAt' => is_string($results) && $results !== '' ? $results : null,
+                'firstAddresses' => self::addresses($source['firstAddresses'] ?? null),
             ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The first source addresses of an entry: the valid public IP addresses of its list (no private, loopback or link-local
+     * address: a customer is told to allow them in a firewall), in its order, without repeats, at most
+     * MAX_FIRST_ADDRESSES; [] when the entry has no list. They reach the screens (copy chips), so nothing else gets
+     * through.
+     *
+     * @param mixed $list the entry's firstAddresses
+     * @return list<string>
+     */
+    private static function addresses($list): array
+    {
+        if (!is_array($list)) {
+            return [];
+        }
+        $out = [];
+        foreach ($list as $address) {
+            if (is_string($address) && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
+                && !in_array($address, $out, true)
+            ) {
+                $out[] = $address;
+            }
+            if (count($out) === self::MAX_FIRST_ADDRESSES) {
+                break;
+            }
         }
 
         return $out;
@@ -281,7 +320,7 @@ final class ExternalResults
      *
      * @param list<array> $sources entries of sources()
      * @param int $now Unix time
-     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string}|null
+     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}|null
      */
     public static function activeOf(array $sources, int $now): ?array
     {
@@ -299,7 +338,7 @@ final class ExternalResults
      * call it once per request or report, never per target.
      *
      * @param int $now Unix time
-     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string}|null
+     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}|null
      */
     public static function activeSource(int $now): ?array
     {

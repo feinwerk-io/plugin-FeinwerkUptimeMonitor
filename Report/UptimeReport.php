@@ -529,11 +529,13 @@ final class UptimeReport
 
     /**
      * Latest state of each target of a website: from the Matomo server, and from outside only while a source of such
-     * results is active (outsideActive()). The certificate is the server's, else the one from outside.
+     * results is active (outsideActive()). The certificate is the server's, else the one from outside. A state's note
+     * (what to correct at the address, or why it cannot be checked) as $notes gives it to the user, per target; without
+     * $notes every note is null: the caller decides who may read them, and without that decision none goes out.
      *
      * @return list<array>
      */
-    public function status(int $idSite, bool $withUrls): array
+    public function status(int $idSite, bool $withUrls, ?NoteAccess $notes = null): array
     {
         $targets = $this->targets($idSite);
         $states = (new StateStore())->forTargets(array_map(static fn(Target $t): int => $t->id, $targets));
@@ -554,7 +556,7 @@ final class UptimeReport
                 $bySource[$source] = [
                     'outcome' => $state['outcome'],
                     'error' => $state['error'],
-                    'note' => $state['note'],
+                    'note' => $notes !== null ? $notes->note($target, $state['note']) : null,
                     'httpStatus' => $state['status'],
                     'responseMs' => $state['ms_total'],
                     'checkedAt' => self::iso((int) strtotime($state['checked_at'] . ' UTC')),

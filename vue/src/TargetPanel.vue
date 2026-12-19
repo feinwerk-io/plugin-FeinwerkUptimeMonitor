@@ -140,7 +140,7 @@
                   class="btn-flat fwum-icon-only"
                   data-fwum-focus="change"
                   :title="translate('FeinwerkUptimeMonitor_UiChange')"
-                  :aria-label="`${translate('FeinwerkUptimeMonitor_UiChange')}: ${target.url}`"
+                  :aria-label="`${translate('FeinwerkUptimeMonitor_UiChange')}: ${urlOf(target)}`"
                   @click="startEdit(target)"
                 ><span
                   class="icon-edit"
@@ -205,6 +205,7 @@
               <button
                 type="button"
                 class="btn btn-outline btn-small"
+                data-fwum-focus="remove"
                 :disabled="busy"
                 @click="remove(target)"
               >{{ removeWord(target) }}</button>
@@ -413,12 +414,13 @@ export default defineComponent({
     /** once the list is there: the change the panel was opened for, with the https address */
     openEdit(): void {
       const target = this.targets.find((t) => t.targetKey === this.toEdit);
-      if (!target || !target.url) {
+      const url = target ? this.urlOf(target) : null;
+      if (!target || !url) {
         return;
       }
       this.toEdit = '';
       this.startEdit(target);
-      this.draftUrl = httpsOf(target.url);
+      this.draftUrl = httpsOf(url);
       this.showStart();
     },
     /** Moves the focus to a control of a target's row, or to the panel when that row is gone. */
@@ -460,15 +462,22 @@ export default defineComponent({
         : 'FeinwerkUptimeMonitor_UiDelete');
     },
     /**
-     * the question names what is checked afterwards: for the tracker and the JavaScript tracker
-     * the address of the setting "Tracker address" or, without it, Matomo's own; the history stays
+     * the question names what is checked afterwards: the address a reset brings back (getTargets
+     * resetUrl), from the setting "Tracker address" or Matomo's own; the history stays. Without
+     * that address (it could not be read) what holds in general
      */
     removeQuestion(target: TargetRow): string {
-      let key = 'UiRemoveConfirm';
-      if (this.isReset(target)) {
-        key = target.kind === 'ui' ? 'UiResetConfirm' : 'UiResetConfirmTracker';
+      if (!this.isReset(target)) {
+        return translate('FeinwerkUptimeMonitor_UiRemoveConfirm', target.url || '');
       }
-      return translate(`FeinwerkUptimeMonitor_${key}`, target.url || '');
+      if (target.resetUrl) {
+        // switched off, a reset keeps it off: the address is used once it is switched on
+        const key = `${target.resetFrom === 'setting' ? 'UiResetConfirmSetting'
+          : 'UiResetConfirmMatomo'}${target.enabled ? '' : 'Off'}`;
+        return translate(`FeinwerkUptimeMonitor_${key}`, target.url || '', target.resetUrl);
+      }
+      return translate(`FeinwerkUptimeMonitor_${target.kind === 'ui' ? 'UiResetConfirm'
+        : 'UiResetConfirmTracker'}`, target.url || '');
     },
     startRemove(target: TargetRow): void {
       this.removing = target.targetKey;
@@ -486,7 +495,7 @@ export default defineComponent({
     done(): void {
       const typed = this.newUrl.trim() !== '' && this.newUrl.trim() !== 'https://';
       const target = this.targets.find((t) => t.targetKey === this.editing);
-      const changed = target !== undefined && this.draftUrl.trim() !== (target.url || '');
+      const changed = target !== undefined && this.draftUrl.trim() !== (this.urlOf(target) || '');
       if ((typed && !this.validUrl(this.newUrl)) || (changed && !this.validUrl(this.draftUrl))) {
         return;
       }
@@ -539,8 +548,15 @@ export default defineComponent({
     /**
      * @param focus after success: [target key, control] to focus once the list is back
      * @param where where a failure shows: '' at the top, 'add' under the add row, or a target key
+     * @param failFocus after a failure: [target key, control] to focus again (the button that
+     *                  started it, enabled again first); null: the panel keeps or takes the focus
      */
-    run(request: Promise<unknown>, focus: [string, string] | null = null, where = ''): void {
+    run(
+      request: Promise<unknown>,
+      focus: [string, string] | null = null,
+      where = '',
+      failFocus: [string, string] | null = null,
+    ): void {
       this.busy = true;
       this.error = '';
       request.then(() => {
@@ -551,6 +567,9 @@ export default defineComponent({
         this.load();
       }).catch((e: unknown) => {
         this.showError(e, where);
+        // a disabled button takes no focus: enabled before the focus moves
+        this.busy = false;
+        this.focusAfter = failFocus;
         this.$nextTick(() => this.restoreFocus());
       }).finally(() => {
         this.busy = false;
@@ -563,9 +582,20 @@ export default defineComponent({
       this.error = box.value;
       this.errorAt = where;
     },
+    /**
+     * the address the row stands for: right after a reset the stored one is the old one until the
+     * next run, so the one it goes back to (resetUrl); else the stored one (null when the API sends
+     * none). The row, its pencil, the field and what counts as changed all use it
+     */
+    urlOf(target: TargetRow): string | null {
+      if (target.urlSource === 'default' && target.resetUrl && target.resetUrl !== target.url) {
+        return target.resetUrl;
+      }
+      return target.url;
+    },
     /** the address as the row shows it, also in the switch's name */
     addressOf(target: TargetRow): string {
-      return target.url || this.kindLabel(target.kind, target.targetKey);
+      return this.urlOf(target) || this.kindLabel(target.kind, target.targetKey);
     },
     toggle(target: TargetRow, event?: Event): void {
       const box = event && event.target instanceof HTMLInputElement ? event.target : null;
@@ -591,7 +621,7 @@ export default defineComponent({
     },
     startEdit(target: TargetRow): void {
       this.editing = target.targetKey;
-      this.draftUrl = target.url || '';
+      this.draftUrl = this.urlOf(target) || '';
       this.focusRow(target.targetKey, 'url');
     },
     saveUrl(target: TargetRow): void {
@@ -606,13 +636,14 @@ export default defineComponent({
     remove(target: TargetRow): void {
       // a reset takes the setting's address with the next run: closing the panel checks at once
       const reset = this.isReset(target);
+      // refused: the question stays, with the focus on its button again
       this.run(api.deleteTarget(this.idSite, target.targetKey).then((answer) => {
         if (reset) {
           this.addressChanged = true;
           this.changedKeys.push(target.targetKey);
         }
         return answer;
-      }), null, target.targetKey);
+      }), null, target.targetKey, [target.targetKey, 'remove']);
     },
     add(): void {
       if (!this.validUrl(this.newUrl)) {

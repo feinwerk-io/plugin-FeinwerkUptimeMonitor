@@ -47,7 +47,9 @@ final class ClientTexts
         'UiDays', 'UiDelete', 'UiDone', 'UiDuration', 'UiEarlierToday', 'UiEditTargets', 'UiEndpointTime',
         'UiEndpointTimeDays', 'UiEndpointTimeFigure', 'UiFirstCheck', 'UiFromBoth', 'UiFromOutside',
         'UiFromOutsidePart', 'UiFromOutsideShare', 'UiFromServer', 'UiGap', 'UiGroupReachable', 'UiHintAddress',
-        'UiHintAddressNoAnswer', 'UiHintChangeAddress', 'UiHintHttpsOnly', 'UiHintSourceBlocked', 'UiHintSwitchHttps',
+        'UiHintAddressNoAnswer', 'UiHintChangeAddress', 'UiHintHttpsOnly', 'UiHintSourceBlocked',
+        'UiHintSourceBlockedAllow', 'UiHintSourceBlockedAllowMatomo', 'UiHintSourceBlockedMatomo',
+        'UiHintSourceBlockedSecond', 'UiHintSwitchHttps',
         'UiHours',
         'UiHoursGone', 'UiHoursMinutes', 'UiInThisPeriod', 'UiInternetOff', 'UiInternetOffNeutral', 'UiKind_container',
         'UiKind_js', 'UiKind_proxy', 'UiKind_tracker', 'UiKind_ui', 'UiKind_web', 'UiLegendLimit', 'UiLegendP95',
@@ -68,10 +70,12 @@ final class ClientTexts
         'UiPartlyDownManyFromServer', 'UiPartlyDownOne', 'UiPartlyDownOneFromOutside', 'UiPartlyDownOneFromServer',
         'UiPartlyReachable', 'UiPastNoOutage', 'UiPastNotMeasured', 'UiPastNotMeasuredStart', 'UiPastOnlyOutside',
         'UiPastOutageOne', 'UiPastOutagesAtLeast', 'UiPastOutagesMany', 'UiQueuedTracking', 'UiReachable',
-        'UiRemoveConfirm', 'UiReset', 'UiResetConfirm', 'UiResetConfirmTracker', 'UiRequestCountMany',
+        'UiRemoveConfirm', 'UiReset', 'UiResetConfirm', 'UiResetConfirmMatomo', 'UiResetConfirmMatomoOff',
+        'UiResetConfirmSetting', 'UiResetConfirmSettingOff', 'UiResetConfirmTracker', 'UiRequestCountMany',
         'UiRequestCountOne', 'UiRequestFailed', 'UiResponse',
         'UiResponseTime', 'UiResponseTimeDays', 'UiRetry', 'UiSave', 'UiShortCauseChecksOff', 'UiShortCauseInternetOff',
-        'UiShortCauseNeedsIntl', 'UiShortCausePhpDisabled', 'UiShowMore', 'UiSince', 'UiSourceOutside',
+        'UiShortCauseNeedsIntl', 'UiShortCausePhpDisabled', 'UiShowInOutageList', 'UiShowMore', 'UiSince',
+        'UiSourceOutside',
         'UiSourceServer', 'UiSource_default', 'UiSource_detected', 'UiSource_manual', 'UiStart', 'UiStripCell',
         'UiStripCellFuture', 'UiStripCellNone', 'UiStripDays', 'UiStripHours', 'UiSuggestions', 'UiSwitchFailed',
         'UiTargetsLoadFailed', 'UiTargetsRefreshFailed', 'UiTargetsTitle', 'UiTargetsTitleOf', 'UiThisWebsite',
@@ -91,6 +95,7 @@ final class ClientTexts
         'UiHide', 'UiLastCheck', 'UiOutsideActive', 'UiOutsideActiveNoResults', 'UiOutsideAlerts', 'UiSentinelActive',
         'UiSentinelFacts', 'UiSentinelInactive', 'UiSentinelLink', 'UiSentinelMissing', 'UiSentinelOld',
         'UiSentinelPluginsLink', 'UiSettings', 'UiShow', 'UiSiteName', 'UiStatus', 'UiUseSettingAgain',
+        'UiUseSettingAgainFor',
     ];
 
     /**

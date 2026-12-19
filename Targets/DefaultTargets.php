@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 use Piwik\Common;
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
+use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 use Piwik\SettingsPiwik;
 
@@ -24,6 +25,11 @@ final class DefaultTargets
     /** Website types that have a URL to check (mobile apps have none). */
     private const SITE_TYPES = ['website', 'intranet'];
 
+    /** where one of Matomo's own addresses comes from (instanceUrls()): the setting "Tracker address" */
+    public const FROM_SETTING = 'setting';
+    /** ... or Matomo's own address */
+    public const FROM_MATOMO = 'matomo';
+
     public function __construct(
         private string $trackerBaseUrl = '',
         private string $loginHost = '',
@@ -32,6 +38,15 @@ final class DefaultTargets
         private ?\Closure $sites = null,
         private ?\Closure $loginPlugin = null
     ) {
+    }
+
+    /**
+     * The defaults as the check runs make them: from the settings "Tracker address" and "Login host for single
+     * sign-on". getTargets names what a reset checks with the same object, so the two cannot differ.
+     */
+    public static function fromSettings(SystemSettings $settings): self
+    {
+        return new self((string) $settings->trackerBaseUrl->getValue(), (string) $settings->loginHost->getValue());
     }
 
     /** The container source of these defaults (live revisions are read from it on every run). */
@@ -68,23 +83,43 @@ final class DefaultTargets
     }
 
     /**
+     * Matomo's own three addresses as the defaults have them, and where each comes from: the setting "Tracker address"
+     * (tracker and js while it is set) or Matomo's own address. What one of them set by hand checks again after a reset,
+     * from the next run on. No query (specs() adds the websites and their containers).
+     *
+     * @return array<string, array{url: string, from: string}> by kind ui, tracker, js; from: setting|matomo
+     */
+    public function instanceUrls(): array
+    {
+        $matomo = $this->matomoUrl();
+        $setting = $this->trackerBase();
+        $tracker = $setting ?? $matomo;
+        $from = $setting !== null ? self::FROM_SETTING : self::FROM_MATOMO;
+
+        return [
+            Kind::UI => ['url' => $matomo . $this->interfacePath(), 'from' => self::FROM_MATOMO],
+            Kind::TRACKER => ['url' => $tracker . 'matomo.php', 'from' => $from],
+            Kind::JS => ['url' => $tracker . 'matomo.js', 'from' => $from],
+        ];
+    }
+
+    /**
      * @return list<array{idSite: int, key: string, kind: string, url: string, extra: array}>
      */
     public function specs(): array
     {
         $matomo = $this->matomoUrl();
         $matomoHost = strtolower((string) parse_url($matomo, PHP_URL_HOST));
-        $trackerBase = $this->trackerBase() ?? $matomo;
         $base = ['matomoHost' => $matomoHost];
         if ($this->normalizedLoginHost() !== '') {
             $base['loginHost'] = $this->normalizedLoginHost();
         }
 
-        $specs = [
-            ['idSite' => 0, 'key' => Kind::UI, 'kind' => Kind::UI, 'url' => $matomo . $this->interfacePath(), 'extra' => $base],
-            ['idSite' => 0, 'key' => Kind::TRACKER, 'kind' => Kind::TRACKER, 'url' => $trackerBase . 'matomo.php', 'extra' => $base],
-            ['idSite' => 0, 'key' => Kind::JS, 'kind' => Kind::JS, 'url' => $trackerBase . 'matomo.js', 'extra' => $base],
-        ];
+        // Matomo's own addresses: the ones a reset names (getTargets resetUrl)
+        $specs = [];
+        foreach ($this->instanceUrls() as $kind => $address) {
+            $specs[] = ['idSite' => 0, 'key' => $kind, 'kind' => $kind, 'url' => $address['url'], 'extra' => $base];
+        }
 
         $siteIds = [];
         foreach ($this->sites() as $site) {
