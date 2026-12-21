@@ -8,7 +8,7 @@
 import type { PromoVariables } from './PromoLine.vue';
 import type { PromoCardVariables } from './PromoCard.vue';
 import type { Side } from './sides';
-import type { HintPart } from './hints';
+import type { BlockedKind } from './hints';
 
 export type Outcome = 'up' | 'down' | 'not_checkable';
 
@@ -177,19 +177,21 @@ export interface AddressRow {
    * hintHref: where an admin changes the address ('' for nobody else, or nothing to change)
    */
   hint: string;
-  /**
-   * what to do about the hint, on the page only (the widgets show hint alone): its words and the
-   * addresses to copy (hints.ts HintPart); empty without an action
-   */
-  hintAction?: HintPart[];
-  /** whose finding the hint is: in the split table the outside's stands under its own side */
-  hintSide?: 'server' | 'outside';
   hintHref: string;
   /** hintEdit: the address was set by hand, an admin changes it in the target panel (key) */
   hintEdit: boolean;
   /** with hintEdit: the address with https, which one click saves */
   hintHttps?: string;
-  /** there is such a hint now, also on the page of a past period (its "Now" line counts them) */
+  /**
+   * today: only the second address of the outside service reached it (note source_blocked), and
+   * whose firewall to look at; a short marker under the address, the group says the rest once
+   * (hints.ts blockedNoteOf); '' for nothing
+   */
+  blocked: BlockedKind | '';
+  /**
+   * there is such a hint or marker now, also on the page of a past period (its "Now" line counts
+   * them)
+   */
   hinted: boolean;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
   serverOutcome?: string;
@@ -221,8 +223,9 @@ export interface ExternalSource {
    */
   sidesMargin?: number;
   /**
-   * the outside service's first source addresses, which the hint of a website that blocks them
-   * names with a copy chip each; admins of the website and super users only, else empty
+   * the outside service's first source addresses, which the note of a group whose addresses are
+   * reached only through the second one names, with one Copy for all of them; admins of the
+   * website and super users only, else empty
    */
   firstAddresses?: string[];
 }

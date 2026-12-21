@@ -21,7 +21,9 @@
   line; where the group's answer line names it for all of the group, "Not checkable" with the reason
   in the tooltip; with results from outside where the count line names it, "Not checkable from the
   Matomo server" in one line and "Not checkable" on a side line. A past day's address without
-  measurements says "Not measured".
+  measurements says "Not measured". An address that only the outside's second address reached
+  keeps a short marker, under the outside's line where each side has one; the group's note (or the
+  widget's count line) says the rest.
 -->
 <template>
   <ul
@@ -105,6 +107,12 @@
             v-if="!side.tooLarge"
             class="fwum-targets__from"
           >{{ fromOf(side) }}</span>
+          <!-- only the outside's second address reached it: under the outside's own line, which
+               can come first -->
+          <span
+            v-if="row.blocked && side.key === 'outside'"
+            class="fwum-targets__hint fwum-targets__marker fwum-targets__marker--side"
+          >{{ translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMarker') }}</span>
         </span>
         <span
           v-if="showCert && row.cert"
@@ -114,13 +122,17 @@
           :class="`is-${row.certLevel}`"
         >{{ translate('FeinwerkUptimeMonitor_UiCertificateValue', row.cert) }}</span></span>
       </template>
-      <!-- a widget shows the hint's first sentence; what to do about it is on the page -->
       <HintLine
         v-if="row.hint"
         :row="row"
-        :with-action="!widget"
         @switch="$emit('switch', row)"
       />
+      <!-- only the outside's second address reached it (a row with one line of values; with a
+           line per side it stands under the outside's): the group's note says the rest -->
+      <span
+        v-if="row.blocked && !sidesOf(row)"
+        class="fwum-targets__hint fwum-targets__marker"
+      >{{ translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMarker') }}</span>
       <!-- the refusal with the way out it names: the panel at this address -->
       <span
         v-if="switchError && switchError.key === row.key"

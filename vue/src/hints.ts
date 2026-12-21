@@ -9,24 +9,10 @@ import { translate } from 'CoreHome';
 import { State } from './types';
 import { listParts } from './format';
 
-/** a piece of a hint's action sentence: words, or an address to copy (a chip) */
-export interface HintPart {
-  text: string;
-  /** the address of a copy chip; '' for words */
-  address: string;
-}
-
 export interface Hint {
   text: string;
   /** the address itself should change (it is stored with http, only https works) */
   change: boolean;
-  /**
-   * what to do about it, after text: its words with the addresses to copy (the page only; the
-   * widgets show text alone); empty without an action
-   */
-  action: HintPart[];
-  /** whose finding it is: the Matomo server's or the outside's (the split table puts it there) */
-  side: 'server' | 'outside';
 }
 
 /**
@@ -40,9 +26,7 @@ export function hintOf(state: State | null | undefined): Hint | null {
     return null;
   }
   if (state.note === 'https_only') {
-    return {
-      text: translate('FeinwerkUptimeMonitor_UiHintHttpsOnly'), change: true, action: [], side: 'server',
-    };
+    return { text: translate('FeinwerkUptimeMonitor_UiHintHttpsOnly'), change: true };
   }
   const broken = /^ipv([46])_(tls|connect)$/.exec(state.note);
   if (!broken) {
@@ -53,53 +37,101 @@ export function hintOf(state: State | null | undefined): Hint | null {
       translate(`FeinwerkUptimeMonitor_${broken[2] === 'tls' ? 'Cause_tls'
         : 'UiHintAddressNoAnswer'}`)),
     change: false,
-    action: [],
-    side: 'server',
   };
 }
 
 /**
- * The outside's side of an address that is up (the note source_blocked of a result from outside):
- * only the outside service's second address reached it, so the website seems to block its first
- * one. A quiet line as the other hints; null otherwise. With the service's first addresses (the
- * source names them) a shorter text and the action, "Allow 192.0.2.1 and 2001:db8::1 in the
- * website's firewall ...", each address a chip to copy; without them the sentence that names no
- * address. matomo: one of Matomo's own addresses (its interface, tracker, JavaScript tracker or a
- * Tag Manager container on its address): the firewall in front of Matomo, not the website's.
+ * whose firewall an address sits behind: Matomo's own (its interface, trackers, a Tag Manager
+ * container on its address) or the website's
  */
-export function outsideHintOf(
-  state: State | null | undefined,
-  addresses: string[] = [],
-  language = '',
-  matomo = false,
-): Hint | null {
+export type BlockedKind = 'matomo' | 'site';
+
+/**
+ * The outside's side of an address that is up with the note source_blocked: only the second address
+ * of the outside service reached it, so something seems to block its first one. Which firewall to
+ * look at (matomo: one of Matomo's own addresses), '' without that note and for a result that no
+ * longer counts.
+ */
+export function blockedOf(state: State | null | undefined, matomo: boolean): BlockedKind | '' {
   if (!state || state.stale || state.outcome !== 'up' || state.note !== 'source_blocked') {
+    return '';
+  }
+  return matomo ? 'matomo' : 'site';
+}
+
+/** a piece of a sentence: words, or an address shown as code */
+export interface HintPart {
+  text: string;
+  /** the address; '' for words */
+  address: string;
+}
+
+/** one line of the group's note about the outside's second address */
+export interface BlockedLine {
+  parts: HintPart[];
+  /** what the line's one Copy copies, one address per line; empty: no Copy */
+  copy: string[];
+}
+
+/**
+ * Said once per group instead of under each address: how many addresses only the second address
+ * of the outside service reached, then what to do with the service's first addresses (allow them
+ * in the website's firewall, or in the one in front of Matomo; one line per kind, Matomo's first,
+ * one Copy at the end of the last that copies all of them), or without them which firewall is
+ * the likely cause.
+ */
+export interface BlockedNote {
+  /** "2 addresses are reached from outside only through the second address of ..." */
+  text: string;
+  lines: BlockedLine[];
+}
+
+/**
+ * The note of a group whose addresses have these kinds (one per address with blockedOf()), null
+ * for none. addresses: the service's first source addresses (empty when the source does not name
+ * them), joined in the page language.
+ */
+export function blockedNoteOf(
+  kinds: Array<BlockedKind | ''>,
+  addresses: string[],
+  language = '',
+): BlockedNote | null {
+  const count = kinds.filter((kind) => kind !== '').length;
+  if (!count) {
     return null;
   }
-  if (!addresses.length) {
+  const present = (['matomo', 'site'] as BlockedKind[]).filter((kind) => kinds.includes(kind));
+  const lines = present.map((kind, n): BlockedLine => {
+    const suffix = kind === 'matomo' ? 'Matomo' : '';
+    if (!addresses.length) {
+      return {
+        parts: [{
+          text: translate(`FeinwerkUptimeMonitor_UiHintSourceBlockedCause${suffix}`),
+          address: '',
+        }],
+        copy: [],
+      };
+    }
+    // the sentence around one marker, the addresses as a list in the page language in its place
+    const [before, after = ''] = translate(
+      `FeinwerkUptimeMonitor_UiHintSourceBlockedAllow${suffix}`,
+      '\u0001',
+    ).split('\u0001');
+    const parts: HintPart[] = [{ text: before, address: '' }];
+    listParts(addresses, language).forEach((part) => {
+      parts.push(part.index < 0 ? { text: part.text, address: '' }
+        : { text: '', address: addresses[part.index] });
+    });
+    parts.push({ text: after, address: '' });
     return {
-      text: translate(`FeinwerkUptimeMonitor_UiHintSourceBlocked${matomo ? 'Matomo' : ''}`),
-      change: false,
-      action: [],
-      side: 'outside',
+      parts: parts.filter((part) => part.text !== '' || part.address !== ''),
+      copy: n === present.length - 1 ? addresses : [],
     };
-  }
-  // the sentence around one marker, the addresses as a list in the page language in its place
-  const [before, after = ''] = translate(
-    `FeinwerkUptimeMonitor_UiHintSourceBlockedAllow${matomo ? 'Matomo' : ''}`,
-    '\u0001',
-  ).split('\u0001');
-  const action: HintPart[] = [{ text: before, address: '' }];
-  listParts(addresses, language).forEach((part) => {
-    action.push(part.index < 0 ? { text: part.text, address: '' }
-      : { text: '', address: addresses[part.index] });
   });
-  action.push({ text: after, address: '' });
   return {
-    text: translate('FeinwerkUptimeMonitor_UiHintSourceBlockedSecond'),
-    change: false,
-    action: action.filter((part) => part.text !== '' || part.address !== ''),
-    side: 'outside',
+    text: count === 1 ? translate('FeinwerkUptimeMonitor_UiHintSourceBlockedOne')
+      : translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMany', String(count)),
+    lines,
   };
 }
 

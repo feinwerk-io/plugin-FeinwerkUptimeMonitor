@@ -129,9 +129,9 @@ final class ScreenProps
      * screens, which never read it). resultsAt: when its latest results arrived (null: none yet, or it does not say;
      * the admin page only, like alerts). sidesMargin: how much newer (seconds) one side's result must be than the start
      * of the other side's failure to count (Freshness::sidesMargin(), the same as getSitesOverview; vue/src/sides.ts).
-     * firstAddresses: the outside service's first source addresses, which the hint of a website that blocks them names
-     * with a copy chip each; only for admins of the website and super users while the source is active (the hint goes
-     * out only to them), else empty.
+     * firstAddresses: the outside service's first source addresses, which the note of a group whose addresses only its
+     * second address reached names, with one copy button for all of them; only for admins of the website and super users
+     * while the source is active (the note goes out only to them), else empty.
      *
      * @param string $variant page|matomo|site|admin
      * @return array{active: bool, name: string, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, sidesMargin: int, firstAddresses: list<string>}|null

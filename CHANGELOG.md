@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.15.0
+
+- With checks from outside: when the Feinwerk Uptime service reaches addresses only through its second address, each
+  of them shows a short marker, and each group of Visitors > Uptime says it once under its heading: how many addresses,
+  and what to do (like the hints, for users with admin access to the website, for Matomo's own addresses for super
+  users). The service's first addresses (IPv4 and IPv6) stand in that sentence, with one copy button that
+  copies them, one per line; for Matomo's own addresses the sentence names the firewall in front of Matomo. Without
+  these addresses the line names the likely cause. The widgets "Uptime: Matomo" and "Uptime: Website" show the marker
+  and the count line.
+- The question before resetting one of Matomo's own addresses leads with the address it goes back to and where that
+  comes from ("Reset to ... (Matomo's own address)?"); for a switched-off check target, that the address is used once
+  the target is switched on again. After the reset the focus is on that row's pencil in the check targets.
+- The link "Use the setting again" under the setting "Tracker address" opens the reset question once: a reload or a
+  bookmark of the page afterwards no longer opens it again; if the page could not load at first, Try again leads there.
+
 ## 5.14.0
 
 - Hints about an address (for example that only https works or that one IP address does not work), and the reason the

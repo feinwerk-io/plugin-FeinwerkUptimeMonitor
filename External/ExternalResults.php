@@ -32,8 +32,9 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\ContainerSource;
  * say); the event EVENT_TARGETS_CHANGED; endOutages() (also forgets the latest state from outside of those targets,
  * except a not_checkable one); isActive(), activeOf() and activeSource(). writeIncidents() never opens again an
  * outage that has ended here. The VERSION 1 methods keep their parameters. Added later within VERSION 2, optional for
- * the source: firstAddresses in sources(), the outside service's first source addresses, which the hint of a result
- * with the note source_blocked names (an entry without them gives an empty list and the hint without addresses).
+ * the source: firstAddresses in sources(), the outside service's first source addresses, which the screens name where
+ * results have the note source_blocked (an entry without them gives an empty list, and the screens name the likely
+ * cause instead).
  *
  * The free plugin takes results checked from outside into account only while a source is active (activeSource()):
  * without one, old outside results give no state or certificate in getStatus, getCertificates, getSitesOverview and

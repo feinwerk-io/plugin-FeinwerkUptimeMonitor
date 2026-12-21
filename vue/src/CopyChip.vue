@@ -9,15 +9,17 @@
   it copies ("Copy checkWithInternetFeaturesOff = 1"), and "Copied" is said in a polite region that
   is there, empty, before the click; a second click empties it and fills it again, so screen readers
   say it again. The button itself reads "Copied" once its line is copied. The parent gives the chip
-  its class (fwum-chip, fwum-cron). Inline (an address inside a sentence) it is a span.
+  its class (fwum-chip, fwum-cron). Inline (inside a sentence) it is a span. Bare: the button alone,
+  for a sentence that shows what it copies as code itself (the service's first addresses, copied one
+  per line); its name then names them as the sentence lists them.
 -->
 <template>
   <component :is="inline ? 'span' : 'div'">
-    <code>{{ line }}</code>
+    <code v-if="!bare">{{ line }}</code>
     <button
       type="button"
       class="btn btn-outline btn-small"
-      :aria-label="translate('FeinwerkUptimeMonitor_UiCopyLine', line)"
+      :aria-label="translate('FeinwerkUptimeMonitor_UiCopyLine', name || line)"
       @click="copy"
     >{{ translate(copied ? 'FeinwerkUptimeMonitor_UiCopied'
       : 'FeinwerkUptimeMonitor_UiCopy') }}</button>
@@ -41,6 +43,10 @@ export default defineComponent({
     line: { type: String, required: true },
     /** inside a sentence: a span instead of a block */
     inline: { type: Boolean, default: false },
+    /** the button without the code: the sentence around it shows what it copies */
+    bare: { type: Boolean, default: false },
+    /** what the button's name says it copies, when that is not the line itself */
+    name: { type: String, default: '' },
   },
   data() {
     return {

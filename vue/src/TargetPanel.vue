@@ -194,7 +194,13 @@
               class="fwum-edit-list__confirm"
               role="group"
             >
-              <span>{{ removeQuestion(target) }}</span>
+              <!-- a reset names the address it goes back to first, as code -->
+              <span><template
+                v-for="(part, p) in removeQuestion(target)"
+                :key="p"
+              ><code v-if="part.code">{{ part.text }}</code><template
+                v-else
+              >{{ part.text }}</template></template></span>
               <!-- the safe choice first and with the focus: Enter never deletes by accident -->
               <button
                 type="button"
@@ -462,22 +468,35 @@ export default defineComponent({
         : 'FeinwerkUptimeMonitor_UiDelete');
     },
     /**
-     * the question names what is checked afterwards: the address a reset brings back (getTargets
-     * resetUrl), from the setting "Tracker address" or Matomo's own; the history stays. Without
-     * that address (it could not be read) what holds in general
+     * the question as pieces, code: the address shown as code. A reset leads with the address it
+     * brings back (getTargets resetUrl) and where it comes from, the setting "Tracker address" or
+     * Matomo's own, then when it is checked and that the history stays; a switched-off target
+     * keeps off, so its address is used once it is switched on again. Without that address (it
+     * could not be read) what holds in general
      */
-    removeQuestion(target: TargetRow): string {
+    removeQuestion(target: TargetRow): Array<{ text: string; code: boolean }> {
       if (!this.isReset(target)) {
-        return translate('FeinwerkUptimeMonitor_UiRemoveConfirm', target.url || '');
+        return [{
+          text: translate('FeinwerkUptimeMonitor_UiRemoveConfirm', target.url || ''), code: false,
+        }];
       }
       if (target.resetUrl) {
-        // switched off, a reset keeps it off: the address is used once it is switched on
-        const key = `${target.resetFrom === 'setting' ? 'UiResetConfirmSetting'
-          : 'UiResetConfirmMatomo'}${target.enabled ? '' : 'Off'}`;
-        return translate(`FeinwerkUptimeMonitor_${key}`, target.url || '', target.resetUrl);
+        const key = `${target.resetFrom === 'setting' ? 'UiResetToSetting'
+          : 'UiResetToMatomo'}${target.enabled ? '' : 'Off'}`;
+        // the sentence around one marker, the address as code in its place
+        const [before, after = ''] = translate(`FeinwerkUptimeMonitor_${key}`, '\u0001')
+          .split('\u0001');
+        return [
+          { text: before, code: false },
+          { text: target.resetUrl, code: true },
+          { text: after, code: false },
+        ].filter((part) => part.text !== '');
       }
-      return translate(`FeinwerkUptimeMonitor_${target.kind === 'ui' ? 'UiResetConfirm'
-        : 'UiResetConfirmTracker'}`, target.url || '');
+      return [{
+        text: translate(`FeinwerkUptimeMonitor_${target.kind === 'ui' ? 'UiResetConfirm'
+          : 'UiResetConfirmTracker'}${target.enabled ? '' : 'Off'}`, target.url || ''),
+        code: false,
+      }];
     },
     startRemove(target: TargetRow): void {
       this.removing = target.targetKey;
@@ -636,6 +655,7 @@ export default defineComponent({
     remove(target: TargetRow): void {
       // a reset takes the setting's address with the next run: closing the panel checks at once
       const reset = this.isReset(target);
+      // done: a reset row stays, the focus on its pencil (a deleted row is gone: the panel);
       // refused: the question stays, with the focus on its button again
       this.run(api.deleteTarget(this.idSite, target.targetKey).then((answer) => {
         if (reset) {
@@ -643,7 +663,8 @@ export default defineComponent({
           this.changedKeys.push(target.targetKey);
         }
         return answer;
-      }), null, target.targetKey, [target.targetKey, 'remove']);
+      }), reset ? [target.targetKey, 'change'] : null, target.targetKey,
+      [target.targetKey, 'remove']);
     },
     add(): void {
       if (!this.validUrl(this.newUrl)) {

@@ -546,6 +546,12 @@
                 v-if="showOutside && !group.outside && group.rows.length"
                 class="fwum-muted fwum-group-note"
               >{{ translate('FeinwerkUptimeMonitor_UiNotCheckedFromOutside') }}</div>
+              <SourceBlockedNote
+                v-if="group.blocked"
+                class="fwum-group-note"
+                :note="group.blocked"
+                :language="config.language"
+              />
               <p
                 v-if="!group.rows.length"
                 class="fwum-muted"
@@ -624,6 +630,22 @@
                     class="fwum-group-row__note"
                   >{{ translate('FeinwerkUptimeMonitor_UiNotCheckedFromOutside') }}</span></th>
               </tr>
+              <!-- a row of its own, not in the heading: screen readers would read it as every
+                   row's header -->
+              <tr
+                v-if="group.blocked"
+                class="fwum-group-blocked"
+              >
+                <td
+                  :colspan="columnCount"
+                  class="label"
+                >
+                  <SourceBlockedNote
+                    :note="group.blocked"
+                    :language="config.language"
+                  />
+                </td>
+              </tr>
               <tr
                 v-if="!group.rows.length"
                 class="fwum-group-empty"
@@ -674,12 +696,16 @@
                         :key="p"
                       >{{ part }}<wbr></template></span>
                     </span>
-                    <!-- the outside's hint of a split row stands under its sub-row -->
                     <HintLine
-                      v-if="row.hint && !hintUnderSide(row)"
+                      v-if="row.hint"
                       :row="row"
                       @switch="switchToHttps(row)"
                     />
+                    <!-- the outside's marker of a split row stands under its sub-row -->
+                    <span
+                      v-if="row.blocked && !markerUnderSide(row)"
+                      class="fwum-targets__hint fwum-targets__marker"
+                    >{{ translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMarker') }}</span>
                     <!-- the refusal with the way out it names: the panel at this address -->
                     <span
                       v-if="switchError && switchError.key === row.key"
@@ -756,15 +782,13 @@
                   class="fwum-subrow"
                   :class="{ 'fwum-subrow--last': n === (splitOf(row) || []).length - 1 }"
                 >
-                  <!-- the address first, for screen readers; the side's own hint under its name -->
+                  <!-- the address first, for screen readers; the outside's marker under it -->
                   <td class="label fwum-subrow__side"><span class="fwum-sr">{{
                     row.label }}{{ side.tooLarge ? '' : ', ' }}</span>{{
-                    side.tooLarge ? '' : sideName(side) }}<HintLine
-                    v-if="row.hint && hintUnderSide(row) && side.key === row.hintSide"
-                    :row="row"
-                    class="fwum-subrow__hint"
-                    @switch="switchToHttps(row)"
-                  /></td>
+                    side.tooLarge ? '' : sideName(side) }}<span
+                    v-if="markerUnderSide(row) && side.key === 'outside'"
+                    class="fwum-targets__hint fwum-targets__marker fwum-subrow__hint"
+                  >{{ translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMarker') }}</span></td>
                   <td
                     v-if="!past"
                     class="column fwum-targets__text"
@@ -803,6 +827,13 @@
             @edit="openPanel"
             :switch-error="switchError"
             @switch="switchToHttps"
+          />
+          <!-- what the markers mean, the count line alone: what to do is on the page -->
+          <SourceBlockedNote
+            v-if="widgetGroup.rows.length && widgetBlocked"
+            class="fwum-note"
+            :note="widgetBlocked"
+            :with-action="false"
           />
         </template>
 
@@ -976,7 +1007,7 @@ import { CRON_HASH } from './links';
 import { combineTimelines, stripTotals } from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
 import {
-  hintCount, hintOf, httpsOf, outsideHintOf,
+  blockedNoteOf, blockedOf, BlockedNote, hintCount, hintOf, httpsOf,
 } from './hints';
 import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
@@ -999,6 +1030,7 @@ import TrackerStrip from './TrackerStrip.vue';
 import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
 import HintLine from './HintLine.vue';
+import SourceBlockedNote from './SourceBlockedNote.vue';
 
 type Row = AddressRow;
 
@@ -1020,6 +1052,8 @@ interface Group {
   outside: boolean;
   /** the short reason its addresses cannot be checked, if they share one */
   reason: string;
+  /** said once under its heading: its addresses only the outside's second address reached */
+  blocked: BlockedNote | null;
 }
 
 /** a part of a past period's "Now" line; slow: above the limit; after: what follows it */
@@ -1252,6 +1286,7 @@ export default defineComponent({
     TargetList,
     CopyChip,
     HintLine,
+    SourceBlockedNote,
   },
   props: {
     config: { type: Object as PropType<ScreenConfig>, required: true },
@@ -1506,6 +1541,7 @@ export default defineComponent({
           cert: this.sharedCert(this.matomoRows),
           outside: this.matomoOutside.cells,
           reason: this.reasonOf(this.matomoRows),
+          blocked: this.blockedNote(this.matomoRows),
         });
       }
       if (this.showSite) {
@@ -1519,6 +1555,7 @@ export default defineComponent({
           cert: this.sharedCert(this.siteRows),
           outside: this.siteOutside.cells,
           reason: this.reasonOf(this.siteRows),
+          blocked: this.blockedNote(this.siteRows),
         });
       }
       // a group whose answer line names its one reason leaves it out of its cells; with results
@@ -2413,6 +2450,10 @@ export default defineComponent({
     widgetRows(): Row[] {
       return this.listedOf(this.widgetGroup);
     },
+    /** the widget's count of the listed addresses only the outside's second address reached */
+    widgetBlocked(): BlockedNote | null {
+      return this.blockedNote(this.widgetRows);
+    },
     notCheckableRows(): Row[] {
       const rows = this.isPage ? this.groups.flatMap((g) => g.rows) : this.widgetRows;
       return rows.filter((r) => r.outcome === 'not_checkable');
@@ -3124,9 +3165,10 @@ export default defineComponent({
         dayOutcome = 'up';
       }
       // a past day's address says nothing about now: there the "Now" line counts the hints; the
-      // Matomo server's hint first (it may ask for a change), else what the outside found
-      const hint = hintOf(local) || (sides ? outsideHintOf(target.states.external,
-        this.config.external?.firstAddresses || [], this.config.language, instance) : null);
+      // Matomo server's hint (it may ask for a change), and whether only the outside's second
+      // address reached it (a marker; its group says the rest once)
+      const hint = hintOf(local);
+      const blocked = sides ? blockedOf(target.states.external, instance) : '';
       const row: AddressRow = {
         key: target.targetKey,
         label: targetLabel(target),
@@ -3153,13 +3195,12 @@ export default defineComponent({
         serverNote: server.note,
         serverOwnReason: server.ownReason,
         hint: !this.past && hint ? hint.text : '',
-        hintAction: !this.past && hint ? hint.action : [],
-        hintSide: !this.past && hint ? hint.side : undefined,
+        blocked: !this.past ? blocked : '',
         hintHref: !this.past && hint && hint.change ? this.changeUrl(target) : '',
         hintEdit: !this.past && !!hint && hint.change && this.config.isAdmin
           && !this.config.embedded && target.urlSource !== 'default',
         hintHttps: hint && hint.change && target.url ? httpsOf(target.url) : undefined,
-        hinted: !!hint,
+        hinted: !!hint || blocked !== '',
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
         server: serverSide,
@@ -3176,7 +3217,7 @@ export default defineComponent({
           textTitle: undefined,
           uptime: '',
           hint: '',
-          hintAction: [],
+          blocked: '',
           hintHref: '',
           hintEdit: false,
           // with results from outside the cells read the sides: both wait for the new address too
@@ -3332,12 +3373,17 @@ export default defineComponent({
       return this.showOutside && row.outside ? split(row.server, row.outside, !!this.past) : null;
     },
     /**
-     * the hint of a row the sides disagree on belongs to the side that found it: the outside's
-     * under the sub-row "Outside", as the narrow list puts it after "from outside"; the server's
-     * (it may ask to change the address) stays under the address
+     * the marker of a row the sides disagree on belongs to the outside, which found it: under the
+     * sub-row "Outside", as the narrow list puts it after "from outside"; the server's hint (it may
+     * ask to change the address) stays under the address
      */
-    hintUnderSide(row: Row): boolean {
-      return row.hintSide === 'outside' && !!this.splitOf(row);
+    markerUnderSide(row: Row): boolean {
+      return !!row.blocked && !!this.splitOf(row);
+    },
+    /** the note of these addresses that only the outside's second address reached; null for none */
+    blockedNote(rows: Row[]): BlockedNote | null {
+      return blockedNoteOf(rows.map((r) => r.blocked), this.config.external?.firstAddresses || [],
+        this.config.language);
     },
     /** a sub-row's name, "Matomo server" or "Outside" (the server's name whole) */
     sideName(side: Side): string {

@@ -135,7 +135,7 @@
         <button
           type="button"
           class="btn btn-outline"
-          @click="load"
+          @click="retry"
         >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
       </div>
       <div
@@ -713,14 +713,34 @@ export default defineComponent({
     /**
      * "Use the setting again" under the setting "Tracker address" leads here: the check targets at
      * that address's reset question, as the Matomo row's own button opens them, while it is still
-     * set by hand
+     * set by hand. The hash goes once read, so neither a reload after Cancel or closing nor a
+     * bookmark opens the question again (replaceState: no new history entry, no hashchange); it
+     * stays when the overview could not be loaded, so a reload still leads there
      */
     toReset(): void {
       const kind = resetKindOf(window.location.hash);
+      if (!kind || this.failed) {
+        return;
+      }
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(window.history.state, '',
+          `${window.location.pathname}${window.location.search}`);
+      }
       const row = this.rows.find((r) => r.idSite === 0);
-      if (kind && row && (row.trackerSetByHand || []).includes(kind)) {
+      if (row && (row.trackerSetByHand || []).includes(kind)) {
         this.openReset(row, kind);
       }
+    },
+    /**
+     * "Try again" after the overview failed: once it is there, what a link to this page asked for,
+     * as on the first load (the cron row, a reset question); not in load(), which also runs after
+     * the panel closes
+     */
+    retry(): void {
+      this.load().then(() => this.$nextTick()).then(() => {
+        this.toCronRow();
+        this.toReset();
+      });
     },
     load(): Promise<void> {
       this.loading = true;

@@ -686,8 +686,8 @@ final class UptimeReport
                 $row['notCheckableOutside'] += $outcome === Outcome::NOT_CHECKABLE
                     && self::outcomeOf($both[StateStore::EXTERNAL] ?? null, $staleOutside, $now) === Outcome::NOT_CHECKABLE ? 1 : 0;
                 // only the server's checks give hints, and only a current result that is up counts, as on the uptime page
-                // (the outside's note source_blocked is a hint of the page's address row only: it asks nothing of the
-                // owner of the Matomo server)
+                // (the admin overview counts the server's hints only; the outside's second address is a marker of the
+                // page's address row and its group's note)
                 $row['hints'] += $local === Outcome::UP
                     && in_array($sides[StateStore::LOCAL]['note'] ?? null, Outcome::HINTS, true) ? 1 : 0;
                 if ($target->kind === Kind::CONTAINER && $outcome === Outcome::DOWN) {
