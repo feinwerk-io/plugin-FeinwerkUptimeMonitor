@@ -85,6 +85,27 @@ export function sharePercent(value: number, language: string): string {
   return value > 0 && value < 0.5 ? `< ${percent(1, language, 0)}` : percent(value, language, 0);
 }
 
+function wholeNumber(value: number, language: string): string {
+  return new Intl.NumberFormat(locale(language)).format(value);
+}
+
+/** "24", or "24 to 25" where two strips differ */
+function countOf(count: number, most: number, language: string): string {
+  return most > count ? translate('FeinwerkUptimeMonitor_UiCountRange',
+    wholeNumber(count, language), wholeNumber(most, language)) : wholeNumber(count, language);
+}
+
+/** "1 check", "1,440 checks", "24 to 25 checks" */
+export function checkCount(count: number, language: string, most = count): string {
+  return most === 1 && count === 1 ? translate('FeinwerkUptimeMonitor_UiCheckCountOne')
+    : translate('FeinwerkUptimeMonitor_UiCheckCountMany', countOf(count, most, language));
+}
+
+/** "24 checks, about one per hour" */
+export function checksHourly(count: number, language: string, most = count): string {
+  return translate('FeinwerkUptimeMonitor_UiChecksHourly', countOf(count, most, language));
+}
+
 /**
  * A number stays with its unit: a no-break space after a digit ("30 min", "1 h 30 min" breaks only
  * between the units, "4 MB")
@@ -327,14 +348,20 @@ export function duration(seconds: number, language = ''): string {
 }
 
 /**
- * An address in pieces that may wrap after ".", "/", "?", "&", "=", "-" or "_" (a <wbr> after
- * each): on a phone "www.outdoor-shop-demo.example" wraps between its parts, not inside a word
+ * An address in pieces that may wrap after ".", "/", "&", "=", "-" or "_" and before "?" (a <wbr>
+ * after each piece): on a phone "www.outdoor-shop-demo.example" wraps between its parts, not inside
+ * a word; the scheme's "https://" stays whole
  */
 export function breakParts(text: string): string[] {
-  const parts = text.replace(/([./?&=_-])/g, '$1\u0001').split('\u0001').filter((p) => p !== '');
-  // "www." never stands alone on a line
-  if (parts.length > 1 && parts[0].toLowerCase() === 'www.') {
-    parts.splice(0, 2, parts[0] + parts[1]);
+  const parts = text.replace(/([./&=_-])/g, '$1\u0001').replace(/\?/g, '\u0001?')
+    .split('\u0001').filter((p) => p !== '');
+  if (parts.length > 1 && /^[a-z][a-z0-9+]*:\/$/i.test(parts[0]) && parts[1] === '/') {
+    parts.splice(0, 2, `${parts[0]}/`);
+  }
+  // "www." never stands alone on a line (also right after the scheme)
+  const www = parts[0] && parts[0].endsWith('://') ? 1 : 0;
+  if (parts.length > www + 1 && parts[www].toLowerCase() === 'www.') {
+    parts.splice(www, 2, parts[www] + parts[www + 1]);
   }
   return parts;
 }
@@ -515,14 +542,26 @@ export function sidedStatusOf(
 }
 
 /** AjaxHelper's fixed English texts for a request that failed before the API answered. */
-const TRANSPORT_ERRORS = ['Something went wrong', 'Request was possibly aborted'];
+const TRANSPORT_ERRORS = ['Something went wrong', 'Request was possibly aborted', 'Rate Limit was exceed'];
 
-/** A failed request: the API's own (translated) message, or ours when the request failed. */
-export function errorText(e: unknown): string {
+/**
+ * The API's own message of a failed request, as text (the API escapes its messages for XML: &amp;,
+ * &quot;); '' when the request itself failed and the API said nothing. A detached textarea reads
+ * its content as text: no element is made and no script runs
+ */
+export function apiMessage(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e || '');
-  return message === '' || TRANSPORT_ERRORS.includes(message)
-    ? translate('FeinwerkUptimeMonitor_UiRequestFailed')
-    : message;
+  if (message === '' || TRANSPORT_ERRORS.includes(message)) {
+    return '';
+  }
+  const box = document.createElement('textarea');
+  box.innerHTML = message;
+  return box.value;
+}
+
+/** A failed request: the API's own (translated) message as text, or ours when it failed. */
+export function errorText(e: unknown): string {
+  return apiMessage(e) || translate('FeinwerkUptimeMonitor_UiRequestFailed');
 }
 
 /**

@@ -8,9 +8,10 @@
   with a fixed axis for the whole period. Green up, amber partly up, red down, grey not measured;
   cells after now are empty outlines behind a thin "now" mark. One tab stop per strip: the arrow
   keys, Home and End move between the cells up to now, and the focused or hovered cell shows its
-  tooltip (time in the website's timezone, uptime, measured share). Screen readers read each cell's
-  text from the list, "not yet" for the cells after now. The small strip of the widgets has a small
-  axis too. With results from outside the page draws a group's strip from outside as a thin lane
+  tooltip (time in the website's timezone, uptime, measured share, or the number of checks where
+  they are few). Screen readers read each cell's text from the list, "not
+  yet" for the cells after now. The small strip of the widgets has a small axis too. With results
+  from outside the page draws a group's strip from outside as a thin lane
   under it (lane), the same cells, and only the last strip of the page carries the time axis (axis).
   The last cell lasts up to the API's end (a Sunday of 23 or 25 hours at a week's end), and on a
   fall-back day the hour that repeats names its zone ("2:00 AM GMT+2", "2:00 AM GMT+1").
@@ -103,9 +104,11 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { TimelineCell } from './types';
 import {
-  dayOf, hourOf, percent, sharePercent, utcDay, zoneNameOf,
+  checkCount, dayOf, hourOf, percent, sharePercent, utcDay, zoneNameOf,
 } from './format';
-import { elapsedSeconds, isDense } from './timeline';
+import {
+  awaitsCheck, elapsedSeconds, fewChecks, isDense, measuredVisible,
+} from './timeline';
 import { AxisLabel, axisLabels } from './axis';
 import StripAxis from './StripAxis.vue';
 
@@ -230,6 +233,19 @@ export default defineComponent({
         const seconds = Math.max(1, lengths[i]) * Math.max(1, this.targets);
         const share = Math.min(100, (100 * cell.measuredSeconds) / seconds);
         const uptime = (100 * cell.upSeconds) / cell.measuredSeconds;
+        if (awaitsCheck(this.cells, i, this.grain, this.targets, this.now || Date.now())) {
+          return translate('FeinwerkUptimeMonitor_UiStripCellNoCheck', time,
+            percent(uptime, this.language, 2));
+        }
+        const checks = cell.checks || 0;
+        if (fewChecks(cell.measuredSeconds, this.targets, checks)) {
+          // an hourly check stands for its whole hour: how many there were says more; the share
+          // with them where it matters (an address added meanwhile)
+          const text = translate('FeinwerkUptimeMonitor_UiStripCellChecks', time,
+            percent(uptime, this.language, 2), checkCount(checks, this.language));
+          return measuredVisible(share) ? `${text}, ${translate('FeinwerkUptimeMonitor_UiMeasured',
+            sharePercent(share, this.language))}` : text;
+        }
         return translate('FeinwerkUptimeMonitor_UiStripCell', time,
           percent(uptime, this.language, 2), sharePercent(share, this.language));
       });

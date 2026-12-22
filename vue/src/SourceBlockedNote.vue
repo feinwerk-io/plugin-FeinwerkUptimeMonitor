@@ -9,11 +9,16 @@
   addresses keeps a short marker: how many, then (on the page) what to do, the service's first
   addresses as code in the sentence and one Copy at its end that copies them one per line. Without
   those addresses the line names the likely cause instead. The dashboard widgets show the count
-  line alone.
+  line alone, ending with the way to the page (href) where nothing else shows it.
 -->
 <template>
   <div class="fwum-blocked">
-    <span class="fwum-blocked__count">{{ note.text }}</span>
+    <span class="fwum-blocked__count">{{ note.text }}<template
+      v-if="href"
+    >{{ ' ' }}<a
+      class="fwum-blocked__open"
+      :href="href"
+    >{{ translate('FeinwerkUptimeMonitor_UiOpenPage') }}</a></template></span>
     <template v-if="withAction">
       <span
         v-for="(line, l) in note.lines"
@@ -39,6 +44,7 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
+import { translate } from 'CoreHome';
 import { BlockedNote } from './hints';
 import { listOf } from './format';
 import CopyChip from './CopyChip.vue';
@@ -51,8 +57,11 @@ export default defineComponent({
     language: { type: String, default: '' },
     /** with what to do and its Copy: on the page, not in the dashboard widgets */
     withAction: { type: Boolean, default: true },
+    /** the uptime page, linked at the end of the count line ('' none) */
+    href: { type: String, default: '' },
   },
   methods: {
+    translate,
     listOf,
   },
 });

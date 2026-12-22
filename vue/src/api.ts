@@ -5,10 +5,11 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-import { AjaxHelper } from 'CoreHome';
+import { AjaxHelper, Matomo } from 'CoreHome';
 import {
   Incident, SeriesPoint, SiteOverview, Status, Suggestion, TargetRow, Timeline, UptimeRow,
 } from './types';
+import { ANSWER_LIMIT } from './timeLimit';
 
 const MODULE = 'FeinwerkUptimeMonitor';
 
@@ -23,9 +24,12 @@ export interface Period {
 /**
  * Identical reads at the same time (the widgets side by side on a dashboard, the page and its
  * widget) share one request until it is answered; a change (post) ends the sharing, so a read after
- * it never gets an answer from before it
+ * it never gets an answer from before it. Nor may a read wait for a request that is never answered
+ * (timeLimit.ts): the sharing also ends with Matomo's event for another date or menu item, right
+ * after which it aborts every request that runs, and after ANSWER_LIMIT (a lost connection)
  */
 const inFlight = new Map<string, Promise<unknown>>();
+Matomo.on('matomoPageChange', () => inFlight.clear());
 
 /** each caller gets its own copy: a screen may change what it got */
 function copy<T>(value: T): T {
@@ -36,26 +40,31 @@ function copy<T>(value: T): T {
  * Every read goes through here. All rows: over HTTP Matomo cuts a plain list at 100 rows ([General]
  * API_datatable_default_limit) unless the request names filter_limit, so a year of days, more than
  * 100 websites or more than 100 outages would come in part. A method's own bounds (the limit of
- * getIncidents) stay as they are.
+ * getIncidents) stay as they are. share false: a request of its own, never the answer of one that
+ * is already under way.
  */
 function read<T>(
   method: string,
   params: Record<string, unknown>,
   options: { createErrorNotification?: boolean } = {},
+  share = true,
 ): Promise<T> {
   const request = { method: `${MODULE}.${method}`, filter_limit: -1, ...params };
   const key = JSON.stringify([request, options.createErrorNotification !== false]);
-  let shared = inFlight.get(key) as Promise<T> | undefined;
+  let shared = share ? inFlight.get(key) as Promise<T> | undefined : undefined;
   if (!shared) {
     const started = AjaxHelper.fetch<T>(request, options);
     shared = started;
-    inFlight.set(key, started);
+    if (share) {
+      inFlight.set(key, started);
+    }
     const forget = () => {
       if (inFlight.get(key) === started) {
         inFlight.delete(key);
       }
     };
     started.then(forget, forget);
+    window.setTimeout(forget, ANSWER_LIMIT);
   }
 
   return shared.then((value) => copy(value));
@@ -81,6 +90,10 @@ function post<T>(method: string, params: Record<string, unknown>): Promise<T> {
 }
 
 export const api = {
+  /** What is read from now on joins no request that runs already: those may have been aborted. */
+  askAnew(): void {
+    inFlight.clear();
+  },
   status(idSite: number): Promise<Status> {
     return get('getStatus', { idSite });
   },
@@ -169,7 +182,8 @@ export const api = {
     return getQuietly('getTargets', { idSite });
   },
   overview(): Promise<SiteOverview[]> {
-    return get('getSitesOverview', {});
+    // the admin page shows its own error block with the API's message and a Try again
+    return getQuietly('getSitesOverview', {});
   },
   addTarget(idSite: number, kind: string, url: string): Promise<TargetRow> {
     return post('addTarget', { idSite, kind, url });
@@ -186,6 +200,17 @@ export const api = {
   },
   deleteTarget(idSite: number, targetKey: string): Promise<unknown> {
     return post('deleteTarget', { idSite, targetKey });
+  },
+  /**
+   * getStatus without a toast: whether a check that runs has brought results by now. A request of
+   * its own each time: one whose connection was lost never answers, nor would a shared one
+   */
+  statusQuietly(idSite: number): Promise<Status> {
+    return read('getStatus', { idSite }, { createErrorNotification: false }, false);
+  },
+  /** the login host of single sign-on: saved, and Matomo's own addresses checked at once */
+  setLoginHost(host: string): Promise<{ loginHost: string; locked: boolean }> {
+    return post('setLoginHost', { host });
   },
   checkNow(idSite: number): Promise<{ locked: boolean }> {
     return post('checkNow', { idSite });

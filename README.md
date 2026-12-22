@@ -30,8 +30,9 @@ Matomo server and shows the result where you already look: in Matomo.
 **Works with Feinwerk Sentinel (free):** alerts by e-mail, Slack or Teams when Matomo or a website is down, a
 certificate expires or the tracker is slow.
 
-**Get started:** open **Visitors > Uptime**. The first check usually runs within the hour; for checks every minute,
-add the cron line shown under **Administration > Diagnostic > Uptime Monitor**.
+**Get started:** open **Visitors > Uptime** as an admin of the website: the first check runs by itself, and the results
+appear as they come in. After that the checks run hourly; for checks every minute, add the cron line shown under
+**Administration > Diagnostic > Uptime Monitor**.
 
 **More Plugins for Matomo by Feinwerk:** install [Feinwerk Connector](https://plugins.matomo.org/FeinwerkMarketplaceConnector)
 from the Matomo Marketplace to discover, install and update all Feinwerk plugins, free and paid, right in your Matomo.
@@ -74,7 +75,10 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     the limit is a link to that setting.
   - **The hour strips,** one for Matomo and one for the website: every hour of the day (every day of longer periods) as
     reachable, partly reachable, not reachable or not measured, with the uptime at its end (and the measured share when
-    less than 95 % of the time was measured). A period without any measurement is one line, and before the first
+    less than 95 % of the time since the first check was measured). One line under the time axis says how the uptimes
+    were measured: since when, in the period in which the checks began, and where they run hourly how many there were
+    ("Measured since 4:18 AM, 5 checks, about one per hour."), since each stands for its whole hour. A strip that began
+    later than the others says since when itself. A period without any measurement is one line, and before the first
     measurement it links the day the measurements start ("Nov 21: not measured. Measurements start on Nov 23").
     A click on a day of a longer period opens that day, and Enter does the same from the keyboard; on a touch screen a
     tap shows the day's values with a link to it. The page changes without loading anew and keeps a chosen segment; in
@@ -156,7 +160,12 @@ the cron line as information.
 Under **Administration > System > General settings > Feinwerk Uptime Monitor**:
 
 - **Tracker address:** only if tracking runs on another address than Matomo, for example a separate tracking host.
-- **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host.
+- **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host. When the check
+  of Matomo's interface ends on another host, Visitors > Uptime (right under its headline, on every date) and the admin
+  page name it to super users and ask whether it is Matomo's login: one click saves it here and checks the interface at
+  once. It is never saved by itself: a foreign
+  page can answer there too, for example when a domain has expired. While the interface counts as reachable through this
+  host, both screens name it to super users.
 - **Allow private addresses:** off by default, so that nobody can use the checks to look into your internal network.
   **When it is on, the admins of every website can have the Matomo server request addresses in your internal
   network**, so switch it on only for a Matomo or websites in an intranet. Link-local and cloud metadata addresses stay
@@ -296,8 +305,10 @@ allowed values. Over HTTP Matomo cuts every plain list at 100 rows without sayin
 `getSitesOverview` and `getExternalSources`, or the days of a year, more than 100 websites or more than 100 outages come
 in part (`getIncidents` also has its own `limit`, default 100, at most 1000). Each outage of `getIncidents` names its
 part inside the requested period (`startInPeriod`, `durationInPeriodSeconds`): add those up for a period's downtime, not
-`durationSeconds`. `getTimeline` names the first measured hour of its addresses at any time (`firstMeasured`, null when nothing was ever measured), and each row
-of `getSitesOverview` the level of its soonest certificate (`certificateLevel`: ok, warning, critical or expired).
+`durationSeconds`. `getTimeline` names the first measured hour of its addresses at any time (`firstMeasured`, null when nothing was ever measured), when their measuring began where that is
+inside the period (`measuredSince`, else null: the time before it was not missed), and in each cell how many
+checks it stands for (`checks`): an hourly check counts for its whole hour in `measuredSeconds`, so few checks can cover
+100 % of the time. Each row of `getSitesOverview` names the level of its soonest certificate (`certificateLevel`: ok, warning, critical or expired).
 `getStatus` says for each address whether the Matomo server never checks it (`serverRefuses`, for example a private
 address while private addresses are not allowed in the settings): such an address is not checkable from the moment it
 is set. The `note` of a state (what to correct at an address, or why it cannot be checked) goes only to users with
@@ -315,7 +326,11 @@ the checks: `curl_multi` (side by side), `curl_exec` (one after the other, where
 features are switched off and `checkWithInternetFeaturesOff` is not set: no checks are sent, and the addresses carry
 the note `internet_off`. For super users `cron` says whether a system cron runs the checks more often than hourly
 (`active`), when the check command last ran (`lastRunAt`), the spacing of the checks while a cron runs them
-(`intervalSeconds`, in seconds) and the cron line with this Matomo's console path (`line`). An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+(`intervalSeconds`, in seconds) and the cron line with this Matomo's console path (`line`). With `idSite=0`,
+`suggestedLoginHost` names for super users the other host the latest check of Matomo's interface ended on, usually its
+single sign-on (Matomo's row of `getSitesOverview` has it too); once a person has confirmed that it is this Matomo's login,
+`setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once.
+`loginHostInUse` names that setting's host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
 `getResponseTimes` answers with the values Visitors > Uptime shows hour by hour or day by day when called with
@@ -342,6 +357,7 @@ row ("3 hours above 1,000 ms").
 | `deleteTarget` | `?module=API&method=FeinwerkUptimeMonitor.deleteTarget&idSite=1&targetKey=proxy` (POST) |
 | `detectTargets` | `?module=API&method=FeinwerkUptimeMonitor.detectTargets&idSite=1&apply=0&format=json` |
 | `checkNow` | `?module=API&method=FeinwerkUptimeMonitor.checkNow&idSite=1` (POST, once a minute) |
+| `setLoginHost` | `?module=API&method=FeinwerkUptimeMonitor.setLoginHost&host=login.example.com` (POST, super users) |
 | `getSitesOverview` | `?module=API&method=FeinwerkUptimeMonitor.getSitesOverview&filter_limit=-1&format=json` (super users) |
 | `getExternalSources` | `?module=API&method=FeinwerkUptimeMonitor.getExternalSources&format=json` |
 
@@ -385,7 +401,11 @@ interface: never in embedded widgets, exports or API results. A tip for a Feinwe
 browser. The tips are part of the plugin: nothing is loaded from outside and nothing is sent. Links open feinwerk.io
 pages in a new tab and carry only the campaign parameters `mtm_campaign`, `mtm_source` and `mtm_content`.
 
-To switch the tips off for this plugin, add to `config/config.ini.php`:
+Where the admin page says that Matomo cannot report its own complete outage, super users read in one sentence that Uptime
+Monitor Pro does, and under the newest gap in the list of outages that it also checks while Matomo or its cron is not
+running, each with a link to its page, as long as Pro is not installed.
+
+To switch the tips and these sentences off for this plugin, add to `config/config.ini.php`:
 
 ```ini
 [FeinwerkUptimeMonitor]

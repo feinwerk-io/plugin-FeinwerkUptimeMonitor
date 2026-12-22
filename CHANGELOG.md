@@ -1,5 +1,58 @@
 # Changelog
 
+## 5.16.0
+
+- The first check runs by itself: when a website or Matomo was never checked, opening Visitors > Uptime checks it at once
+  (for users with admin access to the website, Matomo's own addresses for super users), and the page says so and shows
+  the results as they come in; on a past date without any measurement it then opens today's page. The admin page does the
+  same on a new installation: Matomo first, then the first 10 websites one after the other; the others follow with the
+  regular checks.
+- Single sign-on: when the check of Matomo's interface ends on another host, super users read which one right under
+  the headline of Visitors > Uptime, on every date, and on the admin page (there once the first checks are through),
+  with the question whether that is Matomo's login. One click saves it as the setting "Login host for single sign-on"
+  and checks the interface at once; it is never saved by itself. While the interface counts as reachable through that
+  host, its address names it, with a link to the setting. A login host fixed in `config/config.ini.php` comes as the
+  line to change, to copy. In the API: `suggestedLoginHost` and `loginHostInUse` in `getStatus` and
+  `getSitesOverview`, and the new method `setLoginHost` (super users).
+- The admin page says on a line of its own that Matomo cannot report its own complete outage, whether or not Feinwerk
+  Sentinel sends alerts. Super users also read there that Uptime Monitor Pro reports such outages from outside, and under
+  the newest gap in the list of outages that it also checks while Matomo or its cron is not running; `promotions = 0`
+  switches both sentences off.
+- One line under the time axis of Visitors > Uptime says how the uptimes above it were measured: since when, in the
+  period in which the checks began, and how many checks there were where they run only every half hour or hour
+  ("Measured since 4:18 AM, 5 checks, about one per hour."). The time before the very first check no longer counts as
+  missed: a new website starts with its uptime alone. A strip names its own start and number of checks, or the
+  measured share, only where it differs or where time was missed after the first check. The cells say how many checks
+  they stand for ("10:00 AM: uptime 100%, 1 check"), and so do the widgets, which name the start beside their uptime
+  ("since 11:00 PM"). With a cron that checks every few minutes, and for checks from outside, everything else reads as
+  before. In the API each cell of `getTimeline` has `checks`, and the answer `measuredSince`.
+- With checks from outside: the note about addresses that the Feinwerk Uptime service reaches only through its second
+  address says "IP address" for the service's own addresses ("Only through the second IP address", "so that the service
+  can check the website from these IP addresses too"), so they are not mistaken for the website's. A group with Matomo's
+  own addresses and a website's says what to do, or the likely cause, in one sentence that names both firewalls.
+- The dashboard widgets end that note's count line with "Open the uptime page", which opens today's page, where the
+  copy button and what to do are. While an address is not reachable, their link opens today's page too, also from a
+  dashboard of another date.
+- A website or app without a web address no longer promises a check that never comes: Visitors > Uptime and the widget
+  "Uptime: Website" say that there is no address to check, and lead admins of the website to the check targets, where they
+  can add one.
+- When the overview on the admin page cannot be loaded, only the plugin's own message shows, with the reason Matomo
+  gave where it gives one, and Matomo's red notification no longer appears beside it or stays after a successful "Try
+  again". Error messages on Visitors > Uptime show quotation marks and ampersands as such.
+- In the check targets, a long address breaks after its dots and slashes and before a "?", never inside "https://";
+  the pencil and the trash icon show a clearer focus ring, also after a click and in dark mode. French: the reset
+  question names the "valeur du paramètre Adresse du tracker".
+- Choosing another date or menu item while Visitors > Uptime or a widget still loads no longer leaves it at "Loading"
+  until the browser page is reloaded. When the data take longer than a minute, for example on a busy server or after a lost
+  connection, the page and the widgets say so and offer "Try again"; what they show stays, and the data still appear
+  whenever they come.
+- During the first check, the headline names what already has a result first and says "Checking" for the rest; the check
+  targets say that the website's address is being looked for. When the panel closes or "Try again" worked, the keyboard
+  focus goes on from the pencil. Focus rings are clearly visible in dark mode everywhere, and the ring around a table row
+  no longer covers its text.
+- With a cron that runs the checks every few minutes, a pause of Matomo or its cron is listed among the outages from
+  the time the measuring stopped, as the strip above shows it; it was listed up to two hours too short.
+
 ## 5.15.0
 
 - With checks from outside: when the Feinwerk Uptime service reaches addresses only through its second address, each

@@ -126,7 +126,10 @@
                 class="fwum-edit-list__address"
                 :class="{ 'is-off': !target.enabled }"
               >
-                <span class="fwum-edit-list__url">{{ addressOf(target) }}</span>
+                <span class="fwum-edit-list__url"><template
+                  v-for="(part, p) in breakParts(addressOf(target))"
+                  :key="p"
+                >{{ part }}<wbr></template></span>
                 <span class="fwum-muted">{{ kindLabel(target.kind, target.targetKey) }},
                   {{ sourceLabel(target.urlSource) }}</span>
               </div>
@@ -140,7 +143,9 @@
                   class="btn-flat fwum-icon-only"
                   data-fwum-focus="change"
                   :title="translate('FeinwerkUptimeMonitor_UiChange')"
-                  :aria-label="`${translate('FeinwerkUptimeMonitor_UiChange')}: ${urlOf(target)}`"
+                  :aria-label="translate('FeinwerkUptimeMonitor_UiAnswerGroup',
+                                         translate('FeinwerkUptimeMonitor_UiChange'),
+                                         urlOf(target))"
                   @click="startEdit(target)"
                 ><span
                   class="icon-edit"
@@ -151,7 +156,8 @@
                   type="button"
                   class="btn-flat fwum-icon-only"
                   :title="removeWord(target)"
-                  :aria-label="`${removeWord(target)}: ${target.url}`"
+                  :aria-label="translate('FeinwerkUptimeMonitor_UiAnswerGroup',
+                                         removeWord(target), target.url)"
                   :disabled="busy"
                   @click="startRemove(target)"
                 ><span
@@ -284,7 +290,7 @@ import { defineComponent } from 'vue';
 import { translate } from 'CoreHome';
 import { api } from './api';
 import { Suggestion, TargetRow } from './types';
-import { errorText } from './format';
+import { breakParts, errorText } from './format';
 import { httpsOf } from './hints';
 
 export default defineComponent({
@@ -307,6 +313,8 @@ export default defineComponent({
      * js): the panel opens at its reset question ("Use the setting again" on the admin page)
      */
     resetKey: { type: String, default: '' },
+    /** counts the page's automatic first checks: the first one of all finds the addresses */
+    found: { type: Number, default: 0 },
   },
   emits: ['close'],
   data() {
@@ -349,6 +357,14 @@ export default defineComponent({
       return this.errorAt === '' || !this.targets.some((t) => t.targetKey === this.errorAt);
     },
   },
+  watch: {
+    found() {
+      // a change that is being saved loads the list itself
+      if (!this.busy) {
+        this.load();
+      }
+    },
+  },
   mounted() {
     this.opener = document.activeElement as HTMLElement | null;
     (this.$refs.panel as HTMLElement).focus();
@@ -368,6 +384,8 @@ export default defineComponent({
   },
   methods: {
     translate,
+    /** an address breaks after its dots and slashes, as the page's address labels do */
+    breakParts,
     /** Loads the list, also after every change; resolves with whether it came. */
     load(): Promise<boolean> {
       this.loadFailed = false;
@@ -595,10 +613,8 @@ export default defineComponent({
       });
     },
     showError(e: unknown, where: string): void {
-      // the API escapes its messages for XML (&amp;, &quot;): show them as text
-      const box = document.createElement('textarea');
-      box.innerHTML = errorText(e);
-      this.error = box.value;
+      // the API's message as text (errorText decodes its XML escaping)
+      this.error = errorText(e);
       this.errorAt = where;
     },
     /**

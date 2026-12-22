@@ -61,6 +61,13 @@ export interface Status {
   disabledPhpFunctions?: string[];
   /** super users only: those functions are missing because PHP's curl extension is not installed */
   curlExtensionMissing?: boolean;
+  /**
+   * idSite 0, super users only: the other host the check of the interface ended on, probably
+   * Matomo's single sign-on; null without one
+   */
+  suggestedLoginHost?: string | null;
+  /** idSite 0, super users only: the login host of the settings the interface is up through */
+  loginHostInUse?: string | null;
 }
 
 export interface UptimeRow {
@@ -105,6 +112,11 @@ export interface TimelineCell {
   /** measured seconds, summed over every check target of the website */
   measuredSeconds: number;
   upSeconds: number;
+  /**
+   * how many checks the cell stands for: per hour the most any one address had, summed over the
+   * cell (missing: not known)
+   */
+  checks?: number;
   /** future: the cell starts after now (the strip has a fixed axis for the whole period) */
   state: 'up' | 'down' | 'partial' | 'none' | 'future';
 }
@@ -122,6 +134,8 @@ export interface Timeline {
   end?: string;
   /** the first measured hour of the strip's addresses at any time (null: never) */
   firstMeasured?: string | null;
+  /** when their measuring began, where that is inside the period (ISO); null: before it, never */
+  measuredSince?: string | null;
 }
 
 /** One address as the uptime page and the widgets list it (current state, period uptime). */
@@ -193,6 +207,11 @@ export interface AddressRow {
    * them)
    */
   hinted: boolean;
+  /**
+   * Matomo's interface, today, for super users on the page: the login host of the settings it is up
+   * through (getStatus loginHostInUse, LoginHostLine.vue); '' for nothing
+   */
+  loginHost?: string;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
   serverOutcome?: string;
   /** what failed, for the answer line; with results from outside, where (when one side fails) */
@@ -292,6 +311,9 @@ export interface SiteOverview {
   containersDown?: Array<{ idSite: number; name: string }>;
   /** Matomo's row: tracker and/or js set by hand, so the setting "Tracker address" is not used */
   trackerSetByHand?: string[];
+  /** Matomo's row: the other host the check of the interface ended on (getStatus) */
+  suggestedLoginHost?: string | null;
+  loginHostInUse?: string | null;
   /** how many of notCheckable cannot be checked from outside either */
   notCheckableOutside?: number;
   /** how many of down only the Matomo server finds down while the outside reaches them */
@@ -321,6 +343,13 @@ export interface ScreenConfig {
   sentinelSettings?: string | null;
   /** the super-user setting "Allow private addresses" is on */
   allowPrivate?: boolean;
+  /**
+   * the page and the website widget: Matomo has an address of this website to check (not for an
+   * app); without one a check finds none, and they say so. Missing: as with one
+   */
+  hasAddress?: boolean;
+  /** super users: the setting "Login host for single sign-on" is fixed in config.ini.php */
+  loginHostFixed?: boolean;
   /** the uptime page shown as a widget (on a dashboard or embedded): it brings its own padding */
   inWidget?: boolean;
   embedded: boolean;
@@ -354,6 +383,11 @@ export interface ScreenConfig {
   isAnonymous?: boolean;
   /** the kit's tip line (Promo\PromoLine::current()): admins only, never embedded */
   promo?: PromoVariables | null;
+  /**
+   * the store page of Uptime Monitor Pro (Promo\ProLink), for one sentence after the plugin's own
+   * limit; null: no such sentence (no super user, promotions off, Pro installed, a widget)
+   */
+  proUrl?: string | null;
   /** the kit's card in dashboard widgets (Promo\PromoCard): admins only, dashboards only */
   promoCard?: PromoCardVariables | null;
   /**

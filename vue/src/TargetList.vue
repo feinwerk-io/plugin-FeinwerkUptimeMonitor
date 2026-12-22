@@ -127,6 +127,15 @@
         :row="row"
         @switch="$emit('switch', row)"
       />
+      <!-- the interface's check ended on another host, probably Matomo's single sign-on -->
+      <LoginHostLine
+        v-if="row.loginHost"
+        :key="row.loginHost"
+        class="fwum-targets__hint"
+        :host="row.loginHost"
+        in-use
+        :settings-url="settingsUrl"
+      />
       <!-- only the outside's second address reached it (a row with one line of values; with a
            line per side it stands under the outside's): the group's note says the rest -->
       <span
@@ -156,13 +165,16 @@ import {
   aside, keepServer, Side, sideTone, sideWords, speaks, split, uptimeLines, widgetSide,
 } from './sides';
 import HintLine from './HintLine.vue';
+import LoginHostLine from './LoginHostLine.vue';
 
 export default defineComponent({
-  components: { HintLine },
+  components: { HintLine, LoginHostLine },
   props: {
     rows: { type: Array as PropType<AddressRow[]>, required: true },
     /** a refused "Switch to https": its reason, shown at its row */
     switchError: { type: Object as PropType<{ key: string; text: string } | null>, default: null },
+    /** the plugin's settings, for LoginHostLine */
+    settingsUrl: { type: String, default: '' },
     /** false: the group heading (or the widget's figure) names the one certificate of all rows */
     showCert: { type: Boolean, default: true },
     /** a past day or period is shown */

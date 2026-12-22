@@ -28,12 +28,15 @@
   --fwum-down: #c62828;
   --fwum-warn: #8a5a00;
   --fwum-muted: #616161;
+  // the focus ring; in dark mode a light one, as Matomo's has about 3:1 on the dark card
+  --fwum-focus: ~"var(--theme-color-focus-ring, #0969da)";
   color: @fwum-text;
   .fwum-dark({
     --fwum-up: #6fcf8c;
     --fwum-down: #ff8a80;
     --fwum-warn: #ffcc66;
     --fwum-muted: #b0b0b0;
+    --fwum-focus: #8fc0f5;
   });
 }
 
@@ -112,7 +115,7 @@
     color: var(--fwum-muted); font-size: 13px; line-height: 1;
     &:hover, &:focus-visible { color: ~"var(--theme-color-link, #1976d2)"; }
     &:focus { outline: none; }
-    &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 1px; }
+    &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 1px; }
     &[aria-disabled="true"] { cursor: default; opacity: 0.6; }
   }
   // a finger needs more than the 24 px: a 36 px target, the glyph and the line stay as quiet
@@ -194,10 +197,13 @@
     .fwum-strips__name { grid-column: 1; }
     .fwum-strips__row--page > .fwum-strip { grid-column: 2; }
     .fwum-strips__uptime { grid-column: 3; }
-    .fwum-strips__measured { white-space: nowrap; }
+    // "measured 5 % of the time" and "since 7:26 AM, 1 check" on one line; all three of them wrap
+    .fwum-strips__measured { max-width: 22em; margin-left: auto; }
     // start and end apart: less.php 3 (Matomo 5) would compute "2 / -1" as -2
     .fwum-legend, > .fwum-note { grid-column-start: 2; grid-column-end: -1; margin-left: 0; }
     > .fwum-note { margin-top: 0; }
+    // how the uptimes were measured, right under the time axis
+    > .fwum-strips__basis { margin-top: -2px; }
     // a group's lane from outside right under its strip, its label and uptime smaller and level with it; the next group
     // set apart, so the two sides of a group read as one
     .fwum-strips__row--lane > * { margin-top: -6px; }
@@ -235,6 +241,8 @@
     &.is-critical, &.is-expired { color: var(--fwum-down); }
   }
   .fwum-narrow-list .fwum-targets { margin-top: 0; }
+  // a group without addresses: its text apart from the heading and from its button
+  .fwum-narrow-list > p.fwum-muted { margin: 8px 0; .fwum-icon-button { display: block; margin-top: 8px; } }
   .fwum-legend {
     display: flex; flex-wrap: wrap; gap: 2px 16px; list-style: none; margin: 2px 0 0 122px; padding: 0;
     font-size: 0.85em; color: var(--fwum-muted);
@@ -303,6 +311,10 @@
     .fwum-strips--page .fwum-strips__row--lane { grid-template-areas: "strip" "name" "uptime"; }
     .fwum-strips--page .fwum-strips__head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "uptime"; }
     .fwum-strips--page .fwum-strips__uptime { min-width: 0; text-align: left; }
+    // the tracker row in one column too, or its time axis would be narrower than the strips above it
+    .fwum-strips--page .fwum-strips__row--page.fwum-strips__row--tracker { grid-template-columns: minmax(0, 1fr); }
+    // what the strip's end says besides its uptime: under it, at the same left edge
+    .fwum-strips--page .fwum-strips__measured { display: block; margin-left: 0; }
     // the freshness wraps at its spaces, the quiet icons stay together after it: one unit would cross the edge
     .fwum-fresh { max-width: 100%; white-space: normal; }
     .fwum-tools { display: inline-block; white-space: nowrap; }
@@ -319,7 +331,7 @@
     &.is-down { background: var(--fwum-cell-down); }
     &:hover { opacity: 0.75; }
     &:focus { outline: none; }
-    &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 1px; position: relative; z-index: 1; }
+    &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 1px; position: relative; z-index: 1; }
     // after now: an empty outline (an inset shadow: a border would keep a flex cell from shrinking)
     &.is-future { background: transparent; box-shadow: inset 0 0 0 1px var(--fwum-cell-future); }
     &.is-future:hover { opacity: 1; }
@@ -332,12 +344,17 @@
   }
   // a day leads to its page: the link fills the cell, over its bar
   .fwum-strip__cell.is-link { position: relative; &:focus-within { z-index: 1; } }
-  // the answer holds the focus after the target panel in a widget: a ring only after a key
-  .fwum-answer:focus:not(:focus-visible) { outline: none; }
+  // the answer holds the focus after the target panel in a widget and after the login host was saved: a ring only after a
+  // key, or where the button that had the focus is gone; around the headline's words, not over its dot or the line below
+  // (Matomo gives a card's paragraphs a padding)
+  .fwum-answer:focus, .fwum-empty:focus { outline: none; }
+  .fwum-answer:focus-visible .fwum-answer__text > p:first-child > .fwum-state, .fwum-empty:focus-visible > p:first-child {
+    outline: 2px solid var(--fwum-focus); outline-offset: 2px; border-radius: 2px;
+  }
   .fwum-strip__link {
     position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 0; border-radius: 2px;
     &:focus { outline: none; }
-    &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 1px; }
+    &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 1px; }
   }
   .is-dense .fwum-strip__cell { border-radius: 0; }
   // dense strips have no gaps: the cells after now form one outlined band
@@ -442,7 +459,8 @@
   });
 
   // one table in Matomo's report-table look, the groups Matomo and This website as row groups
-  .fwum-table-wrap { overflow-x: auto; max-width: 100%; }
+  // it cuts off what leaves it, so 4 px on each side for the ring around a row that holds the focus
+  .fwum-table-wrap { overflow-x: auto; max-width: ~"calc(100% + 8px)"; margin: 0 -4px; padding: 0 4px; }
   .fwum-table-wrap table.fwum-table.dataTable {
     margin-top: 4px;
     th:first-child, td:first-child { padding-left: 0; }
@@ -546,9 +564,22 @@
   .fwum-switch-error .fwum-link-button { margin: 0; white-space: nowrap; }
   // the row a change or the "Earlier today" time leads to holds the focus: a ring, also on table rows
   [data-fwum-row]:focus, [data-fwum-outage]:focus {
-    outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: -2px;
-    // Matomo's ring has about 2.9:1 on the dark rows; the dark ring of the primary buttons at least 3:1
-    .fwum-dark({ outline-color: #8fc0f5; });
+    // around the row, not over its dot and its last character (.fwum-table-wrap leaves the room)
+    outline: 2px solid var(--fwum-focus); outline-offset: 2px;
+  }
+  // the question under the headline: in the page's size, past the dot, the button with the sentence after it on its line
+  .fwum-answer__ask {
+    display: block; margin: 4px 0 8px; font-size: 13px; line-height: 1.5; color: @fwum-text;
+    .fwum-login-host__ask { display: block; max-width: 60em; }
+    // beside the button where it fits, else as a whole under it
+    .fwum-login-host__else { display: inline-block; max-width: 100%; }
+    // it grows with its text: a phone needs two lines for it in most languages
+    > .btn {
+      height: auto; min-height: 36px; max-width: 100%; margin: 6px 12px 8px 0; padding-top: 6px; padding-bottom: 6px;
+      line-height: 1.5; white-space: normal; text-align: left;
+      &[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+    }
+    .fwum-chip { margin: 4px 0; }
   }
   // "Earlier today": the bracket stays with the time, the time button without the link buttons' margin
   .fwum-answer__earlier .fwum-keep { white-space: nowrap; }
@@ -640,9 +671,22 @@
     text-align: inherit;
     // Matomo 5.0 takes the outline off buttons: an own ring for the keyboard, like the strip cells
     &:focus { outline: none; }
-    &:focus-visible { outline: 2px solid ~"var(--theme-color-focus-ring, #0969da)"; outline-offset: 2px; border-radius: 2px; }
+    &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; border-radius: 2px; }
   }
+  .btn-outline:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; }
   .fwum-nc__why { max-width: 60em; }
+  // data that take long: the line and Try again above what the screen shows; without height while it is empty
+  .fwum-slow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; &:not(:empty) { margin: 4px 0 8px; } }
+  // the question whether the host the interface ended on is Matomo's single sign-on: a long host name breaks inside
+  // rather than leave the row; why its answer was refused, on a line of its own
+  .fwum-login-host { overflow-wrap: anywhere; }
+  // its link underlined in Matomo's tables too, as in the hints
+  .fwum-login-host a, table.dataTable td .fwum-login-host a { text-decoration: underline; }
+  .fwum-login-host .fwum-chip { margin: 2px 0; }
+  .fwum-login-host__error { display: block; color: var(--fwum-down); }
+  // the sentence about Uptime Monitor Pro: its link underlined, as in the hints; under a gap on a line of its own
+  .fwum-pro a, table.dataTable td .fwum-pro a { text-decoration: underline; }
+  .fwum-outages__pro { display: block; }
   .fwum-note { font-size: 0.9em; color: var(--fwum-muted); margin-top: 8px; }
   .fwum-nc { margin-top: 8px; .fwum-note { margin: 0 0 4px; } }
   // the cron line and every line for config/config.ini.php: a code chip with Copy (CopyChip.vue, on Visitors > Uptime
@@ -715,6 +759,7 @@
     &.is-partial { color: var(--fwum-warn); font-weight: 600; .fwum-dot { background: var(--fwum-warn); } }
   }
   .fwum-icon-only { padding: 0 8px; min-width: 0; height: auto; line-height: 1; vertical-align: baseline; }
+  .fwum-icon-only:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 1px; }
   .fwum-admin__name, .fwum-admin__when, td.fwum-admin__cert { white-space: nowrap; }
   // the certificate column (and the phones' muted line) in the uptime page's warning and critical colours
   .fwum-admin__cert.is-warning { color: var(--fwum-warn); }
@@ -784,5 +829,7 @@
   flex: 1; min-width: 160px; padding: 4px 6px; color: @fwum-text; background: @fwum-bg;
   border: 1px solid @fwum-border;
 }
+// "Another address of the website" whole, on a line of its own
+.fwum-add__row .fwum-select { flex: 1 1 100%; }
 .fwum-add, .fwum-suggestions { margin-top: 16px; h3 { font-size: 1em; font-weight: 600; } }
 .fwum-add__row { display: flex; gap: 8px; flex-wrap: wrap; }

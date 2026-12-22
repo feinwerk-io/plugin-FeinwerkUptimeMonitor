@@ -29,6 +29,9 @@
   address field is named and linked as the settings page names it; while Matomo's internet features
   are off the cron row is neutral and says the checks send nothing, and the target panel says so
   too. Each chip's Copy is named with its line and says "Copied" in a polite region (CopyChip.vue).
+  Before the first check of this Matomo the page asks for it by itself, once: Matomo, then the first
+  ten websites one after the other (firstCheck.ts); a line says so, the rows fill in, and the others
+  follow with the regular runs.
 -->
 <template>
   <div
@@ -116,6 +119,45 @@
           </div>
         </li>
       </ul>
+      <!-- the first check that runs by itself, a saved login host; the live region stays, only its
+           lines change -->
+      <div
+        class="fwum-admin__first"
+        role="status"
+      >
+        <p
+          v-if="firstState === 'running'"
+          class="fwum-note"
+        >{{ translate('FeinwerkUptimeMonitor_UiFirstCheckRunning') }}</p>
+        <p
+          v-if="firstRest"
+          class="fwum-note"
+        >{{ translate('FeinwerkUptimeMonitor_UiAdminFirstCheckRest', String(firstLimit)) }}</p>
+        <!-- heard, not seen: the rows show it -->
+        <p
+          v-if="firstDone"
+          class="fwum-sr"
+        >{{ firstDone }}</p>
+        <p
+          v-if="note"
+          class="fwum-note"
+        >{{ note }}</p>
+      </div>
+      <!-- a slow overview: said after a minute, and Try again; what the page shows stays, and the
+           overview takes this line's place whenever it comes. The live region stays -->
+      <div
+        class="fwum-slow"
+        role="status"
+      >
+        <template v-if="slow">
+          <span class="fwum-muted">{{ translate('FeinwerkUptimeMonitor_UiLoadSlow') }}</span>
+          <button
+            type="button"
+            class="btn btn-outline btn-small"
+            @click="retry"
+          >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
+        </template>
+      </div>
       <div
         v-if="loading && !rows.length"
         class="fwum-loading"
@@ -132,6 +174,11 @@
         role="alert"
       >
         <p>{{ translate('FeinwerkUptimeMonitor_UiLoadFailed') }}</p>
+        <!-- the API's own reason, where it gave one (Matomo shows no box of its own here) -->
+        <p
+          v-if="failedText"
+          class="fwum-note"
+        >{{ failedText }}</p>
         <button
           type="button"
           class="btn btn-outline"
@@ -193,6 +240,17 @@
                 :aria-label="useAgainLabel(kind)"
                 @click="openReset(row, kind)"
               >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
+              <!-- the interface's check ended on another host, probably Matomo's single sign-on -->
+              <LoginHostLine
+                v-if="loginHostOf(row)"
+                :key="loginHostOf(row)"
+                class="fwum-admin__byhand fwum-muted"
+                :host="loginHostOf(row)"
+                :in-use="!row.suggestedLoginHost"
+                :fixed="!!config.loginHostFixed"
+                :settings-url="settingsUrl"
+                @saved="onLoginHostSaved"
+              />
             </span>
             <span
               v-if="row.certificateDaysLeft !== null || row.lastCheckedAt"
@@ -273,6 +331,16 @@
                   :aria-label="useAgainLabel(kind)"
                   @click="openReset(row, kind)"
                 >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
+                <LoginHostLine
+                  v-if="loginHostOf(row)"
+                  :key="loginHostOf(row)"
+                  class="fwum-admin__byhand fwum-muted"
+                  :host="loginHostOf(row)"
+                  :in-use="!row.suggestedLoginHost"
+                  :fixed="!!config.loginHostFixed"
+                  :settings-url="settingsUrl"
+                  @saved="onLoginHostSaved"
+                />
               </td>
               <!-- the warning and critical colours of the uptime page and the widgets -->
               <td
@@ -328,7 +396,7 @@
         </div>
       </div>
       <p
-        v-else-if="!loading"
+        v-else-if="!loading && firstState !== 'running'"
         class="fwum-muted"
       >{{ translate('FeinwerkUptimeMonitor_UiFirstCheck') }}</p>
     </ContentBlock>
@@ -426,6 +494,22 @@
             </p>
           </div>
         </li>
+        <!-- what no alert from this server can say, whatever Sentinel does; not while results from
+             outside come in: that side does see it -->
+        <li
+          v-if="!outside"
+          class="fwum-checks__limit is-info"
+        >
+          <span
+            class="icon-info"
+            aria-hidden="true"
+          />
+          <div>
+            <p>{{ translate('FeinwerkUptimeMonitor_UiOwnOutage') }}<template
+              v-if="config.proUrl"
+            >{{ ' ' }}<ProLine :url="config.proUrl" /></template></p>
+          </div>
+        </li>
       </ul>
       <p>
         <a :href="settingsUrl">{{ translate('FeinwerkUptimeMonitor_UiSettings') }}</a>
@@ -449,20 +533,26 @@ import { ContentBlock, MatomoUrl, translate } from 'CoreHome';
 import { api } from './api';
 import { ScreenConfig, SiteOverview } from './types';
 import {
-  ago, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
+  ago, apiMessage, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
 } from './format';
 import { observeNarrow } from './narrow';
 import {
   CRON_HASH, CRON_ROW, resetKindOf, uptimePageToday,
 } from './links';
 import { INTERNET_LINE } from './configLines';
+import { withinLimit } from './timeLimit';
+import {
+  askFirstCheck, FIRST_WEBSITES, firstCheckAsked, overviewNeverChecked, rowNeverChecked,
+} from './firstCheck';
 import TargetPanel from './TargetPanel.vue';
 import AdminStatus from './AdminStatus.vue';
 import CopyChip from './CopyChip.vue';
+import LoginHostLine from './LoginHostLine.vue';
+import ProLine from './ProLine.vue';
 
 export default defineComponent({
   components: {
-    ContentBlock, TargetPanel, AdminStatus, CopyChip,
+    ContentBlock, TargetPanel, AdminStatus, CopyChip, LoginHostLine, ProLine,
   },
   props: {
     config: { type: Object as PropType<ScreenConfig>, required: true },
@@ -472,6 +562,16 @@ export default defineComponent({
       rows: [] as SiteOverview[],
       loading: true,
       failed: false,
+      /** the latest load runs for a minute already (ANSWER_LIMIT) */
+      slow: false,
+      /** the overview came once */
+      loaded: false,
+      /** how often the overview was asked for: only the latest load may say that it failed */
+      loads: 0,
+      /** the load the shown overview comes from: an older one never takes its place */
+      shown: 0,
+      /** the API's message of the failed overview, '' without one */
+      failedText: '',
       panelSite: null as number | null,
       panelName: '',
       /** the key of an address whose reset question the panel opens at ('' none) */
@@ -487,6 +587,16 @@ export default defineComponent({
       narrow: false,
       resize: null as ResizeObserver | null,
       cronRow: CRON_ROW,
+      /** the first check that runs by itself: '' none, running, done with its websites */
+      firstState: '' as '' | 'running' | 'done',
+      /** the website (0: Matomo) it checks now; null: none */
+      firstNow: null as number | null,
+      /** more websites wait than it checks */
+      firstMore: false,
+      firstLimit: FIRST_WEBSITES,
+      /** the login host was saved while another run was going */
+      note: '',
+      left: false,
     };
   },
   computed: {
@@ -502,6 +612,17 @@ export default defineComponent({
       // Matomo first (it carries every website), then problems first
       return [...this.rows].sort((a, b) => Number(b.idSite === 0) - Number(a.idSite === 0)
         || rank(a) - rank(b) || a.idSite - b.idSite);
+    },
+    /** more websites wait than the first check covers: they follow with the next runs */
+    firstRest(): boolean {
+      return this.firstState !== '' && this.firstMore
+        && this.rows.some((row) => row.idSite > 0 && rowNeverChecked(row));
+    },
+    /** for screen readers: the first check is done, "checked this minute" */
+    firstDone(): string {
+      const matomo = this.rows.find((row) => row.idSite === 0);
+      return this.firstState === 'done' && matomo && matomo.lastCheckedAt
+        ? translate('FeinwerkUptimeMonitor_UiChecked', this.since(matomo.lastCheckedAt)) : '';
     },
     /** websites (never Matomo) this server cannot check: one line below the table */
     foldedRows(): SiteOverview[] {
@@ -678,10 +799,7 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.load().then(() => this.$nextTick()).then(() => {
-      this.toCronRow();
-      this.toReset();
-    });
+    this.start();
     this.timer = window.setInterval(() => {
       this.tick = Date.now();
     }, 60000);
@@ -692,6 +810,7 @@ export default defineComponent({
     }
   },
   beforeUnmount() {
+    this.left = true;
     window.clearInterval(this.timer);
     if (this.resize) {
       this.resize.disconnect();
@@ -732,26 +851,114 @@ export default defineComponent({
       }
     },
     /**
-     * "Try again" after the overview failed: once it is there, what a link to this page asked for,
-     * as on the first load (the cron row, a reset question); not in load(), which also runs after
-     * the panel closes
+     * The first load, and "Try again" after it failed: once the overview is there, what a link to
+     * this page asked for (the cron row, a reset question) and the first check of a Matomo that
+     * never ran one; not in load(), which also runs after the panel closes and after each check
      */
-    retry(): void {
-      this.load().then(() => this.$nextTick()).then(() => {
+    start(focus = false): void {
+      this.load(() => {
         this.toCronRow();
         this.toReset();
+        this.firstCheck();
+        if (focus) {
+          this.focusPencil(0);
+        }
       });
     },
-    load(): Promise<void> {
+    /**
+     * "Try again" after a load that failed, or while one takes long: that one still counts. The
+     * button goes once the overview is there: its focus to Matomo's pencil
+     */
+    retry(): void {
+      // nothing waits for a request once more that may be lost
+      api.askAnew();
+      this.start(true);
+    },
+    /**
+     * The first check by itself, once per browser page: Matomo (its run also finds every website's
+     * addresses), then the first websites that still wait, one after the other, the overview anew
+     * after each. Leaving the page ends it; so does a refusal (another run going, once a minute), a
+     * failure or no answer: no more of it then, the page says what it says without it.
+     */
+    firstCheck(): Promise<void> {
+      if (!this.loaded || this.failed || this.config.internetOff
+        || !overviewNeverChecked(this.rows) || firstCheckAsked(0)) {
+        return Promise.resolve();
+      }
+      this.firstState = 'running';
+      const check = (idSite: number): Promise<boolean> => {
+        const row = this.rows.find((r) => r.idSite === idSite);
+        if (this.left) {
+          return Promise.resolve(false);
+        }
+        if (firstCheckAsked(idSite) || (row && idSite > 0 && !rowNeverChecked(row))) {
+          // it has results by now: its own admin opened its page meanwhile
+          return Promise.resolve(true);
+        }
+        this.firstNow = idSite;
+        return askFirstCheck(idSite).then((ran) => (!ran || this.left ? false
+          : this.load().then((there) => there && !this.left)));
+      };
+      return check(0).then((ran) => {
+        if (!ran) {
+          return false;
+        }
+        const waiting = this.sorted.filter((row) => row.idSite > 0 && rowNeverChecked(row))
+          .map((row) => row.idSite);
+        this.firstMore = waiting.length > FIRST_WEBSITES;
+        return waiting.slice(0, FIRST_WEBSITES).reduce((before, idSite) => before
+          .then((next) => (next ? check(idSite) : false)), Promise.resolve(true));
+      }).catch(() => false).then((done) => {
+        this.firstNow = null;
+        this.firstState = done ? 'done' : '';
+        // refused or without an answer: what is there by now
+        return done || this.left ? undefined : this.load().then(() => undefined);
+      });
+    },
+    /**
+     * Loads the overview; resolves with whether it came within a minute. A later one counts as
+     * well, whenever it comes; until then the page says that it takes long (slow) and keeps what it
+     * shows. then: once it is there, or failed, and drawn.
+     */
+    load(then: (() => void) | null = null): Promise<boolean> {
+      this.loads += 1;
+      const run = this.loads;
       this.loading = true;
-      return api.overview().then((rows) => {
+      this.slow = false;
+      const data = api.overview().then((rows) => {
+        if (run < this.shown) {
+          // the overview of a newer load is there already
+          return true;
+        }
+        this.shown = run;
         this.rows = rows;
+        this.loaded = true;
         this.failed = false;
-        this.tick = Date.now();
-      }).catch(() => {
-        this.failed = true;
-      }).finally(() => {
+        this.failedText = '';
+        this.slow = false;
         this.loading = false;
+        this.tick = Date.now();
+        if (then) {
+          this.$nextTick(then);
+        }
+        return true;
+      }, (e: unknown) => {
+        // nothing over the overview of a newer load, or of an older one that came meanwhile
+        if (run === this.loads && this.loading) {
+          this.failed = true;
+          this.failedText = apiMessage(e);
+          this.slow = false;
+          this.loading = false;
+          if (then) {
+            this.$nextTick(then);
+          }
+        }
+        return false;
+      });
+      return withinLimit(data).catch(() => {
+        // not while an older load brought the overview meanwhile
+        this.slow = this.loading && run === this.loads;
+        return false;
       });
     },
     /** in the row's timezone (Matomo itself: UTC), named; a fixed offset names itself */
@@ -763,6 +970,7 @@ export default defineComponent({
       return ago(iso, this.config.language, this.tick);
     },
     openPanel(row: SiteOverview): void {
+      this.note = '';
       this.panelName = row.name;
       this.panelRemove = '';
       this.panelSite = row.idSite;
@@ -794,6 +1002,10 @@ export default defineComponent({
      * outside says so too): both named, as the page's answer line does
      */
     status(row: SiteOverview): { outcome: string; text: string; side?: string } {
+      if (row.idSite === this.firstNow && rowNeverChecked(row)) {
+        // its first check runs now
+        return { outcome: 'none', text: translate('FeinwerkUptimeMonitor_UiChecking') };
+      }
       const state = sidedStatusOf({
         total: row.targets,
         off: row.off,
@@ -851,6 +1063,22 @@ export default defineComponent({
         }
         return check;
       }).then((ran) => (ran ? this.load() : undefined));
+    },
+    /**
+     * The host of the line under Matomo's row (LoginHostLine), else '': the one asked about, only
+     * once the first checks are through, as one run goes at a time (saved in between, the interface
+     * would stay unchecked, or the queue would end); else the one in use
+     */
+    loginHostOf(row: SiteOverview): string {
+      return (this.firstState !== 'running' && row.suggestedLoginHost) || row.loginHostInUse || '';
+    },
+    /**
+     * The login host was saved and the interface checked at once, or by the next run while another
+     * one was going: the overview anew; the question is gone, its focus goes to Matomo's pencil
+     */
+    onLoginHostSaved(locked: boolean): void {
+      this.note = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
+      this.load().then(() => this.$nextTick()).then(() => this.focusPencil(0));
     },
     /**
      * After a reset the line with "Use the setting again" is gone, and the focus with it: it goes

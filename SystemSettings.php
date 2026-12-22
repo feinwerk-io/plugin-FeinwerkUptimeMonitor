@@ -110,8 +110,7 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
             $field->description = Piwik::translate('FeinwerkUptimeMonitor_SettingLoginHostHelp');
             $field->uiControl = FieldConfig::UI_CONTROL_TEXT;
             $field->validate = static function ($value): void {
-                $value = trim((string) $value);
-                if ($value !== '' && !preg_match('/^[a-z0-9.-]+$/i', $value)) {
+                if (!Input\LoginHost::isValidSetting((string) $value)) {
                     throw new \Exception(Piwik::translate('FeinwerkUptimeMonitor_ErrorHost'));
                 }
             };

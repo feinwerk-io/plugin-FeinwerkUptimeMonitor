@@ -74,14 +74,14 @@ export interface BlockedLine {
 }
 
 /**
- * Said once per group instead of under each address: how many addresses only the second address
- * of the outside service reached, then what to do with the service's first addresses (allow them
- * in the website's firewall, or in the one in front of Matomo; one line per kind, Matomo's first,
- * one Copy at the end of the last that copies all of them), or without them which firewall is
- * the likely cause.
+ * Said once per group instead of under each address: how many addresses only the second IP address
+ * of the outside service reached, then what to do with the service's first IP addresses (allow
+ * them in the website's firewall, in the one in front of Matomo, or in both where the group has
+ * addresses of both kinds: one sentence with one Copy at its end that copies all of them), or
+ * without them which firewall is the likely cause.
  */
 export interface BlockedNote {
-  /** "2 addresses are reached from outside only through the second address of ..." */
+  /** "2 addresses are reached from outside only through the second IP address of ..." */
   text: string;
   lines: BlockedLine[];
 }
@@ -100,18 +100,21 @@ export function blockedNoteOf(
   if (!count) {
     return null;
   }
-  const present = (['matomo', 'site'] as BlockedKind[]).filter((kind) => kinds.includes(kind));
-  const lines = present.map((kind, n): BlockedLine => {
-    const suffix = kind === 'matomo' ? 'Matomo' : '';
-    if (!addresses.length) {
-      return {
-        parts: [{
-          text: translate(`FeinwerkUptimeMonitor_UiHintSourceBlockedCause${suffix}`),
-          address: '',
-        }],
-        copy: [],
-      };
-    }
+  // which firewall: Matomo's, the website's, or both in one sentence
+  let suffix = '';
+  if (kinds.includes('matomo')) {
+    suffix = kinds.includes('site') ? 'Both' : 'Matomo';
+  }
+  let line: BlockedLine;
+  if (!addresses.length) {
+    line = {
+      parts: [{
+        text: translate(`FeinwerkUptimeMonitor_UiHintSourceBlockedCause${suffix}`),
+        address: '',
+      }],
+      copy: [],
+    };
+  } else {
     // the sentence around one marker, the addresses as a list in the page language in its place
     const [before, after = ''] = translate(
       `FeinwerkUptimeMonitor_UiHintSourceBlockedAllow${suffix}`,
@@ -123,15 +126,15 @@ export function blockedNoteOf(
         : { text: '', address: addresses[part.index] });
     });
     parts.push({ text: after, address: '' });
-    return {
+    line = {
       parts: parts.filter((part) => part.text !== '' || part.address !== ''),
-      copy: n === present.length - 1 ? addresses : [],
+      copy: addresses,
     };
-  });
+  }
   return {
     text: count === 1 ? translate('FeinwerkUptimeMonitor_UiHintSourceBlockedOne')
       : translate('FeinwerkUptimeMonitor_UiHintSourceBlockedMany', String(count)),
-    lines,
+    lines: [line],
   };
 }
 

@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Check;
 
 use Piwik\Plugins\FeinwerkUptimeMonitor\Http\AddressGuard;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Input\LoginHost;
 
 /**
  * Turns what the prober got back into up, down or not checkable, with the cause. A status code alone never counts:
@@ -196,11 +197,8 @@ final class ResponseClassifier
     private function ui(Target $target, ProbeResponse $response, int $status): array
     {
         $host = (string) parse_url($response->finalUrl, PHP_URL_HOST);
-        $loginHost = (string) ($target->extra['loginHost'] ?? '');
-        $onLoginHost = $loginHost !== '' && self::sameHost($host, $loginHost);
-        // the configured address's own host counts too (an interface address set by hand, e.g. an internal name)
-        $onMatomo = self::sameHost($host, (string) ($target->extra['matomoHost'] ?? ''))
-            || self::sameHost($host, (string) parse_url($target->url, PHP_URL_HOST));
+        $onLoginHost = self::onLoginHost($target, $host);
+        $onMatomo = self::onMatomo($target, $host);
         if ($status === 401 || $status === 403) {
             // basic auth in front of Matomo; from another host (a CDN challenge, a foreign redirect) it proves nothing
             return $onMatomo || $onLoginHost ? [Outcome::UP, null, Outcome::PROTECTED] : self::down(Outcome::CONTENT);
@@ -221,6 +219,43 @@ final class ResponseClassifier
             return self::up();
         }
         return self::down(Outcome::CONTENT);
+    }
+
+    /**
+     * The other host than Matomo's a check of the interface ended on with HTTP 200: the login host of the settings, which
+     * makes it count as up (also behind a password, 401 and 403), else a host nobody named, down with unexpected content
+     * and most likely Matomo's single sign-on. In the form the checks fetch it in (ASCII, lower case); null for everything
+     * else, also for a host that is no plain host name (an IPv6 address).
+     */
+    public static function foreignHost(Target $target, ProbeResponse $response): ?string
+    {
+        if ($target->kind !== Kind::UI || $response->error !== null) {
+            return null;
+        }
+        $host = (string) parse_url($response->finalUrl, PHP_URL_HOST);
+        if ($host === '' || self::onMatomo($target, $host)) {
+            return null;
+        }
+        if (!in_array($response->status, self::onLoginHost($target, $host) ? [200, 401, 403] : [200], true)) {
+            return null;
+        }
+        $host = AddressGuard::normalizeHost($host);
+
+        return $host !== null && LoginHost::isHost($host) ? $host : null;
+    }
+
+    private static function onLoginHost(Target $target, string $host): bool
+    {
+        $loginHost = (string) ($target->extra['loginHost'] ?? '');
+
+        return $loginHost !== '' && self::sameHost($host, $loginHost);
+    }
+
+    /** the configured address's own host counts too (an interface address set by hand, e.g. an internal name) */
+    private static function onMatomo(Target $target, string $host): bool
+    {
+        return self::sameHost($host, (string) ($target->extra['matomoHost'] ?? ''))
+            || self::sameHost($host, (string) parse_url($target->url, PHP_URL_HOST));
     }
 
     /**

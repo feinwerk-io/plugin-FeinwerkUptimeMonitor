@@ -11,7 +11,8 @@
   part inside it ("30 min of 1 h"). With results from outside: one row also when both sides saw it
   (outages.ts outageRows). The table has no column for the side either; like the narrow list it
   follows the cause in muted words ("no connection, from the Matomo server", "..., from the Matomo
-  server and from outside"). In a longer period the start leads to its day (dayLink).
+  server and from outside"). In a longer period the start leads to its day (dayLink). Under the
+  newest gap super users may read that Uptime Monitor Pro sees such a time from outside (ProLine).
 -->
 <template>
   <div class="fwum-outages">
@@ -61,6 +62,12 @@
         </span>
         <span class="fwum-outages__what"><span class="fwum-sr">{{
           translate('FeinwerkUptimeMonitor_UiWhat') }}: </span>{{ what(row) }}</span>
+        <ProLine
+          v-if="row.key === proKey"
+          class="fwum-outages__pro fwum-muted"
+          gap
+          :url="proUrl"
+        />
         <span
           v-if="cause(row) || hasExternal"
           class="fwum-outages__cause"
@@ -125,7 +132,12 @@
               >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}, </span>
               <span>{{ length(row) }}</span>
             </td>
-            <td>{{ what(row) }}</td>
+            <td>{{ what(row) }}<ProLine
+              v-if="row.key === proKey"
+              class="fwum-outages__pro fwum-muted"
+              gap
+              :url="proUrl"
+            /></td>
             <td class="fwum-outages__cause">
               <span v-if="cause(row)">{{ cause(row) }}</span>
               <span
@@ -156,6 +168,7 @@ import {
 } from './format';
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
+import ProLine from './ProLine.vue';
 
 /** a row's side in words after its cause, by its source (local, external or both) */
 const SIDE_PHRASES: Record<string, string> = {
@@ -165,6 +178,7 @@ const SIDE_PHRASES: Record<string, string> = {
 };
 
 export default defineComponent({
+  components: { ProLine },
   props: {
     /** the rows shown (outages.ts outageRows), newest first */
     outages: { type: Array as PropType<OutageRow[]>, required: true },
@@ -190,6 +204,11 @@ export default defineComponent({
     outside: { type: Boolean, default: false },
     /** a longer period: the page of the day an outage began; none: no links */
     dayLink: { type: Function as PropType<(iso: string) => string>, default: undefined },
+    /**
+     * the store page of Uptime Monitor Pro, for its one sentence under the newest gap: Matomo could
+     * not measure itself then; '' none
+     */
+    proUrl: { type: String, default: '' },
   },
   emits: ['more'],
   computed: {
@@ -202,6 +221,11 @@ export default defineComponent({
       return translate(this.totalIsMinimum
         ? 'FeinwerkUptimeMonitor_UiOutagesOfAtLeast'
         : 'FeinwerkUptimeMonitor_UiOutagesOf', String(this.outages.length), String(this.total));
+    },
+    /** the row with the sentence about Pro: the newest gap of the list; '' none */
+    proKey(): string {
+      const gap = this.proUrl ? this.outages.find((row) => row.type === 'gap') : undefined;
+      return gap ? gap.key : '';
     },
     /** the side helps only once results come from outside (the free plugin checks from Matomo) */
     hasExternal(): boolean {

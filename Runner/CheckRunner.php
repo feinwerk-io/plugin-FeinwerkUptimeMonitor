@@ -34,6 +34,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 
 /**
@@ -300,8 +301,13 @@ final class CheckRunner
         $mainKeys = $detect ? $this->targets->mainKeys($this->defaults->mainKeys()) : [];
         $results = [];
         $pages = [];
-        $consume = function (Target $target, ProbeResponse $response) use (&$results, &$pages, $detect, $checkedAt, $mainKeys): void {
+        // the interface: the other host it ended on, if any (the latest answer counts, as for the result)
+        $endedOn = [];
+        $consume = function (Target $target, ProbeResponse $response) use (&$results, &$pages, &$endedOn, $detect, $checkedAt, $mainKeys): void {
             $results[$target->id] = $this->classifier->classify($target, $response, $checkedAt);
+            if ($target->kind === Kind::UI) {
+                $endedOn[$target->id] = ResponseClassifier::foreignHost($target, $response);
+            }
             if ($detect && $target->kind === Kind::WEB && ($mainKeys[$target->idSite] ?? null) === $target->key
                 && $response->status !== null && $response->status < 400 && $response->body !== ''
             ) {
@@ -344,6 +350,9 @@ final class CheckRunner
 
         $list = array_values($results);
         $this->rememberDisabledFunctions($list);
+        foreach (array_intersect_key($endedOn, $results) as $host) {
+            LoginHostSuggestion::remember($host);
+        }
         $confirmed = $this->withConfirmedHints($list);
         $this->checks->insertMany($list, $interval);
         $list = $confirmed;
@@ -363,7 +372,10 @@ final class CheckRunner
         if ($previous !== null) {
             $previousTs = (int) strtotime($previous . ' UTC');
             if ($nowTs - $previousTs > max(self::GAP_THRESHOLD, 2 * $interval)) {
-                $this->incidents->recordGap(gmdate('Y-m-d H:i:s', $previousTs + 2 * $interval), $checkedAt);
+                // the last check before the pause stands for two of its own run's intervals, as in the strips; this run's
+                // interval is the hourly one after a pause of a cron that ran every minute
+                $reach = 2 * ($this->checks->runIntervalAt($previous) ?? $interval);
+                $this->incidents->recordGap(gmdate('Y-m-d H:i:s', $previousTs + $reach), $checkedAt);
             }
         }
 

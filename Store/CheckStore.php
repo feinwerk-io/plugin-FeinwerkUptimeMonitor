@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Store;
 
 use Piwik\Db;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\CheckResult;
 
 /**
@@ -110,6 +111,19 @@ final class CheckStore
         return $byTarget;
     }
 
+    /** when the first check of these targets in [$from, $to) (UTC) measured one of them; null without any */
+    public function firstMeasuring(array $idTargets, string $from, string $to): ?string
+    {
+        if ($idTargets === []) {
+            return null;
+        }
+        $first = Db::fetchOne('SELECT MIN(checked_at) FROM ' . Schema::table(Schema::CHECK) . ' WHERE idtarget IN ('
+            . Sql::placeholders($idTargets) . ') AND checked_at >= ? AND checked_at < ? AND outcome <> ?',
+            array_merge(array_values($idTargets), [$from, $to, Outcome::NOT_CHECKABLE]));
+
+        return $first ? (string) $first : null;
+    }
+
     /** the run interval column, or none until the update added it */
     private static function runInterval(): string
     {
@@ -178,5 +192,18 @@ final class CheckStore
         $value = Db::fetchOne('SELECT MAX(checked_at) FROM ' . Schema::table(Schema::CHECK));
 
         return $value ? (string) $value : null;
+    }
+
+    /**
+     * The interval (seconds) of the run that made the checks of $at (lastCheckAt()), or null when none is stored with them.
+     */
+    public function runIntervalAt(string $at): ?int
+    {
+        if (!Schema::hasRunInterval()) {
+            return null;
+        }
+        $value = (int) Db::fetchOne('SELECT MAX(run_interval) FROM ' . Schema::table(Schema::CHECK) . ' WHERE checked_at = ?', [$at]);
+
+        return $value > 0 ? $value : null;
     }
 }

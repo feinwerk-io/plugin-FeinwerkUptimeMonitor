@@ -16,6 +16,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\BadRequest;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\InvalidParameter;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Input\LoginHost;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Input\Params;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\NoteAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
@@ -26,6 +27,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\IntervalTracker;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\ScreenProps;
@@ -118,7 +120,16 @@ class API extends \Piwik\Plugin\API
      *               active (the median spacing of those runs, from 60 to less than 3600), null while not active (at most
      *               hourly then). line: the line to add to the cron of the Matomo server, with this Matomo's real
      *               console path, quoted for the shell and the cron where it needs it; "php" stands for the server's
-     *               command line PHP)};
+     *               command line PHP),
+     *               suggestedLoginHost: string|null (idSite 0 and super users only, else null: the host name on which the
+     *               latest check of Matomo's interface ended with HTTP 200, when that host is neither Matomo's nor the
+     *               setting "Login host for single sign-on"; the interface reads down with error content then. Usually it
+     *               is Matomo's single sign-on, and setLoginHost with this host makes the interface count as reachable
+     *               there. It can also be a foreign page, e.g. of a hijacked or parked domain, so ask a person who knows
+     *               the sign-in page first; the plugin never saves it by itself),
+     *               loginHostInUse: string|null (idSite 0 and super users only, else null: the setting "Login host for
+     *               single sign-on" while Matomo's interface counts as up because its latest check ended there; null while
+     *               Matomo's own login page answered)};
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
      *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
@@ -153,9 +164,12 @@ class API extends \Piwik\Plugin\API
     {
         $idSite = $this->viewableSite($idSite);
         $report = new UptimeReport();
+        $targets = $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess(), NoteAccess::forSite($idSite));
+        // where Matomo's interface sends people to sign in: for super users only
+        $loginHosts = $idSite === 0 && Piwik::hasUserSuperUserAccess() ? $report->loginHosts($targets) : ['suggested' => null, 'inUse' => null];
 
         return [
-            'targets' => $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess(), NoteAccess::forSite($idSite)),
+            'targets' => $targets,
             'processing' => $idSite === 0 ? $report->processingLastHour() : null,
             // the server's PHP configuration: super users only
             'disabledPhpFunctions' => Piwik::hasUserSuperUserAccess() ? CheckRunner::disabledPhpFunctions() : [],
@@ -165,6 +179,8 @@ class API extends \Piwik\Plugin\API
             'internetFeaturesOff' => !InternetAccess::checksAllowed(),
             // the server's cron: super users only (the same state as the cron hints of the screens)
             'cron' => Piwik::hasUserSuperUserAccess() ? $this->cron() : null,
+            'suggestedLoginHost' => $loginHosts['suggested'],
+            'loginHostInUse' => $loginHosts['inUse'],
         ];
     }
 
@@ -231,13 +247,26 @@ class API extends \Piwik\Plugin\API
      *               measuredSeconds and upSeconds are prorated and rounded; on a clock change a day has 22 to 26 hour
      *               cells and a local day 22 to 26 hours (Antarctica/Troll moves by two hours; where the clock moves by
      *               30 minutes, Australia/Lord_Howe, one of the day's cells is half an hour long)),
-     *               measuredSeconds: int, upSeconds: int, state: up|down|partial|none|future}, end: ISO time (the end of
+     *               measuredSeconds: int, upSeconds: int, checks: int (how many checks the cell stands for: per hour the
+     *               most any one of the strip's targets had from one side, summed over the cell, since a run checks its
+     *               targets together; with days utc the most any one target had that day; targets that measured nothing
+     *               do not count; 0 also when only a check from the hour before reaches into the cell. A check that ran
+     *               hourly counts for its whole hour in measuredSeconds, so with one check per hour measuredSeconds says
+     *               little about how closely the address was watched: where a check stands for 25 minutes or more on
+     *               average, Visitors > Uptime names the number of checks, and the measured share only below 95 %),
+     *               state: up|down|partial|none|future}, end: ISO time (the end of
      *               the last cell: the period's end, with days utc the end of its last UTC day; a cell lasts up to the
      *               next cell's time, the last one up to end), firstMeasured: ISO time|null
      *               (the start of the first hour in which any of the strip's targets was measured, at any time, also
      *               after the period: a period before it reads "measurements start on"; once the hourly values are gone
-     *               (90 days) the start of that UTC day; null when nothing was ever measured)}; at most 367 cells; a
-     *               period longer than 366 days is refused with HTTP 400 naming 'period'
+     *               (90 days) the start of that UTC day; null when nothing was ever measured), measuredSince: ISO time|null
+     *               (when the measuring of the strip's targets began, only where that is inside the period: the time
+     *               before it was not missed; null when they were measured from the period's start on, or not at all by
+     *               its end. To the second for the checks from the Matomo server while each of them is kept (14 days);
+     *               for older ones and for results from outside worked out: the end of the first measured hour, or of
+     *               the UTC day once the hourly values are gone, less what was measured of it, so a pause inside that
+     *               first hour or day moves it later)}; at most 367 cells; a period longer than 366 days is refused
+     *               with HTTP 400 naming 'period'
      */
     public function getTimeline($idSite, $period, $date, $source = 'all', $timezoneOf = 0, $group = 'all')
     {
@@ -604,7 +633,10 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Checks a website's targets (idSite 0: Matomo's own) right now and stores the results; sends no alert. At most
-     * once a minute per website; answers HTTP 429 sooner.
+     * once a minute per website; answers HTTP 429 sooner. Where a website or Matomo was never checked, Visitors > Uptime
+     * calls it once by itself (for users who may), and so does the administration page: idSite 0, then the first ten
+     * websites one after the other. On a new installation the first call, for any idSite, also finds the addresses of
+     * every website; it checks only those of idSite.
      *
      * @param int $idSite website ID (admin access), or 0 for the Matomo instance (super user)
      * @return array {locked: bool (another check run is going; nothing done), results: list of {targetKey: string,
@@ -624,37 +656,48 @@ class API extends \Piwik\Plugin\API
     public function checkNow($idSite)
     {
         $idSite = $this->writableSite($idSite);
-        $option = self::OPTION_NOW_PREFIX . $idSite;
-        $last = (int) Option::get($option);
+        $last = (int) Option::get(self::OPTION_NOW_PREFIX . $idSite);
         $wait = $last + self::NOW_RATE_SECONDS - time();
         if ($wait > 0) {
             throw $this->error(Piwik::translate('FeinwerkUptimeMonitor_ErrorCheckNowTooSoon', [$wait]), null, 429);
         }
-        $report = CheckRunner::create(25)->run('now', $idSite);
-        // a run that held the lock checked nothing: that costs no minute (two clicks at once: the lock keeps one out)
-        if (!$report->locked) {
-            Option::set($option, (string) time());
-        }
-        // after the run: on the very first one, the run itself creates the default targets
-        $targets = [];
-        foreach ((new TargetStore())->forSite($idSite) as $target) {
-            $targets[$target->id] = $target;
-        }
-        $results = [];
-        $notes = NoteAccess::forSite($idSite);
-        foreach ($report->results as $result) {
-            $target = $targets[$result->idTarget] ?? null;
-            $results[] = [
-                'targetKey' => $target !== null ? $target->key : (string) $result->idTarget,
-                'outcome' => $result->outcome,
-                'error' => $result->error,
-                'note' => $target !== null ? $notes->note($target, $result->note) : null,
-                'httpStatus' => $result->status,
-                'responseMs' => (int) ($result->timings['total'] ?? 0),
-            ];
-        }
 
-        return ['locked' => $report->locked, 'results' => $results];
+        return $this->check($idSite);
+    }
+
+    /**
+     * Saves the setting "Login host for single sign-on" and checks Matomo's own addresses (idSite 0) at once: the
+     * interface then counts as reachable when it forwards to that host. For the question of getStatus suggestedLoginHost:
+     * pass the host it named once a person confirmed that it is the sign-in page of this Matomo. The check does not wait
+     * for the minute of checkNow. This changes a system setting of the plugin for the whole Matomo, and unlike Matomo's own
+     * settings form it asks for no password. While the interface is up through that host, getStatus names it as
+     * loginHostInUse. To change or empty the setting again: Administration > System > General settings > Feinwerk Uptime
+     * Monitor.
+     *
+     * @param string $host the host name of the sign-in page, e.g. "login.example.com": letters, digits, dots and hyphens,
+     *                     without https://, port or path, at most 253 characters; anything else, also an empty value, is
+     *                     refused with HTTP 400 naming 'host' (super users only)
+     * @return array {loginHost: string (as saved, lower case), locked: bool (another check run is going: the setting is
+     *               saved, the next run uses it), results: list of {targetKey: string, outcome: up|down|not_checkable,
+     *               error: string|null, note: string|null, httpStatus: int|null, responseMs: int} (as in checkNow, of
+     *               targetKey ui, tracker and js; empty while locked)}
+     */
+    public function setLoginHost($host)
+    {
+        Piwik::checkUserHasSuperUserAccess();
+        $host = $this->loginHost($host);
+        $settings = new SystemSettings();
+        try {
+            $settings->loginHost->setValue($host);
+        } catch (\Exception $e) {
+            // e.g. fixed in config.ini.php: Matomo's own message names the setting
+            throw $this->error($e->getMessage(), $e);
+        }
+        $settings->save();
+        // answered: no longer asked, also when the check below has to wait
+        LoginHostSuggestion::forget();
+
+        return ['loginHost' => $host] + $this->check(0);
     }
 
     /**
@@ -705,7 +748,10 @@ class API extends \Piwik\Plugin\API
      *               it is down from outside), trackerSetByHand: list of string (Matomo's row only: tracker and/or js,
      *               the kinds whose address was set by hand or adopted from a suggestion, so the setting
      *               trackerBaseUrl is not used for them; removing that target with deleteTarget brings the setting's
-     *               address back with the next run; empty in the other rows)}
+     *               address back with the next run; empty in the other rows), suggestedLoginHost: string|null (Matomo's
+     *               row only, null in the others: the host the latest check of Matomo's interface ended on, probably
+     *               its single sign-on, as in getStatus; setLoginHost confirms it), loginHostInUse: string|null (Matomo's
+     *               row only: the login host of the settings while the interface is up through it, as in getStatus)}
      */
     public function getSitesOverview()
     {
@@ -804,6 +850,40 @@ class API extends \Piwik\Plugin\API
             'intervalSeconds' => $state['intervalSeconds'],
             'line' => CronLine::line(),
         ];
+    }
+
+    /**
+     * Checks a website's targets (idSite 0: Matomo's own) and stores the results, for the callers that checked the access.
+     *
+     * @return array{locked: bool, results: list<array>} as checkNow documents it
+     */
+    private function check(int $idSite): array
+    {
+        $report = CheckRunner::create(25)->run('now', $idSite);
+        // a run that held the lock checked nothing: that costs no minute (two clicks at once: the lock keeps one out)
+        if (!$report->locked) {
+            Option::set(self::OPTION_NOW_PREFIX . $idSite, (string) time());
+        }
+        // after the run: on the very first one, the run itself creates the default targets
+        $targets = [];
+        foreach ((new TargetStore())->forSite($idSite) as $target) {
+            $targets[$target->id] = $target;
+        }
+        $results = [];
+        $notes = NoteAccess::forSite($idSite);
+        foreach ($report->results as $result) {
+            $target = $targets[$result->idTarget] ?? null;
+            $results[] = [
+                'targetKey' => $target !== null ? $target->key : (string) $result->idTarget,
+                'outcome' => $result->outcome,
+                'error' => $result->error,
+                'note' => $target !== null ? $notes->note($target, $result->note) : null,
+                'httpStatus' => $result->status,
+                'responseMs' => (int) ($result->timings['total'] ?? 0),
+            ];
+        }
+
+        return ['locked' => $report->locked, 'results' => $results];
     }
 
     private function viewableSite($idSite): int
@@ -928,6 +1008,17 @@ class API extends \Piwik\Plugin\API
         } catch (InvalidParameter $e) {
             throw $this->badParameter($e);
         }
+    }
+
+    /** a host name as the setting takes it, in lower case; a wrongly typed value (an array) is bad input too */
+    private function loginHost($value): string
+    {
+        $host = Params::text($value);
+        if (!is_scalar($value) || !LoginHost::isHost($host)) {
+            throw $this->badParameter(new InvalidParameter('host', $host, [LoginHost::FORM]));
+        }
+
+        return strtolower($host);
     }
 
     private function url($value, string $kind): string

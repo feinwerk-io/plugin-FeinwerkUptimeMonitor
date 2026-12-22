@@ -27,6 +27,9 @@
   checkable" and keep the reason in their tooltip. The tracker's processing time: a row of bars
   under the strips, in their cells, with the one time axis; the page's key figure has no sparkline
   (the row shows it) and, without tracking in the last hour, the median of the period shown.
+  Where the website or Matomo was never checked, the page asks for that first check by itself, once
+  (firstCheck.ts), says so and fills in as the results come; a refusal leaves the text and button.
+  A website without an address (an app) says that instead, with the way to add one and no check.
 -->
 <template>
   <div
@@ -38,6 +41,21 @@
     :lang="config.language || undefined"
     @click="onDayClick"
   >
+    <!-- slow data: said after a minute, and Try again; what the screen shows stays, and the data
+         take this line's place whenever they come. The live region stays, only its line changes -->
+    <div
+      class="fwum-slow"
+      role="status"
+    >
+      <template v-if="slow">
+        <span class="fwum-muted">{{ translate('FeinwerkUptimeMonitor_UiLoadSlow') }}</span>
+        <button
+          type="button"
+          class="btn btn-outline btn-small"
+          @click="retry"
+        >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
+      </template>
+    </div>
     <div
       v-if="loading && !loaded"
       class="fwum-loading"
@@ -54,7 +72,7 @@
       <button
         type="button"
         class="btn btn-outline"
-        @click="load"
+        @click="retry"
       >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
     </div>
     <template v-else>
@@ -62,10 +80,11 @@
         v-if="nothingChecked"
         class="fwum-empty"
       >
-        <p>{{ translate('FeinwerkUptimeMonitor_UiFirstCheck') }}</p>
+        <p role="status">{{ noAddress && !firstChecks.length ? noAddressText
+          : firstCheckText(config.idSite, 0) }}</p>
         <div class="fwum-actions">
           <button
-            v-if="canCheck"
+            v-if="canCheck && !noAddress"
             type="button"
             class="btn fwum-primary"
             :disabled="checking"
@@ -73,7 +92,7 @@
           >{{ translate(checking ? 'FeinwerkUptimeMonitor_UiChecking'
             : 'FeinwerkUptimeMonitor_UiCheckNow') }}</button>
           <button
-            v-if="isPage && config.isAdmin"
+            v-if="(isPage && config.isAdmin) || canAddAddress"
             type="button"
             class="btn btn-outline fwum-icon-button"
             @click="openPanel('')"
@@ -152,7 +171,7 @@
                   class="fwum-tools"
                 >
                   <button
-                    v-if="canCheck && (siteRows.length || !siteTargetCount
+                    v-if="canCheck && (siteRows.length || (!siteTargetCount && !noAddress)
                       || containers.some((t) => t.enabled))"
                     type="button"
                     class="fwum-tool"
@@ -181,6 +200,18 @@
                 v-if="line.after"
                 class="fwum-muted"
               >{{ line.after }}</span>
+              <!-- the interface's check ended on another host, probably Matomo's single sign-on:
+                   asked where the alarm is, with the one click that ends it -->
+              <LoginHostLine
+                v-if="askedHost && asksHere(line)"
+                :key="askedHost"
+                class="fwum-answer__ask"
+                headline
+                :host="askedHost"
+                :fixed="!!config.loginHostFixed"
+                :settings-url="settingsUrl"
+                @saved="onLoginHostSaved"
+              />
             </p>
             <!-- today: outages that ended earlier, in the words of a past day's answer; the time
                  leads to its row in the list -->
@@ -246,16 +277,19 @@
               v-if="figure.value"
               class="fwum-figrows__value"
               :class="figure.level ? `is-${figure.level}` : undefined"
-              :title="figure.measured !== null ? figure.sub : undefined"
+              :title="figure.measured !== null ? figure.title : undefined"
             >{{ figure.value }}</strong>{{ rowWords(figure).after }}<span
               v-if="figure.side"
               class="fwum-muted"
             >, {{ figure.side }}</span><span
-              v-if="figure.sub && figure.key !== 'cert'"
-              :class="figure.measured !== null && !measuredVisible(figure.measured)
-                ? 'fwum-sr' : 'fwum-muted'"
+              v-if="figure.sub && figure.key !== 'cert' && subSeen(figure)"
+              class="fwum-muted"
               :title="figure.subTitle || undefined"
+              :aria-hidden="figure.measured !== null ? 'true' : undefined"
             >, {{ figure.sub }}</span><span
+              v-if="figure.measured !== null"
+              class="fwum-sr"
+            >, {{ figure.title }}</span><span
               v-if="figure.note"
               class="fwum-muted"
             >, {{ figure.note.before }}<a
@@ -289,7 +323,7 @@
             <dd
               v-if="figure.value"
               :class="figure.level ? `is-${figure.level}` : undefined"
-              :title="figure.measured !== null ? figure.sub : undefined"
+              :title="figure.measured !== null ? figure.title : undefined"
             >{{ figure.value }}</dd>
             <!-- the widgets' uptime is the lower side's; from outside, it says so -->
             <dd
@@ -297,11 +331,16 @@
               class="fwum-figures__sub fwum-figures__side"
             >{{ figure.side }}</dd>
             <dd
-              v-if="figure.sub"
-              :class="figure.measured !== null && !measuredVisible(figure.measured)
-                ? 'fwum-sr' : 'fwum-figures__sub'"
+              v-if="figure.sub && subSeen(figure)"
+              class="fwum-figures__sub"
               :title="figure.subTitle || undefined"
+              :aria-hidden="figure.measured !== null ? 'true' : undefined"
             >{{ figure.sub }}</dd>
+            <!-- how an uptime was measured: screen readers hear what the tooltip says -->
+            <dd
+              v-if="figure.measured !== null"
+              class="fwum-sr"
+            >{{ figure.title }}</dd>
             <!-- why the tracker figure has the warning colour; for super users the limit is a link
                  to its setting (never in an embed), everyone else reads it as text -->
             <dd
@@ -375,7 +414,7 @@
                     'fwum-strips__uptime--lane': strip.lane,
                     'fwum-strips__uptime--muted': strip.uptime.muted,
                   }"
-                  :title="strip.uptime.sub"
+                  :title="strip.uptime.title"
                 >
                   <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiUptime') }}
                     {{ strip.label }}:</span>
@@ -389,9 +428,13 @@
                     class="fwum-strips__figure"
                   >{{ strip.uptime.value }}</strong>
                   <span
-                    :class="measuredVisible(strip.uptime.measured)
-                      ? 'fwum-strips__measured' : 'fwum-sr'"
-                  >{{ strip.uptime.sub }}</span>
+                    v-if="ownMeasure(strip)"
+                    class="fwum-strips__measured"
+                  >{{ ownMeasure(strip) }}</span>
+                  <span
+                    v-else
+                    class="fwum-sr"
+                  >{{ strip.uptime.title }}</span>
                 </div>
               </div>
               <HourStrip
@@ -431,7 +474,7 @@
                     'fwum-strips__uptime--lane': strip.lane,
                     'fwum-strips__uptime--muted': strip.uptime.muted,
                   }"
-                  :title="strip.uptime.sub"
+                  :title="strip.uptime.title"
                 >
                   <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiUptime') }}
                     {{ strip.label }}:</span>
@@ -443,11 +486,16 @@
                     v-else
                     class="fwum-strips__figure"
                   >{{ strip.uptime.value }}</strong>
-                  <!-- one number; the measured share only where it matters -->
+                  <!-- one number; how it was measured says the line under the time axis, here only
+                       what differs from it or was missed -->
                   <span
-                    :class="measuredVisible(strip.uptime.measured)
-                      ? 'fwum-strips__measured' : 'fwum-sr'"
-                  >{{ strip.uptime.sub }}</span>
+                    v-if="ownMeasure(strip)"
+                    class="fwum-strips__measured"
+                  >{{ ownMeasure(strip) }}</span>
+                  <span
+                    v-else
+                    class="fwum-sr"
+                  >{{ strip.uptime.title }}</span>
                 </div>
               </div>
             </template>
@@ -489,6 +537,12 @@
               >{{ trackerSlowCells }}</span>
             </div>
           </div>
+          <!-- how the uptimes above were measured, once: since when, how many checks (a div: a
+               card's paragraphs get Matomo's margins) -->
+          <div
+            v-if="basis.text"
+            class="fwum-note fwum-strips__basis"
+          >{{ basis.text }}</div>
           <ul
             v-if="isPage"
             class="fwum-legend"
@@ -582,6 +636,7 @@
                 @edit="openPanel"
                 :switch-error="switchError"
                 @switch="switchToHttps"
+                :settings-url="settingsUrl"
               />
             </template>
           </div>
@@ -701,6 +756,14 @@
                       :row="row"
                       @switch="switchToHttps(row)"
                     />
+                    <!-- up through the login host of the settings: named, so a wrong one shows -->
+                    <LoginHostLine
+                      v-if="row.loginHost"
+                      class="fwum-targets__hint"
+                      :host="row.loginHost"
+                      in-use
+                      :settings-url="settingsUrl"
+                    />
                     <!-- the outside's marker of a split row stands under its sub-row -->
                     <span
                       v-if="row.blocked && !markerUnderSide(row)"
@@ -815,7 +878,16 @@
           <p
             v-if="!widgetGroup.rows.length"
             class="fwum-muted"
-          >{{ widgetGroup.note }}</p>
+          >{{ widgetGroup.note }}
+            <button
+              v-if="canAddAddress"
+              type="button"
+              class="btn btn-outline fwum-icon-button"
+              @click="openPanel('')"
+            ><span
+              class="icon-edit"
+              aria-hidden="true"
+            /> {{ translate('FeinwerkUptimeMonitor_UiEditTargets') }}</button></p>
           <!-- the widget's figure names a certificate that all addresses share -->
           <TargetList
             v-else
@@ -828,12 +900,14 @@
             :switch-error="switchError"
             @switch="switchToHttps"
           />
-          <!-- what the markers mean, the count line alone: what to do is on the page -->
+          <!-- what the markers mean, the count line alone: what to do is on the page, one click
+               away (the link only where no other line of the widget has it) -->
           <SourceBlockedNote
             v-if="widgetGroup.rows.length && widgetBlocked"
             class="fwum-note"
             :note="widgetBlocked"
             :with-action="false"
+            :href="config.embedded || widgetDown || containerNote ? '' : todayPageUrl"
           />
         </template>
 
@@ -930,14 +1004,14 @@
           {{ containerNote }}
           <a
             v-if="!config.embedded && !widgetDown"
-            :href="uptimePageUrl"
+            :href="todayPageUrl"
           >{{ translate('FeinwerkUptimeMonitor_UiOpenPage') }}</a>
         </p>
         <p
           v-if="!isPage && widgetDown && !config.embedded"
           class="fwum-open-page"
         >
-          <a :href="uptimePageUrl">{{ translate('FeinwerkUptimeMonitor_UiOpenPage') }}</a>
+          <a :href="todayPageUrl">{{ translate('FeinwerkUptimeMonitor_UiOpenPage') }}</a>
         </p>
         <OutageList
           v-if="isPage && !(unmeasured && !outageList.length)"
@@ -954,6 +1028,7 @@
           :loading-more="loadingMore"
           :narrow="narrow"
           :not-measured="!measuredShares.length"
+          :pro-url="proUrl"
           @more="showMoreOutages"
         />
       </template>
@@ -965,8 +1040,9 @@
         :question="translate('FeinwerkUptimeMonitor_FeedbackQuestion_page')"
         :feedback="config.feedback"
       />
+      <!-- one notice at a time: not beside the outage list's sentence about Uptime Monitor Pro -->
       <PromoLine
-        :promo="config.promo"
+        :promo="proShown ? null : config.promo"
         :dismiss-label="translate('FeinwerkUptimeMonitor_PromoDismiss')"
       />
       <TargetPanel
@@ -975,6 +1051,7 @@
         :site-name="config.siteName || ''"
         :notice="panelNotice"
         :edit="panelEdit"
+        :found="firstFound"
         @close="onPanelClose"
       />
     </template>
@@ -999,12 +1076,15 @@ import {
   TargetStatus, Timeline, UptimeRow,
 } from './types';
 import {
-  addressTitle, ago, breakParts, calendarDay, causeText, clockOrDate, dateTime, dayKey, duration,
+  addressTitle, ago, breakParts, calendarDay, causeText, checkCount, checksHourly, clockOrDate,
+  dateTime, dayKey, duration,
   errorText, hostOf, hourOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
   sharePercent, shiftDay, sidedStatusOf, splitAfter, targetLabel,
 } from './format';
 import { CRON_HASH } from './links';
-import { combineTimelines, stripTotals } from './timeline';
+import {
+  combineTimelines, fewChecks, hourlyChecks, measuredVisible, stripTotals,
+} from './timeline';
 import { medianOf, placeFailed, placePoints } from './tracker';
 import {
   blockedNoteOf, blockedOf, BlockedNote, hintCount, hintOf, httpsOf,
@@ -1016,6 +1096,10 @@ import {
 import { observeNarrow, ROWS_PX, TINY_PX } from './narrow';
 import { ownsDashboardCard, watchDashboardCard } from './cardPlace';
 import { INTERNET_LINE } from './configLines';
+import {
+  askFirstCheck, firstCheckAsked, firstCheckRuns, LOOK_AGAIN, neverChecked, skipFirstCheck,
+} from './firstCheck';
+import { withinLimit } from './timeLimit';
 import {
   groupOf, KIND_ORDER, onlyFromOutside, OutageRow, outageRows, outagesInPeriod, outageTotals,
 } from './outages';
@@ -1030,9 +1114,12 @@ import TrackerStrip from './TrackerStrip.vue';
 import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
 import HintLine from './HintLine.vue';
+import LoginHostLine from './LoginHostLine.vue';
 import SourceBlockedNote from './SourceBlockedNote.vue';
 
 type Row = AddressRow;
+/** writes an answer unless a newer load brought it already (taker) */
+type Take = <T>(key: string, write: (value: T) => void) => (value: T) => void;
 
 interface State {
   outcome: string;
@@ -1097,6 +1184,9 @@ interface Figure {
   level: string;
   /** an uptime figure's measured share (percent); null for the other figures */
   measured: number | null;
+  /** an uptime figure's sub is seen, not only heard; its tooltip */
+  shown?: boolean;
+  title?: string;
   /** "from outside" when the uptime is that side's (the lower one) */
   side: string;
   /** one more line under it, "above the limit of 1,000 ms", split around the limit (a link) */
@@ -1105,13 +1195,26 @@ interface Figure {
   subTitle?: string;
 }
 
-/** an uptime figure: its text and the number behind it */
+/**
+ * an uptime figure: its text and the number behind it. sub: "measured 97% of the time"; with few
+ * checks (counted) "24 checks, about one per hour", with the share only where it matters. shown:
+ * sub is seen, else only heard; title: the tooltip, always with the share (of the whole period;
+ * the others count from the first check on). missed: the share where it matters, else ''. start:
+ * when the measuring began inside the period (ms), else 0
+ */
 interface Uptime {
   value: string;
   sub: string;
+  shown: boolean;
+  counted: boolean;
+  title: string;
   level: string;
   measured: number;
   uptime: number;
+  missed: string;
+  hourly: boolean;
+  checks: number;
+  start: number;
 }
 
 interface Strip {
@@ -1239,18 +1342,13 @@ const OUTSIDE_REASONS: Record<string, string> = {
   content: 'UiOutsideReasonTooLarge',
 };
 /**
- * The measured share shows at the strip end and in the widgets' uptime figure only below this
- * (percent, compared rounded as shown)
- */
-const MEASURED_SHOWN = 95;
-/**
  * A Tag Manager container is a file on the Matomo server: listed and counted with Matomo, not with
  * the website. Its alarm stays the website's (Sentinel U02).
  */
 const CONTAINER = 'container';
 const ORDER = KIND_ORDER;
-/** the answer line names the worst group first */
-const SEVERITY = ['down', 'partial', 'stale', 'not_checkable', 'none', 'off', 'up'];
+/** the answer line names the worst group first, a group without any result last */
+const SEVERITY = ['down', 'partial', 'stale', 'not_checkable', 'up', 'none', 'off'];
 
 /**
  * The quiet tool that held the focus before an update, by its label: a new result can move the
@@ -1286,6 +1384,7 @@ export default defineComponent({
     TargetList,
     CopyChip,
     HintLine,
+    LoginHostLine,
     SourceBlockedNote,
   },
   props: {
@@ -1296,6 +1395,15 @@ export default defineComponent({
       loading: true,
       loaded: false,
       failed: false,
+      /** the latest load runs for a minute already (ANSWER_LIMIT) */
+      slow: false,
+      /** how often the data were asked for: only the latest load may say that it failed */
+      loads: 0,
+      /** the newest load whose data are all there, and the one each answer comes from (taker) */
+      shown: 0,
+      taken: {} as Record<string, number>,
+      /** "Try again" was used: the focus goes on once the data are there */
+      refocus: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
       narrow: false,
       /** narrower than ROWS_PX: the Matomo widget's figures as rows */
@@ -1307,6 +1415,13 @@ export default defineComponent({
       resize: null as ResizeObserver | null,
       checking: false,
       checkNote: '',
+      /** the websites (0: Matomo) whose automatic first check runs or comes next */
+      firstChecks: [] as number[],
+      /** the number of the running automatic first check, 0 without one: a stopped one is over */
+      firstRun: 0,
+      firstRuns: 0,
+      /** how many automatic first checks brought their results: the open check targets follow */
+      firstFound: 0,
       // addresses just changed: "Checking" and no uptime until their check has run
       checkingKeys: [] as string[],
       // a refused "Switch to https": its reason at its row
@@ -1346,6 +1461,8 @@ export default defineComponent({
       seriesIsProcessing: true,
       /** the screen's clock: relative times ("checked 3 minutes ago") follow it every minute */
       tick: Date.now(),
+      /** when the data came: the measured share counts up to then, also on a page left open */
+      dataAt: Date.now(),
       timer: 0,
       uid: `fwum-${Math.random().toString(36).slice(2, 8)}`,
       /** this widget shows the dashboard's one card (cardPlace.ts) */
@@ -1460,9 +1577,13 @@ export default defineComponent({
     },
     /**
      * Why the target panel finds nothing while Matomo's internet features are off: the internet
-     * line, for super users with the setting
+     * line, for super users with the setting. While the first check runs: that it brings the
+     * website's address, so nobody types it in as another one
      */
     panelNotice(): string {
+      if (this.firstChecks.includes(this.config.idSite) && !this.siteTargetCount) {
+        return translate('FeinwerkUptimeMonitor_UiFirstCheckLooking');
+      }
       if (!this.config.internetOff) {
         return '';
       }
@@ -1505,13 +1626,29 @@ export default defineComponent({
     cronUrl(): string {
       return `${this.adminUrl}${CRON_HASH}`;
     },
-    /** Visitors > Uptime of this website, from a dashboard widget */
-    uptimePageUrl(): string {
-      return this.pageUrl(this.period.period, this.period.date);
+    /**
+     * today's page, from a widget: what is down now with its cause, the notes, hints and questions
+     * about it show there only, whatever date the dashboard shows
+     */
+    todayPageUrl(): string {
+      return this.pageUrl('day', 'today');
     },
     /** the website's own targets, on or off (none before a new website's first check run) */
     siteTargetCount(): number {
       return (this.site?.targets || []).filter((t) => t.kind !== CONTAINER).length;
+    },
+    /** a website without an address (an app) and without one set by hand: no check ever comes */
+    noAddress(): boolean {
+      return this.showSite && this.config.hasAddress === false && !this.siteTargetCount;
+    },
+    /** who may gets the one action that changes it, in the website widget too */
+    canAddAddress(): boolean {
+      return this.noAddress && this.config.isAdmin && !this.config.embedded;
+    },
+    noAddressText(): string {
+      const text = translate('FeinwerkUptimeMonitor_UiNoAddress');
+      return this.canAddAddress ? `${text} ${translate('FeinwerkUptimeMonitor_UiNoAddressAdd')}`
+        : text;
     },
     /** Matomo's addresses (with the website's containers) exist but every one is switched off */
     matomoAllOff(): boolean {
@@ -1535,9 +1672,9 @@ export default defineComponent({
           key: 'matomo',
           name: translate('FeinwerkUptimeMonitor_UiMatomo'),
           rows: this.matomoRows,
-          note: translate(this.matomoAllOff ? 'FeinwerkUptimeMonitor_UiAllOffMatomo'
-            : 'FeinwerkUptimeMonitor_UiFirstCheck'),
-          state: this.groupState(this.matomoRows, this.matomoAllOff),
+          note: this.matomoAllOff ? translate('FeinwerkUptimeMonitor_UiAllOffMatomo')
+            : this.firstCheckText(0),
+          state: this.groupState(this.matomoRows, this.matomoAllOff, 0),
           cert: this.sharedCert(this.matomoRows),
           outside: this.matomoOutside.cells,
           reason: this.reasonOf(this.matomoRows),
@@ -1545,13 +1682,15 @@ export default defineComponent({
         });
       }
       if (this.showSite) {
+        const note = this.noAddress ? this.noAddressText : this.firstCheckText(this.config.idSite);
         out.push({
           key: 'site',
           name: translate('FeinwerkUptimeMonitor_UiThisWebsite'),
           rows: this.siteRows,
-          note: translate(this.siteTargetCount ? 'FeinwerkUptimeMonitor_UiAllOffSite'
-            : 'FeinwerkUptimeMonitor_UiFirstCheck'),
-          state: this.groupState(this.siteRows, this.siteTargetCount > 0),
+          note: this.siteTargetCount ? translate('FeinwerkUptimeMonitor_UiAllOffSite') : note,
+          state: this.noAddress
+            ? { outcome: 'none', text: translate('FeinwerkUptimeMonitor_UiNoAddressState') }
+            : this.groupState(this.siteRows, this.siteTargetCount > 0, this.config.idSite),
           cert: this.sharedCert(this.siteRows),
           outside: this.siteOutside.cells,
           reason: this.reasonOf(this.siteRows),
@@ -1891,6 +2030,13 @@ export default defineComponent({
       }
       return count === 1 ? translate('FeinwerkUptimeMonitor_UiNowNotCheckableOne', state)
         : translate('FeinwerkUptimeMonitor_UiNowNotCheckableMany', state, String(count));
+    },
+    /**
+     * The other host the interface's check ended on, for the question under the headline: super
+     * users, on the page itself, whatever date it shows (the headline names what is down now)
+     */
+    askedHost(): string {
+      return (this.serverHintsShown && this.matomo?.suggestedLoginHost) || '';
     },
     /** the answer line that carries the freshness: the first one of a group with results */
     freshnessLine(): number {
@@ -2360,7 +2506,7 @@ export default defineComponent({
           [this.matomoTimeline, this.matomoOutsideTimeline],
           this.matomoRows, [...this.matomoUptimeRows, ...this.siteUptimeRows], this.matomoOutside);
       }
-      if (this.showSite) {
+      if (this.showSite && !this.noAddress) {
         add('site', translate('FeinwerkUptimeMonitor_UiThisWebsite'),
           [this.siteTimeline, this.siteOutsideTimeline], this.siteRows, this.siteUptimeRows,
           this.siteOutside);
@@ -2377,6 +2523,42 @@ export default defineComponent({
         });
       }
       return out;
+    },
+    /**
+     * How the uptimes of the page's strips were measured, said once under their time axis:
+     * "Measured since 4:18 AM, 5 checks, about one per hour." Since when only where the measuring
+     * began inside the period shown (the first of the strips), the checks only where the Matomo
+     * server made few (measuredWords), without the strips that count for themselves (countsApart);
+     * where "Check now" made one more for one of the others, "24 to 25 checks". start, most: its
+     * start and the highest number, else 0; what is different for one strip stands at its end
+     */
+    basis(): { start: number; most: number; text: string } {
+      const { language } = this.config;
+      const all = this.isPage ? this.strips : [];
+      const measured = (lane: boolean) => all.filter((s) => s.lane === lane)
+        .map((s) => s.uptime).filter((u): u is Uptime => !!u);
+      const server = measured(false);
+      const starts = [...server, ...measured(true)].map((u) => u.start);
+      const start = starts.length && starts.every((t) => t > 0) ? Math.min(...starts) : 0;
+      const highest = Math.max(0, ...server.map((u) => u.checks));
+      const together = server.filter((u) => !this.countsApart(u, start, highest));
+      const counted = together.length > 0 && together.every((u) => u.counted);
+      const most = counted ? Math.max(...together.map((u) => u.checks)) : 0;
+      let words = '';
+      if (counted) {
+        const least = Math.min(...together.map((u) => u.checks));
+        words = together.every((u) => u.hourly) ? checksHourly(least, language, most)
+          : checkCount(least, language, most);
+      }
+      const since = start
+        ? translate('FeinwerkUptimeMonitor_UiMeasuredSince', this.startText(start)) : '';
+      // one sentence, as a date may end with a full stop itself ("16. Nov."); the checks from
+      // outside are not counted here, so with them a second one names the side
+      const parts = (this.showOutside
+        ? [since, words && translate('FeinwerkUptimeMonitor_UiChecksOfServer', words)]
+        : [[since, words].filter((part) => part !== '').join(', ')])
+        .filter((part) => part !== '').map((part) => `${part}.`.replace(/\.\.$/, '.'));
+      return { start, most, text: parts.join(' ') };
     },
     /** the strips by group, a group's strip and its lane from outside together */
     stripBlocks(): Array<{ key: string; strips: Strip[] }> {
@@ -2604,6 +2786,14 @@ export default defineComponent({
         : this.outagesShown;
       return this.outageList.slice(0, cap);
     },
+    /** for the one sentence about Uptime Monitor Pro under the newest gap; '' none */
+    proUrl(): string {
+      return this.outside ? '' : this.config.proUrl || '';
+    },
+    /** the outage list shows that sentence */
+    proShown(): boolean {
+      return this.isPage && this.proUrl !== '' && this.shownOutages.some((row) => row.type === 'gap');
+    },
     canShowMore(): boolean {
       // more of the loaded list, or a larger request; at the API's limit a cut list ends here
       const moreLoaded = this.shownOutages.length < this.outageList.length
@@ -2613,14 +2803,30 @@ export default defineComponent({
     },
   },
   watch: {
-    period() {
-      this.outagesShown = OUTAGES_FIRST;
-      this.incidentLimit = INCIDENT_LIMIT;
-      this.load();
+    period(now: Period, before: Period) {
+      if (now.period !== before.period || now.date !== before.date) {
+        this.outagesShown = OUTAGES_FIRST;
+        this.incidentLimit = INCIDENT_LIMIT;
+        // Matomo aborts what runs when the date changes, and an aborted request may never answer
+        this.stopFirstChecks();
+      } else if (this.loading) {
+        // something else of the page's address, such as a popover: Matomo 5.0 aborts all requests
+        // when one closes, so the load that runs may never be answered
+        api.askAnew();
+      } else {
+        // these data stay
+        return;
+      }
+      if (this.loaded) {
+        this.load();
+      } else {
+        // in place of the first load, so the first check follows this one
+        this.start();
+      }
     },
   },
   mounted() {
-    this.load();
+    this.start();
     // the page and the widgets follow their own width, not the screen's: Matomo's default dashboard
     // has three columns, about 370 px each (the big widget looked broken there)
     if (this.$el instanceof HTMLElement) {
@@ -2663,6 +2869,7 @@ export default defineComponent({
     }
   },
   beforeUnmount() {
+    this.stopFirstChecks();
     window.clearInterval(this.timer);
     if (this.resize) {
       this.resize.disconnect();
@@ -2765,9 +2972,99 @@ export default defineComponent({
         textTitle: row.text,
       };
     },
-    /** a measured share is shown below MEASURED_SHOWN %, compared as it reads (rounded) */
-    measuredVisible(measured: number): boolean {
-      return Math.round(measured) < MEASURED_SHOWN;
+    measuredVisible,
+    /**
+     * How much of a period was measured, beside its uptime: the share, seen where it matters; with
+     * few checks (timeline.ts fewChecks) how many there were instead, always seen, with "about one
+     * per hour" where that is sure and the share where it matters. checks 0: not known. measured:
+     * the share since the measuring began; whole: that of the period, for the tooltip
+     */
+    measuredWords(measured: number, whole = measured, seconds = 0, checks = 0, targets = 1):
+      Pick<Uptime, 'sub' | 'shown' | 'counted' | 'title' | 'missed' | 'hourly' | 'checks'> {
+      const { language } = this.config;
+      const words = (share: number) => translate('FeinwerkUptimeMonitor_UiMeasured',
+        sharePercent(share, language));
+      const matters = this.measuredVisible(measured);
+      const missed = matters ? words(measured) : '';
+      if (!fewChecks(seconds, targets, checks)) {
+        return {
+          sub: words(measured),
+          shown: matters,
+          counted: false,
+          title: words(whole),
+          missed,
+          hourly: false,
+          checks,
+        };
+      }
+      const hourly = !matters && hourlyChecks(seconds, targets, checks);
+      const count = hourly ? checksHourly(checks, language) : checkCount(checks, language);
+      return {
+        sub: matters ? `${count}, ${missed}` : count,
+        shown: true,
+        counted: true,
+        title: `${count}, ${words(whole)}`,
+        missed,
+        hourly,
+        checks,
+      };
+    },
+    /** a start inside the period shown: the time of a single day, else its date */
+    startText(start: number): string {
+      const iso = new Date(start).toISOString();
+      const { language, timezone } = this.config;
+      return this.period.period === 'day' ? keepUnits(hourOf(iso, language, timezone || ''))
+        : calendarDay(dayKey(iso, timezone || ''), language, this.todayDate.slice(0, 4));
+    },
+    /** "since 4:18 AM", "since Dec 20" (before a date some languages have an article) */
+    sinceText(start: number): string {
+      return translate(`FeinwerkUptimeMonitor_UiSince${this.period.period === 'day' ? '' : 'Day'}`,
+        this.startText(start));
+    },
+    /**
+     * A strip that began at least an hour after the first one (on another day, where the line under
+     * the time axis names the day): it says since when itself
+     */
+    startsLater(uptime: Uptime, start: number): boolean {
+      return uptime.start > 0 && uptime.start - start >= 3600000
+        && !(start && this.startText(uptime.start) === this.startText(start));
+    },
+    /** it also counts its checks itself, as one that had less than half as many as another */
+    countsApart(uptime: Uptime, start: number, highest: number): boolean {
+      return this.startsLater(uptime, start) || (uptime.counted && uptime.checks * 2 < highest);
+    },
+    /**
+     * What a strip's end says besides its uptime: only what the line under the time axis does not
+     * (basis): a start of its own at least an hour later (on another day, where the line names the
+     * day), checks counted for this strip alone, and the measured share where time was missed after
+     * the start. '' else (the tooltip and screen readers have the number of checks and the share)
+     */
+    ownMeasure(strip: Strip): string {
+      const { uptime } = strip;
+      if (!uptime) {
+        return '';
+      }
+      const parts: string[] = [];
+      const { start, most } = this.basis;
+      if (this.startsLater(uptime, start)) {
+        parts.push(this.sinceText(uptime.start));
+      }
+      if (uptime.counted && (!most || this.countsApart(uptime, start, most))) {
+        // the number alone: the rhythm is the runs', which the line names
+        parts.push(checkCount(uptime.checks, this.config.language));
+      }
+      if (uptime.missed) {
+        parts.push(uptime.missed);
+      }
+      return parts.join(', ');
+    },
+    /**
+     * The question stands under the headline that says that the interface is down: Matomo's, or a
+     * past day's "Now" line with what belongs to it (its muted second line, where it has one)
+     */
+    asksHere(line: AnswerLine): boolean {
+      return line.key === 'matomo'
+        || line.key === (this.downNow && this.nowExtras.length ? 'nowMore' : 'now');
     },
     /** the certificate all rows share (same days and level), else null */
     sharedCert(rows: Row[]): { text: string; level: string } | null {
@@ -2779,17 +3076,26 @@ export default defineComponent({
         && r.certLevel === first.certLevel);
       return same ? { text: first.cert, level: first.certLevel } : null;
     },
-    load(): Promise<void> {
+    /**
+     * Loads the screen's data; resolves with whether they came within a minute. Later ones count as
+     * well, whenever they come; until then the screen says that it takes long (slow) and keeps what
+     * it shows. first: the first check follows the data (start).
+     */
+    load(first = false): Promise<boolean> {
       if (this.loaded && !(this.$el as HTMLElement | undefined)?.isConnected) {
         // a detached copy after a dashboard reload: the new one loads for itself
-        return Promise.resolve();
+        return Promise.resolve(false);
       }
+      this.loads += 1;
+      const run = this.loads;
       this.loading = true;
       this.failed = false;
+      this.slow = false;
       // a refused "Switch to https" says why until the screen loads again
       this.switchError = null;
       const { idSite } = this.config;
       const { period } = this;
+      const take = this.taker(run);
       const requests: Promise<unknown>[] = [];
       const open: Promise<Incident[]>[] = [];
       // without the outages open now nothing reads as one-sided (fail closed)
@@ -2812,57 +3118,242 @@ export default defineComponent({
         })
         : api.openIncidents(id, timezoneOf, source)).catch(noneOpen);
       if (this.showMatomo) {
-        requests.push(api.status(0).then((s) => { this.matomo = s; }));
-        requests.push(api.uptime(0, period, idSite).then((r) => { this.matomoUptimeRows = r; }));
-        requests.push(this.loadSeries(period));
+        requests.push(api.status(0).then(take('matomo', (s) => { this.matomo = s; })));
+        requests.push(api.uptime(0, period, idSite)
+          .then(take('matomoUptime', (r) => { this.matomoUptimeRows = r; })));
+        requests.push(this.loadSeries(period, take));
         // the strip is an addition: without it the page still answers
         requests.push(api.timeline(idSite, period, 'matomo').catch(() => null)
-          .then((t) => { this.matomoTimeline = t; }));
+          .then(take('matomoTimeline', (t) => { this.matomoTimeline = t; })));
         // the widgets too, for their strip and uptime from both sides
         if (this.outside) {
           requests.push(api.timeline(idSite, period, 'matomo', 'external').catch(() => null)
-            .then((t) => { this.matomoOutsideTimeline = t; }));
+            .then(take('matomoOutside', (t) => { this.matomoOutsideTimeline = t; })));
         }
         open.push(current(0, idSite));
       }
       // the website's targets also for the Matomo widget: its containers belong to Matomo's group
       if (this.showSite) {
-        requests.push(api.status(idSite).then((s) => { this.site = s; }));
-        requests.push(api.uptime(idSite, period).then((r) => { this.siteUptimeRows = r; }));
+        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; })));
+        requests.push(api.uptime(idSite, period)
+          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })));
         open.push(current(idSite, 0));
       } else if (this.showMatomo && idSite > 0) {
         // the Matomo widget: the website's containers are an addition, a failure leaves the rest
-        requests.push(api.status(idSite).then((s) => { this.site = s; }).catch(() => undefined));
-        requests.push(api.uptime(idSite, period).then((r) => { this.siteUptimeRows = r; })
+        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; }))
           .catch(() => undefined));
+        requests.push(api.uptime(idSite, period)
+          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })).catch(() => undefined));
         open.push(current(idSite, 0));
       }
       if (this.showSite) {
         requests.push(api.timeline(idSite, period, 'website').catch(() => null)
-          .then((t) => { this.siteTimeline = t; }));
+          .then(take('siteTimeline', (t) => { this.siteTimeline = t; })));
         if (this.outside) {
           requests.push(api.timeline(idSite, period, 'website', 'external').catch(() => null)
-            .then((t) => { this.siteOutsideTimeline = t; }));
+            .then(take('siteOutside', (t) => { this.siteOutsideTimeline = t; })));
         }
       }
-      requests.push(Promise.all(open).then((lists) => {
+      requests.push(Promise.all(open).then(take('open', (lists) => {
         this.openIncidents = ([] as Incident[]).concat(...lists);
         this.openFailed = openFailed;
-      }));
+      })));
       if (this.isPage) {
-        requests.push(this.loadIncidents());
+        requests.push(this.loadIncidents(take));
       }
-      return Promise.all(requests).then(() => {
+      const data = Promise.all(requests).then(() => {
+        if (run < this.shown) {
+          // the data of a newer load are there already
+          return true;
+        }
+        this.shown = run;
         this.loaded = true;
+        this.loading = false;
+        this.failed = false;
+        this.slow = false;
         // the running strip cell and the measured share count up to the time of these data
         this.tick = Date.now();
-      }).catch(() => {
-        this.failed = true;
-      }).finally(() => {
-        this.loading = false;
+        this.dataAt = this.tick;
+        if (this.refocus) {
+          this.refocus = false;
+          this.$nextTick(() => this.focusAfterChange());
+        }
+        if (first) {
+          this.firstCheck();
+        }
+        return true;
+      }, () => {
+        // nothing over the data of a newer load, or of an older one that came meanwhile
+        if (run === this.loads && this.loading) {
+          this.failed = true;
+          this.loading = false;
+          this.slow = false;
+        }
+        return false;
+      });
+      return withinLimit(data).catch(() => {
+        // not while the data of an older load are there meanwhile
+        this.slow = this.loading && run === this.loads;
+        return false;
       });
     },
-    loadIncidents(): Promise<void> {
+    /** the first load of the page, then what was never checked */
+    start(): void {
+      this.load(true);
+    },
+    /**
+     * For the answers of one load (run): each is written unless a newer load brought the same one
+     * already, whatever arrives last. So nothing older ever takes the place of what is newer.
+     */
+    taker(run: number): Take {
+      return (key, write) => (value) => {
+        if (run >= (this.taken[key] || 0)) {
+          this.taken[key] = run;
+          write(value);
+        }
+      };
+    },
+    /**
+     * "Try again" after a load that failed, or while one takes long: that one still counts, but
+     * nothing waits for its requests once more, as one may be lost
+     */
+    retry(): void {
+      api.askAnew();
+      // the button goes: its focus to the pencil, or the headline, once the data are there
+      this.refocus = true;
+      this.load(!this.loaded);
+    },
+    /**
+     * The first check by itself: the website, then for super users Matomo's own addresses, each
+     * only where nothing was ever checked and once per browser page (firstCheck.ts), on the page
+     * itself for users who may check. The results show as they come; on a past date without any
+     * measurement they are on today's page, which goes on (firstResults). Refused (once a minute,
+     * another run going), failed or without an answer: no more of it, the page loads once more,
+     * says and offers what it does without.
+     */
+    firstCheck(): Promise<void> {
+      if (!this.loaded || this.failed || this.checking || !this.isPage || this.config.inWidget
+        || !this.canCheck) {
+        return Promise.resolve();
+      }
+      // one that runs already: Matomo built the page anew meanwhile
+      const queue = this.neverCheckedIds()
+        .filter((id) => !firstCheckAsked(id) || firstCheckRuns(id));
+      if (!queue.length) {
+        return Promise.resolve();
+      }
+      this.firstRuns += 1;
+      const run = this.firstRuns;
+      this.firstRun = run;
+      // else stopped: the page was left, or its date changed
+      const goesOn = () => this.firstRun === run
+        && !!(this.$el as HTMLElement | undefined)?.isConnected;
+      this.firstChecks = queue;
+      this.checking = true;
+      this.announce = this.checkLabel;
+      // asked for by this page alone, on the date it shows: only its first one may lead to today
+      const own = !queue.some(firstCheckAsked);
+      let checks: Promise<boolean> = Promise.resolve(true);
+      queue.forEach((id, i) => {
+        checks = checks.then((next) => (next && goesOn()
+          ? this.firstResults(id, goesOn, own && i === 0) : false));
+      });
+      return checks.catch(() => false).then((done) => {
+        if (!goesOn()) {
+          return undefined;
+        }
+        if (done) {
+          this.stopFirstChecks();
+          this.announce = this.freshness;
+          return undefined;
+        }
+        // the rest of the queue neither, on no later page; the text and the button before the load,
+        // which may never be answered either
+        queue.forEach(skipFirstCheck);
+        this.stopFirstChecks();
+        return this.load().then(() => undefined);
+      });
+    },
+    /** the website and, for super users, Matomo (0), where nothing was ever checked */
+    neverCheckedIds(): number[] {
+      const site = (this.site?.targets || []).filter((t) => t.kind !== CONTAINER);
+      const matomo = (this.matomo?.targets || []).filter((t) => MATOMO_KINDS.includes(t.kind));
+      // without an address (an app) no check ever finds one
+      const siteWaits = neverChecked(site) && (site.length > 0 || this.config.hasAddress !== false);
+      return [
+        ...(siteWaits ? [this.config.idSite] : []),
+        ...(this.showMatomo && this.config.isSuperUser && neverChecked(matomo) ? [0] : []),
+      ];
+    },
+    /**
+     * One website's first check, then its results on the screen; false: no more of it. toToday: on
+     * a past date without any measurement today's page opens, where the results are; never while
+     * the check targets are open (what was typed there would be gone). Else the page says where
+     * the measurements start, with the link.
+     */
+    firstResults(id: number, goesOn: () => boolean, toToday: boolean): Promise<boolean> {
+      return (firstCheckAsked(id) ? this.awaitFirstCheck(id, goesOn) : askFirstCheck(id))
+        .then((ran) => {
+          if (!ran || !goesOn()) {
+            return false;
+          }
+          this.firstChecks = this.firstChecks.filter((other) => other !== id);
+          // what held the focus in the empty state is gone with it
+          const root = this.$el as HTMLElement;
+          const empty = root.querySelector('.fwum-empty');
+          const focused = !!empty && empty.contains(document.activeElement);
+          return this.load().then((there) => this.$nextTick().then(() => there)).then((there) => {
+            this.firstFound += 1;
+            if (focused && !root.querySelector('.fwum-empty')) {
+              this.focusAfterChange();
+            }
+            if (toToday && goesOn() && there && !this.panelOpen && this.unmeasured
+              && this.toDay('today')) {
+              // the new page goes on with what is left
+              this.stopFirstChecks();
+              return false;
+            }
+            return there;
+          });
+        });
+    },
+    /**
+     * A first check that another page of this browser page asked for: Matomo aborted its request,
+     * the server goes on. Looks every few seconds whether the results are there; a look that fails
+     * or stays without an answer (withinLimit) found none. False once its time is over.
+     */
+    awaitFirstCheck(id: number, goesOn: () => boolean): Promise<boolean> {
+      return new Promise<void>((resolve) => { window.setTimeout(() => resolve(), LOOK_AGAIN); })
+        .then(() => {
+          if (!goesOn()) {
+            return false;
+          }
+          const runs = firstCheckRuns(id);
+          return withinLimit(api.statusQuietly(id))
+            .then(({ targets }) => !neverChecked(targets.filter((t) => t.kind !== CONTAINER)))
+            .catch(() => false)
+            .then((there) => {
+              if (there) {
+                return true;
+              }
+              return runs ? this.awaitFirstCheck(id, goesOn) : false;
+            });
+        });
+    },
+    stopFirstChecks(): void {
+      if (this.firstRun) {
+        this.firstRun = 0;
+        this.firstChecks = [];
+        this.checking = false;
+        this.announce = '';
+      }
+    },
+    /** what is said about websites (0: Matomo) without any check: that it runs, or when it comes */
+    firstCheckText(...ids: number[]): string {
+      return translate(ids.some((id) => this.firstChecks.includes(id))
+        ? 'FeinwerkUptimeMonitor_UiFirstCheckRunning' : 'FeinwerkUptimeMonitor_UiFirstCheck');
+    },
+    loadIncidents(take: Take): Promise<void> {
       const { idSite } = this.config;
       const { period } = this;
       const limit = this.incidentLimit;
@@ -2871,12 +3362,12 @@ export default defineComponent({
         ? api.incidents(0, period, idSite, limit, source)
         : Promise.resolve([] as Incident[]);
       return Promise.all([api.incidents(idSite, period, 0, limit, source), matomoIncidents])
-        .then(([own, matomo]) => {
+        .then(take('incidents', ([own, matomo]) => {
           this.incidentsMore = own.length >= limit || matomo.length >= limit;
           // a container is listed in Matomo's group: not shown to viewers without it (anonymous)
           const site = this.showMatomo ? own : own.filter((i) => i.kind !== CONTAINER);
           this.incidents = [...site, ...matomo].sort((a, b) => b.start.localeCompare(a.start));
-        });
+        }));
     },
     /** "Show more": the next outages, loading up to the API's limit when a list was cut */
     showMoreOutages(): void {
@@ -2885,7 +3376,7 @@ export default defineComponent({
         && this.incidentLimit < INCIDENT_LIMIT_MAX) {
         this.loadingMore = true;
         this.incidentLimit = INCIDENT_LIMIT_MAX;
-        this.loadIncidents().then(() => {
+        this.loadIncidents(this.taker(this.loads)).then(() => {
           this.outagesShown = next;
         }).catch(() => {
           this.incidentLimit = INCIDENT_LIMIT;
@@ -2896,28 +3387,23 @@ export default defineComponent({
       }
       this.outagesShown = next;
     },
-    loadSeries(period: Period): Promise<void> {
+    loadSeries(period: Period, take: Take): Promise<void> {
       const zone = this.config.idSite;
       // the page's row: one value for each cell of the strip
       const grain = this.isPage ? 'timeline' : '';
+      const write = take('series', ([points, processing]: [SeriesPoint[], boolean]) => {
+        this.series = points;
+        this.seriesIsProcessing = processing;
+      });
       // only an answer without a value says that there was no tracking; a request that failed shows
       // nothing instead (no row, no figure of the checks)
       return api.responseTimes(0, period, 'processing', zone, grain)
-        .then((points) => {
-          if (points.some((p) => p.p50Ms !== null)) {
-            this.series = points;
-            this.seriesIsProcessing = true;
-            return undefined;
-          }
-          return api.responseTimes(0, period, 'tracker', zone, grain).then((tracker) => {
-            this.series = tracker.filter((p) => p.source === 'local');
-            this.seriesIsProcessing = false;
-          });
-        })
-        .catch(() => {
-          this.series = [];
-          this.seriesIsProcessing = true;
-        });
+        .then((points): [SeriesPoint[], boolean] | Promise<[SeriesPoint[], boolean]> => (
+          points.some((p) => p.p50Ms !== null) ? [points, true]
+            : api.responseTimes(0, period, 'tracker', zone, grain)
+              .then((tracker) => [tracker.filter((p) => p.source === 'local'), false])))
+        .catch((): [SeriesPoint[], boolean] => [[], true])
+        .then(write);
     },
     /**
      * quiet: the check after a change of an address, which nobody asked for: when it is refused
@@ -2983,6 +3469,9 @@ export default defineComponent({
         this.load().then(() => this.$nextTick(() => this.focusAfterChange()))
           .then(() => (addressChanged && this.canCheck ? this.checkNow(true) : undefined))
           .finally(() => this.stopChecking(checking));
+      } else {
+        // its button may be gone by then: the first check's results took the empty state's place
+        this.$nextTick(() => this.focusAfterChange());
       }
     },
     /** an address row of the screen, focused (into view where needed); false when not shown */
@@ -3022,15 +3511,22 @@ export default defineComponent({
     focusAfterChange(): void {
       const root = this.$el as HTMLElement;
       const pencils = root.querySelectorAll<HTMLElement>('.fwum-tool');
-      // a website whose only address changed shows its first-check state until the check
-      const answer = root.querySelector<HTMLElement>('.fwum-answer')
-        || root.querySelector<HTMLElement>('.fwum-empty');
       if (document.activeElement !== document.body && document.activeElement) {
         return;
       }
       if (pencils.length) {
         pencils[pencils.length - 1].focus();
-      } else if (answer) {
+      } else {
+        this.focusAnswer();
+      }
+    },
+    /** the focus on the headline, where nothing else has it */
+    focusAnswer(): void {
+      const root = this.$el as HTMLElement;
+      // a website whose only address changed shows its first-check state until the check
+      const answer = root.querySelector<HTMLElement>('.fwum-answer')
+        || root.querySelector<HTMLElement>('.fwum-empty');
+      if (answer && (!document.activeElement || document.activeElement === document.body)) {
         answer.setAttribute('tabindex', '-1');
         answer.addEventListener('blur', () => answer.removeAttribute('tabindex'), { once: true });
         answer.focus();
@@ -3070,6 +3566,15 @@ export default defineComponent({
             }
           });
         });
+    },
+    /**
+     * The login host was saved and the interface checked at once: its result, and the focus on the
+     * headline, since the question with its button is gone from there. While another run was going
+     * the next one checks it.
+     */
+    onLoginHostSaved(locked: boolean): void {
+      this.checkNote = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
+      this.load().then(() => this.$nextTick()).then(() => this.focusAnswer());
     },
     /** these addresses say "Checking" until stopChecking(); other flows keep theirs */
     startChecking(keys: string[]): void {
@@ -3201,13 +3706,19 @@ export default defineComponent({
           && !this.config.embedded && target.urlSource !== 'default',
         hintHttps: hint && hint.change && target.url ? httpsOf(target.url) : undefined,
         hinted: !!hint || blocked !== '',
+        // what the server administrator can answer: on the page itself, about now
+        ...(target.kind === 'ui' && this.serverHintsShown && !this.past ? {
+          loginHost: this.matomo?.loginHostInUse || '',
+        } : {}),
         serverOutcome: server.outcome,
         cause: this.causeOf(serverSide, counted ? outsideSide : null),
         server: serverSide,
         outside: outsideSide,
       };
-      // just changed: its old result and uptime belong to the address before
-      if (this.checkingKeys.includes(target.targetKey)) {
+      // just changed: its old result and uptime belong to the address before; or a first check runs
+      const first = outcome === 'none' && this.firstChecks
+        .includes(MATOMO_KINDS.includes(target.kind) ? 0 : this.config.idSite);
+      if (first || this.checkingKeys.includes(target.targetKey)) {
         const checkingText = translate('FeinwerkUptimeMonitor_UiChecking');
         return {
           ...row,
@@ -3220,6 +3731,7 @@ export default defineComponent({
           blocked: '',
           hintHref: '',
           hintEdit: false,
+          loginHost: '',
           // with results from outside the cells read the sides: both wait for the new address too
           server: {
             ...row.server, outcome: 'none', text: checkingText, uptime: '', percent: null,
@@ -3501,9 +4013,14 @@ export default defineComponent({
     },
     /**
      * A group's answer: not reachable only when nothing answered; a partial failure is counted
-     * (format.ts sidedStatusOf, the same rule as the admin overview).
+     * (format.ts sidedStatusOf, the same rule as the admin overview). idSite: the group's (0:
+     * Matomo), to know whether its first check runs.
      */
-    groupState(rows: Row[], allOff: boolean): State {
+    groupState(rows: Row[], allOff: boolean, idSite = -1): State {
+      if (this.firstChecks.includes(idSite) && rows.every((r) => r.outcome === 'none')) {
+        // its first check runs or comes next
+        return { outcome: 'none', text: translate('FeinwerkUptimeMonitor_UiChecking') };
+      }
       if (!rows.length) {
         return allOff
           ? { outcome: 'off', text: translate('FeinwerkUptimeMonitor_UiAllOff') }
@@ -3548,7 +4065,9 @@ export default defineComponent({
           ? keepUnits(clockOrDate(starts[0], this.config.language, this.config.timezone || '',
             this.tick))
           : dateTime(starts[0], this.config.language, this.config.timezone || '');
-        parts.push(translate('FeinwerkUptimeMonitor_UiSince', since));
+        const clock = this.todaySelected
+          && dayKey(starts[0], this.config.timezone || '') === this.todayDate;
+        parts.push(translate(`FeinwerkUptimeMonitor_UiSince${clock ? '' : 'Day'}`, since));
       }
       // when every one of them fails only from the Matomo server, the line before names the side
       const cause = down.every((r) => r.serverOnlyDown) ? down[0].server.text
@@ -3563,26 +4082,30 @@ export default defineComponent({
      * to now, exact and the same as the strip by construction; measured share = measured seconds /
      * seconds of the period up to now of the addresses this server can check, as the strip's
      * tooltip counts. Without the strip: the addresses' uptimes weighted by how long each was
-     * measured, rounded to 3 decimals (float sums never show 99.99 % for 100 %).
+     * measured, rounded to 3 decimals (float sums never show 99.99 % for 100 %). counted: the
+     * number of checks instead of the share where they are few (measuredWords).
      */
     uptimeOf(
       rows: Row[],
       uptimeRows: UptimeRow[],
       timeline: Timeline | null,
       source: 'local' | 'external' = 'local',
+      counted = true,
     ): Uptime | null {
       const { language } = this.config;
       if (timeline && timeline.cells.length) {
-        const totals = stripTotals(timeline, this.tick, this.measurable(rows, source));
+        const totals = stripTotals(timeline, this.dataAt, this.measurable(rows, source));
         if (totals.uptime === null) {
           return null;
         }
         return {
           value: percent(totals.uptime, language, 2),
-          sub: translate('FeinwerkUptimeMonitor_UiMeasured', sharePercent(totals.measured, language)),
+          ...this.measuredWords(totals.measured, totals.whole, totals.seconds,
+            counted ? totals.checks : 0, this.measurable(rows, source)),
           level: '',
           measured: totals.measured,
           uptime: totals.uptime,
+          start: totals.start,
         };
       }
       const keys = rows.map((r) => r.key);
@@ -3599,10 +4122,11 @@ export default defineComponent({
       const value = Math.round((up / weight) * 1000) / 1000;
       return {
         value: percent(value, language, 2),
-        sub: translate('FeinwerkUptimeMonitor_UiMeasured', sharePercent(coverage, language)),
+        ...this.measuredWords(coverage),
         level: '',
         measured: coverage,
         uptime: value,
+        start: 0,
       };
     },
     /**
@@ -3615,13 +4139,37 @@ export default defineComponent({
       timelines: [Timeline | null, Timeline | null],
       outside: GroupOutside,
     ): (Uptime & { side: string }) | null {
-      const server = this.uptimeOf(rows, uptimeRows, timelines[0]);
+      // the outside measured the group too, and far more often: the server's checks alone are not
+      // how often it was checked
+      const server = this.uptimeOf(rows, uptimeRows, timelines[0], 'local', !outside.strip);
       const other = outside.cells
         ? this.uptimeOf(rows, uptimeRows, outside.strip ? timelines[1] : null, 'external') : null;
       if (other && (!server || other.uptime < server.uptime)) {
-        return { ...other, side: translate('FeinwerkUptimeMonitor_UiFromOutside') };
+        return {
+          ...this.sinceStart(other), side: translate('FeinwerkUptimeMonitor_UiFromOutside'),
+        };
       }
-      return server ? { ...server, side: '' } : null;
+      return server ? { ...this.sinceStart(server), side: '' } : null;
+    },
+    /**
+     * A figure has no line under a time axis: where the measuring began inside the period, it says
+     * since when itself, so 100 % never stands for days before the first check
+     */
+    sinceStart(uptime: Uptime): Uptime {
+      if (!uptime.start) {
+        return uptime;
+      }
+      const since = this.sinceText(uptime.start);
+      return {
+        ...uptime,
+        sub: uptime.shown ? `${since}, ${uptime.sub}` : since,
+        shown: true,
+        title: `${uptime.title}, ${since}`,
+      };
+    },
+    /** a figure's second line is seen: always, an uptime's only where it matters */
+    subSeen(figure: Figure): boolean {
+      return figure.measured === null || !!figure.shown;
     },
     /**
      * the addresses a strip cell sums: those this server cannot check measure nothing; from
@@ -3703,12 +4251,12 @@ export default defineComponent({
       );
       if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey
         || event.ctrlKey || event.shiftKey || event.altKey || !this.isPage || this.config.inWidget
-        || this.config.embedded || !MatomoUrl.hashParsed || !MatomoUrl.updateHash) {
+        || this.config.embedded) {
         return;
       }
       const hash = (link.getAttribute('href') || '').split('#?')[1] || '';
       const date = new URLSearchParams(hash).get('date');
-      if (!date) {
+      if (!date || !this.toDay(date)) {
         return;
       }
       event.preventDefault();
@@ -3718,12 +4266,22 @@ export default defineComponent({
       if (top < 0) {
         window.scrollBy(0, top);
       }
+    },
+    /**
+     * This page for a day: only the address's hash changes, as with Matomo's period selector; false
+     * where that is not possible
+     */
+    toDay(date: string): boolean {
+      if (!MatomoUrl.hashParsed || !MatomoUrl.updateHash) {
+        return false;
+      }
       // a comparison belongs to the period it was made for, as with Matomo's period selector
       const rest: Record<string, unknown> = { ...MatomoUrl.hashParsed.value };
       delete rest.comparePeriods;
       delete rest.compareDates;
       delete rest.comparePeriodType;
       MatomoUrl.updateHash({ ...rest, period: 'day', date } as Record<string, string>);
+      return true;
     },
     /**
      * The addresses of the day's outages, each group named once, "Matomo: JavaScript tracker,

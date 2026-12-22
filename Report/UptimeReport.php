@@ -27,6 +27,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Site;
 
 /**
@@ -174,13 +175,14 @@ final class UptimeReport
      * The hour strip: one cell per hour for a day, per local day (the website's timezone) for periods up to 31 days,
      * per UTC day beyond and once the hours are gone (onlyDaysLeft(); a single day is one cell then). A cell sums the switched-on targets of the group (see
      * groupTargets(); the processing time never counts): up when all measured time was up, down when none was, partial
-     * between, none when nothing was measured, future after now.
+     * between, none when nothing was measured, future after now. checks: how many checks the cell stands for, from the
+     * same rows (mostChecks()): the targets of a run are checked together, so they do not add up.
      *
      * @param array{from: int, to: int, grain: string} $range from range()
      * @param string $timezone the timezone the local days follow (Matomo's names, also "UTC+2")
      * @param string $group all|matomo|website, see groupTargets()
-     * @return array{grain: string, days: ?string, cells: list<array{time: string, measuredSeconds: int, upSeconds: int, state: string}>,
-     *               end: string, firstMeasured: ?string} end: the end of the last cell (the period's end; with UTC days the end
+     * @return array{grain: string, days: ?string, cells: list<array{time: string, measuredSeconds: int, upSeconds: int, checks: int, state: string}>,
+     *               end: string, firstMeasured: ?string, measuredSince: ?string} end: the end of the last cell (the period's end; with UTC days the end
      *               of the last UTC day), so a client gives the last day its 23 or 25 hours on a clock change
      */
     public function timeline(int $idSite, array $range, string $source, string $timezone, string $period = '', string $group = 'all'): array
@@ -223,21 +225,27 @@ final class UptimeReport
             $days = 'utc';
             $last = self::utcDays($range['from'], $range['to'])[1];
             for ($day = $first; $day < $last; $day = gmdate('Y-m-d', (int) strtotime($day . ' UTC') + 86400)) {
-                $cells[(int) strtotime($day . ' UTC')] = [0, 0];
+                $cells[(int) strtotime($day . ' UTC')] = [0, 0, 0];
             }
             $end = (int) strtotime($last . ' UTC');
             if ($ids !== []) {
-                foreach ($rollups->days($ids, $first, $readDay, $source) as $row) {
+                $dayRows = $rollups->days($ids, $first, $readDay, $source);
+                foreach ($dayRows as $row) {
                     $t = (int) strtotime($row['day'] . ' UTC');
                     if (isset($cells[$t])) {
                         $cells[$t][0] += (int) $row['measured_seconds'];
                         $cells[$t][1] += (int) $row['up_seconds'];
                     }
                 }
+                foreach (self::mostChecks($dayRows, 'day') as $t => $checks) {
+                    if (isset($cells[$t])) {
+                        $cells[$t][2] = $checks;
+                    }
+                }
             }
         }
         $out = [];
-        foreach ($cells as $t => [$measured, $up]) {
+        foreach ($cells as $t => [$measured, $up, $checks]) {
             $measured = (int) round($measured);
             $up = (int) round($up);
             if ($t >= $now) {
@@ -245,14 +253,19 @@ final class UptimeReport
             } else {
                 $state = $measured <= 0 ? 'none' : ($up >= $measured ? 'up' : ($up <= 0 ? 'down' : 'partial'));
             }
-            $out[] = ['time' => self::iso($t), 'measuredSeconds' => $measured, 'upSeconds' => $up, 'state' => $state];
+            $out[] = ['time' => self::iso($t), 'measuredSeconds' => $measured, 'upSeconds' => $up, 'checks' => (int) round($checks), 'state' => $state];
         }
 
         // a period before the first measurement names the day the measurements start
         $first = $rollups->firstMeasured($ids, $source);
+        $at = $first !== null ? (int) strtotime($first . ' UTC') : 0;
+        // the period in which the measuring began says since when; looked up for that one only
+        $begin = array_key_first($cells) ?? $range['from'];
+        $since = $first !== null && $at + RollupStore::DAY > $begin && $at < $readTo ? $rollups->measuredSince($ids, $source, $first, $now) : 0;
 
         return ['grain' => $grain, 'days' => $days, 'cells' => $out, 'end' => self::iso($end),
-            'firstMeasured' => $first !== null ? self::iso((int) strtotime($first . ' UTC')) : null];
+            'firstMeasured' => $first !== null ? self::iso($at) : null,
+            'measuredSince' => $since > $begin && $since <= $readTo ? self::iso($since) : null];
     }
 
     /**
@@ -294,22 +307,27 @@ final class UptimeReport
      * Sums hour rows into cells [start, next start), each row with the part of it that lies in a cell: a row of the
      * hour h counts in every cell it overlaps, the cell its start falls into and the ones after it up to h + 1 hour.
      * The part is measured against the part of the hour that had passed by now (the current hour row holds only the
-     * seconds up to now), so whole-hour cells get whole rows, as before.
+     * seconds up to now), so whole-hour cells get whole rows, as before. An hour's checks (mostChecks()) count with the
+     * same part.
      *
-     * @param array[] $rows hour rows (hour, measured_seconds, up_seconds)
+     * @param array[] $rows hour rows (hour, samples, measured_seconds, up_seconds)
      * @param int[] $starts the cells' starts, ascending
      * @param int $end the end of the last cell
-     * @return array<int, array{0: float, 1: float}> measured and up seconds by cell start
+     * @return array<int, array{0: float, 1: float, 2: float}> measured seconds, up seconds and checks by cell start
      */
     private function spread(array $rows, array $starts, int $end, int $now): array
     {
         $cells = [];
         foreach ($starts as $t) {
-            $cells[$t] = [0.0, 0.0];
+            $cells[$t] = [0.0, 0.0, 0.0];
+        }
+        $parts = array_map(static fn(array $row): array => [(int) strtotime($row['hour'] . ' UTC'),
+            [(int) $row['measured_seconds'], (int) $row['up_seconds'], 0]], $rows);
+        foreach (self::mostChecks($rows, 'hour') as $hour => $checks) {
+            $parts[] = [$hour, [0, 0, $checks]];
         }
         $count = count($starts);
-        foreach ($rows as $row) {
-            $hour = (int) strtotime($row['hour'] . ' UTC');
+        foreach ($parts as [$hour, $values]) {
             // the last cell that starts at or before the hour (binary search; the first cell for a row before it)
             $j = 0;
             for ($lo = 0, $hi = $count - 1; $lo <= $hi;) {
@@ -323,12 +341,35 @@ final class UptimeReport
             }
             for (; $j < $count && $starts[$j] < $hour + 3600; $j++) {
                 $share = self::share($hour, $starts[$j], $starts[$j + 1] ?? $end, $now);
-                $cells[$starts[$j]][0] += $share * (int) $row['measured_seconds'];
-                $cells[$starts[$j]][1] += $share * (int) $row['up_seconds'];
+                foreach ($values as $k => $value) {
+                    $cells[$starts[$j]][$k] += $share * $value;
+                }
             }
         }
 
         return $cells;
+    }
+
+    /**
+     * How many checks an hour (or UTC day) had: the most any one target had from one side. Every run checks the targets it
+     * has together, so their checks are the same ones and are not added up. A row that measured nothing does not count:
+     * the server cannot check that target.
+     *
+     * @param array[] $rows hour or day rows of the strip's targets
+     * @param string $column hour|day
+     * @return array<int, int> by the start of the hour or day
+     */
+    private static function mostChecks(array $rows, string $column): array
+    {
+        $most = [];
+        foreach ($rows as $row) {
+            if ((int) $row['measured_seconds'] > 0) {
+                $start = (int) strtotime($row[$column] . ' UTC');
+                $most[$start] = max($most[$start] ?? 0, (int) $row['samples']);
+            }
+        }
+
+        return $most;
     }
 
     /**
@@ -582,6 +623,32 @@ final class UptimeReport
     }
 
     /**
+     * The other host the latest check of Matomo's interface ended on (LoginHostSuggestion), for super users: suggested
+     * while that check reads down with unexpected content and the settings do not name the host, inUse while it is up
+     * because they do.
+     *
+     * @param list<array> $rows status() of idSite 0
+     * @return array{suggested: ?string, inUse: ?string}
+     */
+    public function loginHosts(array $rows): array
+    {
+        $hosts = ['suggested' => null, 'inUse' => null];
+        foreach ($rows as $row) {
+            $state = $row['kind'] === Kind::UI && $row['enabled'] ? ($row['states'][StateStore::LOCAL] ?? null) : null;
+            if ($state === null || $state['stale']) {
+                continue;
+            }
+            if ($state['outcome'] === Outcome::DOWN && $state['error'] === Outcome::CONTENT) {
+                $hosts['suggested'] = LoginHostSuggestion::current();
+            } elseif ($state['outcome'] === Outcome::UP) {
+                $hosts['inUse'] = LoginHostSuggestion::inUse();
+            }
+        }
+
+        return $hosts;
+    }
+
+    /**
      * The targets of a strip. Group all: every target of the website (idSite 0: Matomo's own). Group matomo: what runs
      * on the Matomo server for this website, Matomo's own addresses and the website's Tag Manager containers, whose
      * file Matomo serves. Group website: the website's own addresses and its tracking proxy.
@@ -615,7 +682,7 @@ final class UptimeReport
      * and downFromOutsideOnly those that only the outside finds down, both by aloneDown(), which names the limit. Four
      * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down.
      *
-     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int}>
+     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int, trackerSetByHand: list<string>, suggestedLoginHost: ?string, loginHostInUse: ?string}>
      */
     public function overview(): array
     {
@@ -647,7 +714,8 @@ final class UptimeReport
                 'timezone' => $zones[$idRow] ?? 'UTC', 'targets' => 0,
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
-                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => []];
+                'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => [],
+                'suggestedLoginHost' => null, 'loginHostInUse' => null];
             // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion) and checked: the
             // setting "Tracker address" is not used for them
             if ($target->idSite === 0 && $target->enabled && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
@@ -668,6 +736,11 @@ final class UptimeReport
             if ($local === null && self::refuses($guard, $target)) {
                 // the server never checks this address: not checkable from the moment it is set, with no check time
                 $local = Outcome::NOT_CHECKABLE;
+            }
+            if ($target->kind === Kind::UI && $local === Outcome::DOWN && $sides[StateStore::LOCAL]['error'] === Outcome::CONTENT) {
+                $row['suggestedLoginHost'] = LoginHostSuggestion::current();
+            } elseif ($target->kind === Kind::UI && $local === Outcome::UP) {
+                $row['loginHostInUse'] = LoginHostSuggestion::inUse();
             }
             if ($local !== null || $sides !== []) {
                 $external = self::outcomeOf($sides[StateStore::EXTERNAL] ?? null, $staleOutside, $now);

@@ -21,12 +21,18 @@
     small { display: inline-block; min-width: 8ch; font-size: 1em; }
   }
   .fwum-edit-list__address { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-  .fwum-edit-list__url { font-size: 1.05em; overflow-wrap: anywhere; color: ~"var(--theme-color-text, #212121)"; }
+  // an address breaks at its <wbr> after dots and slashes; a word breaks only when it alone is too wide
+  .fwum-edit-list__url { font-size: 1.05em; overflow-wrap: break-word; color: ~"var(--theme-color-text, #212121)"; }
   .fwum-edit-list__address.is-off .fwum-edit-list__url { color: var(--fwum-muted, #616161); }
   .fwum-edit-list > li > .fwum-inline-error { margin: 4px 0 0; }
   .fwum-add .fwum-inline-error { margin: 6px 0 0; }
   .fwum-edit-list__actions { display: flex; flex: none; gap: 2px; }
   .fwum-icon-only { padding: 0 6px; min-width: 0; height: auto; line-height: 1.6; }
+  // the pencil and the trash take the focus after a change, also from a click (no :focus-visible then): the 2 px ring
+  // of the page's rows, light on dark (Matomo's own is 1 px)
+  .fwum-icon-only:focus, .fwum-icon-only:focus-visible {
+    outline: 2px solid var(--fwum-focus); outline-offset: 1px;
+  }
   .fwum-add__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .fwum-add__row .fwum-input { flex: 1 1 14em; min-width: 0; }
   // the address field as high as Matomo's small buttons beside it

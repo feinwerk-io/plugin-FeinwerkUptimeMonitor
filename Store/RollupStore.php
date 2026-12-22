@@ -359,6 +359,39 @@ final class RollupStore
     }
 
     /**
+     * When the measuring of these targets began (unix time), from the start of their first hour or day (firstMeasured()):
+     * the first check that measured one of them. Once the checks are deleted, and for results from outside, that hour (or
+     * UTC day) less what was measured of it: a check stands for the time after it, so the time before the first is missing.
+     *
+     * @param int[] $idTargets
+     * @param string $source all|local|external
+     */
+    public function measuredSince(array $idTargets, string $source, string $first, int $now): int
+    {
+        $from = (int) strtotime($first . ' UTC');
+        $check = $source === StateStore::EXTERNAL ? null
+            : (new CheckStore())->firstMeasuring($idTargets, $first, gmdate('Y-m-d H:i:s', $from + self::HOUR));
+        if ($check !== null) {
+            return (int) strtotime($check . ' UTC');
+        }
+        foreach ([[Schema::HOUR, 'hour', self::HOUR], [Schema::DAY, 'day', self::DAY]] as [$table, $column, $size]) {
+            $sql = 'SELECT MAX(measured_seconds) FROM ' . Schema::table($table) . ' WHERE idtarget IN (' . Sql::placeholders($idTargets) . ')'
+                . " AND `$column` = ?";
+            $bind = array_merge(array_values($idTargets), [self::grain($column, $from)]);
+            if ($source !== 'all') {
+                $sql .= ' AND source = ?';
+                $bind[] = $source;
+            }
+            $measured = (int) Db::fetchOne($sql, $bind);
+            if ($measured > 0) {
+                return max($from, min($from + $size, $now) - $measured);
+            }
+        }
+
+        return $from;
+    }
+
+    /**
      * Writes external rows (Pro); local rows are refused by the caller.
      */
     public function upsertHours(array $rows): void

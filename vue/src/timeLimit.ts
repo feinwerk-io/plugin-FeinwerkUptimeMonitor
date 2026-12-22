@@ -1,0 +1,24 @@
+/*!
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+
+/**
+ * the longest a check run is waited for (ms; it takes 25 seconds), and when a screen says that its
+ * data take long: these still count whenever they come
+ */
+export const ANSWER_LIMIT = 60000;
+
+/**
+ * The request's answer, or a failure after ANSWER_LIMIT: Matomo's AjaxHelper neither resolves nor
+ * rejects a request whose connection was lost or that Matomo aborted, so whoever waits for one
+ * alone would wait for good. The message is empty: a request that did not go through (errorText).
+ */
+export function withinLimit<T>(request: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('')), ANSWER_LIMIT);
+    request.then(resolve, reject).finally(() => window.clearTimeout(timer));
+  });
+}

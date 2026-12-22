@@ -16,6 +16,7 @@ use Piwik\Plugin\Manager;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\ProLink;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoLine;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\NoteAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
@@ -25,6 +26,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\InternetAccess;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel\SentinelVersion;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Translation\Translator;
 
 /**
@@ -82,6 +84,12 @@ final class ScreenProps
                 !$sentinelActive && self::installed('FeinwerkSentinel', $variant === 'admin'),
                 SentinelVersion::loaded()
             ),
+            // the page and the website widget: whether a check can find an address of this website; else (an app) they say so, and
+            // the page asks for no first check by itself
+            'hasAddress' => !in_array($variant, ['page', 'site'], true) || self::hasAddress($idSite),
+            // super users where the question about the login host shows (the page itself, the admin page): the setting is
+            // fixed in config.ini.php, so the screens name the line to change and no button
+            'loginHostFixed' => ($ownPage || $variant === 'admin') && self::loginHostFixed(),
             // named in the "too old" row of the admin page
             'sentinelVersion' => $variant === 'admin' ? SentinelVersion::loaded() : null,
             // the admin page (super users): where Sentinel's recipients for the whole instance are set
@@ -95,6 +103,9 @@ final class ScreenProps
             'feedback' => $ownPage && !Piwik::isUserIsAnonymous() ? self::feedback() : null,
             // the kit's tip line below it, same place
             'promo' => $ownPage ? self::promo($idSite) : null,
+            // the store page of Uptime Monitor Pro for the sentence after the plugin's own limit: super users, on the page
+            // itself (its outage list) and the admin page, never in a widget or embed
+            'proUrl' => $ownPage || $variant === 'admin' ? self::proUrl() : null,
             // the kit's card in every widget on a dashboard; never in Widgetize embeds
             'promoCard' => !$embedded && ($onDashboard || $variant !== 'page') && $variant !== 'admin'
                 ? self::promoCard($idSite) : null,
@@ -115,6 +126,16 @@ final class ScreenProps
             }
 
             return PromoLine::current($idSite);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** ProLink::current(); null when it cannot be read, so a failing promotion never breaks the page */
+    private static function proUrl(): ?string
+    {
+        try {
+            return ProLink::current(self::language());
         } catch (\Throwable $e) {
             return null;
         }
@@ -337,6 +358,26 @@ final class ScreenProps
             return (int) (reset($ids) ?: 0);
         } catch (\Throwable $e) {
             return 0;
+        }
+    }
+
+    /** DefaultTargets::hasAddress() of the website; true when it cannot be read */
+    private static function hasAddress(int $idSite): bool
+    {
+        try {
+            return DefaultTargets::hasAddress((string) \Piwik\Site::getTypeFor($idSite), trim((string) \Piwik\Site::getMainUrlFor($idSite)));
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    /** whether a super user cannot save the login host because config.ini.php sets it; false for everybody else */
+    private static function loginHostFixed(): bool
+    {
+        try {
+            return Piwik::hasUserSuperUserAccess() && !(new SystemSettings())->loginHost->isWritableByCurrentUser();
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 

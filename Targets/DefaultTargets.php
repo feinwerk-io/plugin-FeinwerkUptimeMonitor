@@ -123,12 +123,11 @@ final class DefaultTargets
 
         $siteIds = [];
         foreach ($this->sites() as $site) {
-            $type = (string) ($site['type'] ?? 'website');
             // Matomo stores the address escaped as HTML ("&" as "&amp;"): checked as typed, the key from the stored
             // value as before, so the history stays
             $stored = trim((string) ($site['main_url'] ?? ''));
             $url = Common::unsanitizeInputValue($stored);
-            if (!in_array($type, self::SITE_TYPES, true) || !preg_match('~^https?://~i', $url)) {
+            if (!self::hasAddress((string) ($site['type'] ?? 'website'), $url)) {
                 continue;
             }
             $idSite = (int) $site['idsite'];
@@ -153,6 +152,15 @@ final class DefaultTargets
         }
 
         return $specs;
+    }
+
+    /**
+     * Whether a website of this type with this address gets a check target: a website or intranet with an http address,
+     * never a mobile app. (Its admin can still add an address by hand.)
+     */
+    public static function hasAddress(string $type, string $url): bool
+    {
+        return in_array($type, self::SITE_TYPES, true) && (bool) preg_match('~^https?://~i', $url);
     }
 
     /**
