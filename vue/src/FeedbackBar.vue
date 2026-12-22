@@ -11,11 +11,13 @@
 -->
 <template>
   <!-- one row, never wrapped, the question cut with an ellipsis, borderless thumbs, a quiet Support
-       link at the end; after a vote the thanks takes the place of question and thumbs -->
+       link at the end; after a vote the thanks takes the place of question and thumbs, and the word
+       "Support" makes room for it where it would be cut (is-narrow, feedback.less) -->
   <div
     v-if="feedback.enabled || feedback.supportUrl"
+    ref="bar"
     class="fwum-feedback"
-    :class="{ 'is-voted': vote !== '' }"
+    :class="{ 'is-voted': vote !== '', 'is-narrow': narrow }"
   >
     <template v-if="feedback.enabled">
       <span
@@ -45,7 +47,12 @@
           />
         </svg>
       </button>
-      <span class="fwum-feedback__thanks" role="status">{{ thanks }}</span>
+      <span
+        ref="thanks"
+        class="fwum-feedback__thanks"
+        role="status"
+        :title="thanks || undefined"
+      >{{ thanks }}</span>
     </template>
     <a
       v-if="feedback.supportUrl"
@@ -60,7 +67,9 @@
       height="14"
       aria-hidden="true"
       focusable="false"
-    ><circle cx="12" cy="12" r="9" /><path :d="helpPath" /></svg>{{ tr('Support') }}</a>
+    ><circle cx="12" cy="12" r="9" /><path :d="helpPath" /></svg><span
+      class="fwum-feedback__word"
+    >{{ tr('Support') }}</span></a>
   </div>
 </template>
 
@@ -109,7 +118,12 @@ export default defineComponent({
     },
   },
   data() {
-    return { vote: storedVote(this.topic, this.feedback.version) as '' | Vote };
+    return {
+      vote: storedVote(this.topic, this.feedback.version) as '' | Vote,
+      /** the thanks would be cut beside the word "Support": its icon alone */
+      narrow: false,
+      resize: null as ResizeObserver | null,
+    };
   },
   computed: {
     choices(): Vote[] {
@@ -128,7 +142,37 @@ export default defineComponent({
       return this.vote === 'up' ? this.tr('FeedbackThanks') : this.tr('FeedbackThanksDown');
     },
   },
+  watch: {
+    vote() {
+      this.fit();
+    },
+  },
+  mounted() {
+    this.fit();
+    const bar = this.$refs.bar as HTMLElement | undefined;
+    // a hidden row (a widget minimised) has no width and is measured when it appears
+    if (bar && typeof ResizeObserver !== 'undefined') {
+      this.resize = new ResizeObserver(() => this.fit());
+      this.resize.observe(bar);
+    }
+  },
+  beforeUnmount() {
+    if (this.resize) {
+      this.resize.disconnect();
+    }
+  },
   methods: {
+    /**
+     * The thanks has no short form, and after a thumb down its end points to the support: the word
+     * goes as soon as it is cut. Measured with the word there
+     */
+    fit(): void {
+      this.narrow = false;
+      this.$nextTick(() => {
+        const thanks = this.$refs.thanks as HTMLElement | undefined;
+        this.narrow = this.vote !== '' && !!thanks && thanks.scrollWidth > thanks.clientWidth + 1;
+      });
+    },
     tr(key: string): string {
       return translate(`${PLUGIN}_${key}`);
     },

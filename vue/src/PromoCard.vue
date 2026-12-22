@@ -13,7 +13,8 @@
   finds the group through its observer and unpacks the card only inside a dashboard
   (data-fwpromo-only-in), so Widgetize and the uptime page never show it. Pause days 0 (demo mode):
   a plain rotation group, hidden for the browser session only. The mark is the kit's card mark,
-  inline; no Feinwerk logo in the card.
+  inline; no Feinwerk logo in the card. A tip on a paid plugin has a line of its own across the card
+  with its free trial, where this Matomo can start one, and the price small beside it.
 -->
 <template>
   <div
@@ -24,6 +25,7 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
+import { priceText, trialText } from './trial';
 
 export interface PromoCardVariables {
   id: string;
@@ -39,6 +41,9 @@ export interface PromoCardVariables {
   external: boolean;
   note: string;
   title: string;
+  /** the days of a free trial of the advertised plugin, '' without one; its price */
+  trialDays?: string;
+  price?: string;
 }
 
 /** the dashboard's one card place, shared by every Feinwerk plugin */
@@ -85,8 +90,9 @@ function mark(): HTMLElement {
 
 /** one card as in the kit's template */
 function cardNode(card: PromoCardVariables, dismissLabel: string): HTMLElement {
+  const trial = trialText(card.trialDays, card.external);
   const attributes: Record<string, string> = {
-    class: 'fwpromo-card',
+    class: trial ? 'fwpromo-card fwpromo-card--trial' : 'fwpromo-card',
     'data-fwpromo-id': card.id,
     'data-fwpromo-days': String(card.days),
   };
@@ -114,6 +120,15 @@ function cardNode(card: PromoCardVariables, dismissLabel: string): HTMLElement {
     link.title = card.title;
   }
   node.appendChild(element('a', link, card.link));
+  if (trial) {
+    const line = element('div', { class: 'fwpromo-card__trial' });
+    line.appendChild(element('b', {}, trial));
+    if (card.price) {
+      line.appendChild(document.createTextNode(' '));
+      line.appendChild(element('small', {}, priceText(card.price)));
+    }
+    node.appendChild(line);
+  }
   const close = element('button', {
     type: 'button',
     class: 'fwpromo-card__close',

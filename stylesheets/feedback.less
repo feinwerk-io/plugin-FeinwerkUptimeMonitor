@@ -13,6 +13,7 @@
 // borderless thumbs, a quiet grey Support link with a help icon at the end. After a vote the thanks takes the place of
 // question and thumbs.
 .fwum-feedback {
+  position: relative;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -86,6 +87,15 @@
 
 // stays in the document while empty (so screen readers announce the thanks), but takes no room
 .fwum-feedback__thanks:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+// where the thanks would be cut the word "Support" stays for screen readers only, beside it the icon (FeedbackBar.vue)
+.fwum-feedback.is-narrow .fwum-feedback__word {
   position: absolute;
   width: 1px;
   height: 1px;

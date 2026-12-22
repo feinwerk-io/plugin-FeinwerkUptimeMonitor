@@ -163,9 +163,12 @@ Under **Administration > System > General settings > Feinwerk Uptime Monitor**:
 - **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host. When the check
   of Matomo's interface ends on another host, Visitors > Uptime (right under its headline, on every date) and the admin
   page name it to super users and ask whether it is Matomo's login: one click saves it here and checks the interface at
-  once. It is never saved by itself: a foreign
-  page can answer there too, for example when a domain has expired. While the interface counts as reachable through this
-  host, both screens name it to super users.
+  once. If the interface seemed to be down only because this setting was missing, a second click ("Count as reachable")
+  counts that time as reachable; the outage then stays in the list as a muted row that says so. The second click is
+  offered only right after "This is our login" on one of these two screens, until you leave the page or choose another
+  date: not when the host was typed in here or is fixed in `config/config.ini.php`. The API accepts it for an hour
+  (`clearLoginHostOutage`). The host is never saved by itself: a foreign page can answer there too, for example when a
+  domain has expired. While the interface counts as reachable through this host, both screens name it to super users.
 - **Allow private addresses:** off by default, so that nobody can use the checks to look into your internal network.
   **When it is on, the admins of every website can have the Matomo server request addresses in your internal
   network**, so switch it on only for a Matomo or websites in an intranet. Link-local and cloud metadata addresses stay
@@ -329,7 +332,11 @@ the note `internet_off`. For super users `cron` says whether a system cron runs 
 (`intervalSeconds`, in seconds) and the cron line with this Matomo's console path (`line`). With `idSite=0`,
 `suggestedLoginHost` names for super users the other host the latest check of Matomo's interface ended on, usually its
 single sign-on (Matomo's row of `getSitesOverview` has it too); once a person has confirmed that it is this Matomo's login,
-`setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once.
+`setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once. Its answer names
+the outage that only the missing setting made (`outage`, as far as the checks of the last 14 days show; older ones are
+no longer kept), and `clearLoginHostOutage` counts it as reachable, for super users, within an hour and while the setting
+still names that host: afterwards it counts neither as an outage nor as downtime, and
+`getIncidents` gives it the type `cleared`. This cannot be undone.
 `loginHostInUse` names that setting's host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
@@ -358,6 +365,7 @@ row ("3 hours above 1,000 ms").
 | `detectTargets` | `?module=API&method=FeinwerkUptimeMonitor.detectTargets&idSite=1&apply=0&format=json` |
 | `checkNow` | `?module=API&method=FeinwerkUptimeMonitor.checkNow&idSite=1` (POST, once a minute) |
 | `setLoginHost` | `?module=API&method=FeinwerkUptimeMonitor.setLoginHost&host=login.example.com` (POST, super users) |
+| `clearLoginHostOutage` | `?module=API&method=FeinwerkUptimeMonitor.clearLoginHostOutage&idIncident=123` (POST, super users, the outage `setLoginHost` named) |
 | `getSitesOverview` | `?module=API&method=FeinwerkUptimeMonitor.getSitesOverview&filter_limit=-1&format=json` (super users) |
 | `getExternalSources` | `?module=API&method=FeinwerkUptimeMonitor.getExternalSources&format=json` |
 
@@ -397,13 +405,16 @@ The same line in the section `[FeinwerkMarketplaceConnector]` hides it for all F
 Under the feedback question on **Visitors > Uptime** the plugin shows one short line with a tip on another Feinwerk
 offer, for example Feinwerk Sentinel or Feinwerk Campaigns; on a dashboard, the uptime widgets show the same tip as one
 small card. Only users with admin access to at least one website and super users see them, and only in Matomo's
-interface: never in embedded widgets, exports or API results. A tip for a Feinwerk plugin you already have installed is not shown, and "×" hides a tip for 30 days in your
-browser. The tips are part of the plugin: nothing is loaded from outside and nothing is sent. Links open feinwerk.io
-pages in a new tab and carry only the campaign parameters `mtm_campaign`, `mtm_source` and `mtm_content`.
+interface: never in embedded widgets, exports or API results. A tip for a Feinwerk plugin you already have installed is
+not shown, and "×" hides a tip for 30 days in your browser. A tip on a paid plugin names its free trial and price when
+the Feinwerk Marketplace Connector (5.16.0 or later) reports one; for super users its link then opens the plugin's
+window inside Matomo. The tips are part of the plugin: nothing is loaded from outside and nothing is sent. Links that
+leave Matomo open in a new tab and carry only the campaign parameters `mtm_campaign`, `mtm_source` and `mtm_content`.
 
 Where the admin page says that Matomo cannot report its own complete outage, super users read in one sentence that Uptime
 Monitor Pro does, and under the newest gap in the list of outages that it also checks while Matomo or its cron is not
-running, each with a link to its page, as long as Pro is not installed.
+running, each with a link to its page, as long as Pro is not installed. Where this Matomo can start its free trial, both
+sentences name the trial and the price, and the link opens the window in Matomo where the trial starts.
 
 To switch the tips and these sentences off for this plugin, add to `config/config.ini.php`:
 

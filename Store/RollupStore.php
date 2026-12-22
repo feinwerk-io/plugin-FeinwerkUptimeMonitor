@@ -238,6 +238,44 @@ final class RollupStore
     }
 
     /**
+     * Counts the time of an ended outage of the Matomo server as reachable in every stored hour and day it touches. While a
+     * target is down no measured second is up, so what was measured less the target's other outages in that hour or day is
+     * the time it was reachable: the checks, long deleted for most of these rows, are not needed. Never less than the row
+     * has, so the call can be repeated. Of an outage that is open the time up to $now counts.
+     *
+     * An outage goes on while the checks pause, the measured time does not, so a pause inside another outage would be
+     * taken off twice. A day therefore takes at least what its hours, corrected just before, add up to; not once they are
+     * deleted. Inexact stays, and only in an hour in which another outage lies too: a pause inside that outage in the same
+     * hour counts as not reachable, and up to two check intervals of an outage that ended at its last failed check
+     * (because the next run could send nothing) count as reachable.
+     *
+     * @param string $from the outage's start (UTC)
+     * @param string $to its end
+     */
+    public function countOutageAsUp(int $idTarget, int $idIncident, string $from, string $to, string $now): void
+    {
+        $first = (int) strtotime($from . ' UTC');
+        $last = max($first, (int) strtotime($to . ' UTC') - 1);
+        $ofItsHours = ', LEAST(CAST(r.measured_seconds AS SIGNED), COALESCE((SELECT SUM(h.up_seconds) FROM ' . Schema::table(Schema::HOUR) . ' h'
+            . ' WHERE h.idtarget = r.idtarget AND h.source = r.source AND h.`hour` >= CAST(r.`day` AS DATETIME)'
+            . ' AND h.`hour` < CAST(r.`day` AS DATETIME) + INTERVAL 1 DAY), 0))';
+        foreach ([[Schema::HOUR, 'hour', self::HOUR, ''], [Schema::DAY, 'day', self::DAY, $ofItsHours]] as [$table, $column, $size, $atLeast]) {
+            $start = "CAST(r.`$column` AS DATETIME)";
+            $end = "$start + INTERVAL $size SECOND";
+            $others = '(SELECT SUM(TIMESTAMPDIFF(SECOND, GREATEST(i.started_at, ' . $start . '), LEAST(COALESCE(i.ended_at, CAST(? AS DATETIME)), ' . $end . ')))'
+                . ' FROM ' . Schema::table(Schema::INCIDENT) . ' i WHERE i.idtarget = r.idtarget AND i.source = r.source AND i.kind = ? AND i.idincident <> ?'
+                . ' AND i.started_at < ' . $end . ' AND COALESCE(i.ended_at, CAST(? AS DATETIME)) > ' . $start . ')';
+            Db::query(
+                'UPDATE ' . Schema::table($table) . ' r SET r.up_seconds = GREATEST(CAST(r.up_seconds AS SIGNED),'
+                . ' CAST(r.measured_seconds AS SIGNED) - COALESCE(' . $others . ', 0)' . $atLeast . ')'
+                . " WHERE r.idtarget = ? AND r.source = ? AND r.`$column` >= ? AND r.`$column` <= ?",
+                [$now, IncidentStore::OUTAGE, $idIncident, $now, $idTarget, StateStore::LOCAL,
+                    self::grain($column, intdiv($first, $size) * $size), self::grain($column, intdiv($last, $size) * $size)]
+            );
+        }
+    }
+
+    /**
      * @param int[] $idTargets
      * @param string $source all|local|external
      * @return array<int, array> rows ordered by target and time

@@ -45,6 +45,7 @@ final class ScreenProps
         $onDashboard = Common::getRequestVar('widget', 0, 'int') === 1;
         $ownPage = $variant === 'page' && !$embedded && !$onDashboard;
         $sentinelActive = self::active('FeinwerkSentinel');
+        $proUrl = $ownPage || $variant === 'admin' ? self::proUrl() : null;
 
         return [
             'idSite' => $idSite,
@@ -105,7 +106,9 @@ final class ScreenProps
             'promo' => $ownPage ? self::promo($idSite) : null,
             // the store page of Uptime Monitor Pro for the sentence after the plugin's own limit: super users, on the page
             // itself (its outage list) and the admin page, never in a widget or embed
-            'proUrl' => $ownPage || $variant === 'admin' ? self::proUrl() : null,
+            'proUrl' => $proUrl,
+            // its free trial where this Matomo can start one: {days, price, url: the window in Matomo where it starts}
+            'proTrial' => $proUrl !== null ? ProLink::trial() : null,
             // the kit's card in every widget on a dashboard; never in Widgetize embeds
             'promoCard' => !$embedded && ($onDashboard || $variant !== 'page') && $variant !== 'admin'
                 ? self::promoCard($idSite) : null,
@@ -116,7 +119,8 @@ final class ScreenProps
      * The tip line of the Feinwerk promotion kit (PromoLine): null for users without admin access, in embeds and when
      * promotions are switched off. A failing promotion never breaks the page.
      *
-     * @return array<string, mixed>|null {id, placement, title, text, link, url, external, note, dismissDays, demo}
+     * @return array<string, mixed>|null {id, placement, title, text, link, linkShort, url, external, note, trialDays, price,
+     *         dismissDays, demo}
      */
     private static function promo(int $idSite): ?array
     {

@@ -75,8 +75,8 @@ final class LoginHostSuggestion
         return $host !== null && self::setting() === $host ? $host : null;
     }
 
-    /** the setting in the form the remembered host has: lower case, without the dot at the end */
-    private static function setting(): string
+    /** The login host of the settings in the form the remembered host has: lower case, without the dot at the end; '' for none. */
+    public static function setting(): string
     {
         return rtrim(strtolower(trim((string) (new SystemSettings())->loginHost->getValue())), '.');
     }

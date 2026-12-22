@@ -13,6 +13,8 @@
   follows the cause in muted words ("no connection, from the Matomo server", "..., from the Matomo
   server and from outside"). In a longer period the start leads to its day (dayLink). Under the
   newest gap super users may read that Uptime Monitor Pro sees such a time from outside (ProLine).
+  An outage of the interface that only the missing login host made and a super user counted as
+  reachable stays as a muted row; its cause says so.
 -->
 <template>
   <div class="fwum-outages">
@@ -41,6 +43,7 @@
       <li
         v-for="row in outages"
         :key="row.key"
+        :class="{ 'is-cleared': row.type === 'cleared' }"
         :data-fwum-outage="row.key"
       >
         <span class="fwum-outages__first">
@@ -67,6 +70,7 @@
           class="fwum-outages__pro fwum-muted"
           gap
           :url="proUrl"
+          :trial="proTrial"
         />
         <span
           v-if="cause(row) || hasExternal"
@@ -105,6 +109,7 @@
           <tr
             v-for="row in outages"
             :key="row.key"
+            :class="{ 'is-cleared': row.type === 'cleared' }"
             :data-fwum-outage="row.key"
           >
             <td class="label fwum-outages__start">
@@ -137,6 +142,7 @@
               class="fwum-outages__pro fwum-muted"
               gap
               :url="proUrl"
+              :trial="proTrial"
             /></td>
             <td class="fwum-outages__cause">
               <span v-if="cause(row)">{{ cause(row) }}</span>
@@ -169,6 +175,7 @@ import {
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
 import ProLine from './ProLine.vue';
+import type { ProTrial } from './trial';
 
 /** a row's side in words after its cause, by its source (local, external or both) */
 const SIDE_PHRASES: Record<string, string> = {
@@ -209,6 +216,8 @@ export default defineComponent({
      * not measure itself then; '' none
      */
     proUrl: { type: String, default: '' },
+    /** its free trial, where this Matomo can start one */
+    proTrial: { type: Object as PropType<ProTrial|null>, default: null },
   },
   emits: ['more'],
   computed: {

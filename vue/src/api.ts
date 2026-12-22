@@ -7,7 +7,8 @@
 
 import { AjaxHelper, Matomo } from 'CoreHome';
 import {
-  Incident, SeriesPoint, SiteOverview, Status, Suggestion, TargetRow, Timeline, UptimeRow,
+  Incident, LoginOutage, SeriesPoint, SiteOverview, Status, Suggestion, TargetRow, Timeline,
+  UptimeRow,
 } from './types';
 import { ANSWER_LIMIT } from './timeLimit';
 
@@ -209,8 +210,14 @@ export const api = {
     return read('getStatus', { idSite }, { createErrorNotification: false }, false);
   },
   /** the login host of single sign-on: saved, and Matomo's own addresses checked at once */
-  setLoginHost(host: string): Promise<{ loginHost: string; locked: boolean }> {
+  setLoginHost(host: string): Promise<{
+    loginHost: string; locked: boolean; outage: LoginOutage | null;
+  }> {
     return post('setLoginHost', { host });
+  },
+  /** counts the outage setLoginHost named as reachable; locked: another run goes, no change */
+  clearLoginHostOutage(idIncident: number): Promise<{ cleared: boolean; locked: boolean }> {
+    return post('clearLoginHostOutage', { idIncident });
   },
   checkNow(idSite: number): Promise<{ locked: boolean }> {
     return post('checkNow', { idSite });

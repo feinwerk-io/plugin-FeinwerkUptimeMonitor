@@ -16,12 +16,14 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 /**
  * Outages (per target and source) and gaps without any measurement (instance wide, idtarget 0). An outage opens on
  * the first `down` and closes on the next `up`; `not_checkable` neither opens nor closes one, except a result of the
- * server that sent nothing: the server's open outage then ends at its last failing check (endAtLastFailure()).
+ * server that sent nothing: the server's open outage then ends at its last failing check (endAtLastFailure()). An outage
+ * that turned out to be none stays as `cleared` (markCleared()): in the list, in no number.
  */
 final class IncidentStore
 {
     public const OUTAGE = 'outage';
     public const GAP = 'gap';
+    public const CLEARED = 'cleared';
 
     private static function table(): string
     {
@@ -153,6 +155,19 @@ final class IncidentStore
             [[0, StateStore::LOCAL, self::GAP, $from, $to, null, null, 0]],
             'ended_at = VALUES(ended_at)'
         );
+    }
+
+    /** One incident's row, null when there is none. */
+    public function get(int $idIncident): ?array
+    {
+        return Db::fetchRow('SELECT * FROM ' . self::table() . ' WHERE idincident = ?', [$idIncident]) ?: null;
+    }
+
+    /** An outage that was none: it keeps its times and says why; whoever counts or looks for outages no longer finds it. */
+    public function markCleared(int $idIncident, string $cause): void
+    {
+        Db::query('UPDATE ' . self::table() . ' SET kind = ?, cause = ? WHERE idincident = ? AND kind = ?',
+            [self::CLEARED, $cause, $idIncident, self::OUTAGE]);
     }
 
     /**

@@ -6,6 +6,7 @@
  */
 
 import type { PromoVariables } from './PromoLine.vue';
+import type { ProTrial } from './trial';
 import type { PromoCardVariables } from './PromoCard.vue';
 import type { Side } from './sides';
 import type { BlockedKind } from './hints';
@@ -249,9 +250,20 @@ export interface ExternalSource {
   firstAddresses?: string[];
 }
 
+/**
+ * the outage of Matomo's interface that only the missing login host made (setLoginHost, outage):
+ * clearLoginHostOutage counts it as reachable
+ */
+export interface LoginOutage {
+  idIncident: number;
+  start: string;
+  end: string;
+}
+
 export interface Incident {
   idIncident: number;
-  type: 'outage' | 'gap';
+  /** cleared: no outage after all (LoginOutage), it stays in the list and counts nowhere */
+  type: 'outage' | 'gap' | 'cleared';
   targetKey: string | null;
   kind: string | null;
   source: string;
@@ -388,6 +400,8 @@ export interface ScreenConfig {
    * limit; null: no such sentence (no super user, promotions off, Pro installed, a widget)
    */
   proUrl?: string | null;
+  /** the free trial of it that this Matomo can start (ProLink::trial()), null without one */
+  proTrial?: ProTrial | null;
   /** the kit's card in dashboard widgets (Promo\PromoCard): admins only, dashboards only */
   promoCard?: PromoCardVariables | null;
   /**

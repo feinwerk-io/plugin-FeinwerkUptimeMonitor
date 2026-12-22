@@ -142,6 +142,15 @@
           v-if="note"
           class="fwum-note"
         >{{ note }}</p>
+        <!-- the login host was just named: the outage that only the missing host made -->
+        <LoginHostOutage
+          v-if="loginOutage"
+          :key="loginOutage.idIncident"
+          :outage="loginOutage"
+          :since="when(loginOutage.start, 'UTC')"
+          @cleared="onLoginOutageCleared"
+          @gone="$nextTick(() => focusPencil(0))"
+        />
       </div>
       <!-- a slow overview: said after a minute, and Try again; what the page shows stays, and the
            overview takes this line's place whenever it comes. The live region stays -->
@@ -507,7 +516,10 @@
           <div>
             <p>{{ translate('FeinwerkUptimeMonitor_UiOwnOutage') }}<template
               v-if="config.proUrl"
-            >{{ ' ' }}<ProLine :url="config.proUrl" /></template></p>
+            >{{ ' ' }}<ProLine
+              :url="config.proUrl"
+              :trial="config.proTrial"
+            /></template></p>
           </div>
         </li>
       </ul>
@@ -531,7 +543,7 @@
 import { defineComponent, PropType } from 'vue';
 import { ContentBlock, MatomoUrl, translate } from 'CoreHome';
 import { api } from './api';
-import { ScreenConfig, SiteOverview } from './types';
+import { LoginOutage, ScreenConfig, SiteOverview } from './types';
 import {
   ago, apiMessage, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
 } from './format';
@@ -548,11 +560,18 @@ import TargetPanel from './TargetPanel.vue';
 import AdminStatus from './AdminStatus.vue';
 import CopyChip from './CopyChip.vue';
 import LoginHostLine from './LoginHostLine.vue';
+import LoginHostOutage from './LoginHostOutage.vue';
 import ProLine from './ProLine.vue';
 
 export default defineComponent({
   components: {
-    ContentBlock, TargetPanel, AdminStatus, CopyChip, LoginHostLine, ProLine,
+    ContentBlock,
+    TargetPanel,
+    AdminStatus,
+    CopyChip,
+    LoginHostLine,
+    LoginHostOutage,
+    ProLine,
   },
   props: {
     config: { type: Object as PropType<ScreenConfig>, required: true },
@@ -594,8 +613,10 @@ export default defineComponent({
       /** more websites wait than it checks */
       firstMore: false,
       firstLimit: FIRST_WEBSITES,
-      /** the login host was saved while another run was going */
+      /** what became of the login host just named, or of the outage it explains */
       note: '',
+      /** the outage the login host just named explains (LoginHostOutage.vue); null: none */
+      loginOutage: null as LoginOutage | null,
       left: false,
     };
   },
@@ -861,13 +882,14 @@ export default defineComponent({
         this.toReset();
         this.firstCheck();
         if (focus) {
-          this.focusPencil(0);
+          this.focusPencil(0, true);
         }
       });
     },
     /**
      * "Try again" after a load that failed, or while one takes long: that one still counts. The
-     * button goes once the overview is there: its focus to Matomo's pencil
+     * button goes once the overview is there: its focus to Matomo's pencil, the page stays where
+     * it was scrolled to meanwhile
      */
     retry(): void {
       // nothing waits for a request once more that may be lost
@@ -1076,15 +1098,26 @@ export default defineComponent({
      * The login host was saved and the interface checked at once, or by the next run while another
      * one was going: the overview anew; the question is gone, its focus goes to Matomo's pencil
      */
-    onLoginHostSaved(locked: boolean): void {
+    onLoginHostSaved(locked: boolean, outage: LoginOutage | null): void {
       this.note = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
-      this.load().then(() => this.$nextTick()).then(() => this.focusPencil(0));
+      this.loginOutage = null;
+      this.load().then(() => {
+        // with the new state of Matomo's row, not beside the old one
+        this.loginOutage = outage;
+        return this.$nextTick();
+      }).then(() => this.focusPencil(0));
+    },
+    /** that outage counts as reachable now (Visitors > Uptime shows it); its button is gone */
+    onLoginOutageCleared(): void {
+      this.note = translate('FeinwerkUptimeMonitor_UiLoginHostOutageCleared');
+      this.loginOutage = null;
+      this.$nextTick(() => this.focusPencil(0));
     },
     /**
      * After a reset the line with "Use the setting again" is gone, and the focus with it: it goes
      * to the row's pencil, the one shown in this layout
      */
-    focusPencil(idSite: number): void {
+    focusPencil(idSite: number, stay = false): void {
       const active = document.activeElement;
       if (active && active !== document.body && active.isConnected) {
         return;
@@ -1093,7 +1126,7 @@ export default defineComponent({
         .querySelectorAll<HTMLElement>(`[data-fwum-pencil="${idSite}"]`))
         .find((button) => button.offsetParent !== null);
       if (pencil) {
-        pencil.focus();
+        pencil.focus({ preventScroll: stay });
       }
     },
   },

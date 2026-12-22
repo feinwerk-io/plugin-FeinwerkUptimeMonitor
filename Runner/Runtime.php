@@ -17,6 +17,12 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Http\Capabilities;
  */
 final class Runtime
 {
+    /** Whether pause() waits here at all. */
+    public static function canPause(Capabilities $capabilities): bool
+    {
+        return $capabilities->has('sleep') || $capabilities->has('usleep');
+    }
+
     /** Waits $seconds: sleep, else usleep, else no pause at all. */
     public static function pause(Capabilities $capabilities, int $seconds): void
     {

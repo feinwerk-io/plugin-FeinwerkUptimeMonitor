@@ -133,7 +133,7 @@ export const KIND_ORDER = ['ui', 'tracker', 'js', 'web', 'proxy', 'container'];
 /** Matomo's own addresses and the website's Tag Manager containers (their file is on Matomo) */
 const MATOMO_GROUP = ['ui', 'tracker', 'js', 'container'];
 
-/** the group of an outage's address on the screens: matomo or site ('' for a gap) */
+/** the group of an incident's address on the screens: matomo or site ('' for a gap) */
 export function groupOf(incident: Incident): string {
   if (incident.type === 'gap') {
     return '';
@@ -144,7 +144,7 @@ export function groupOf(incident: Incident): string {
 /** One row of the outage list: overlapping outages of one group as one. */
 export interface OutageRow {
   key: string;
-  type: 'outage' | 'gap';
+  type: 'outage' | 'gap' | 'cleared';
   /** matomo, site, or '' for a gap */
   group: string;
   /** where it was seen: local (the Matomo server), external (outside) or both */
@@ -163,9 +163,9 @@ export interface OutageRow {
 
 /**
  * The outage list's rows: outages of addresses of the same group that overlap or touch become one
- * row; gaps stay rows of their own. On a past day or a longer period only outages with a part
- * inside it count (one that only touches it is left out); today every loaded outage shows. Newest
- * first.
+ * row; gaps, and an outage that was none (cleared), stay rows of their own. On a past day or a
+ * longer period only outages with a part inside it count (one that only touches it is left out);
+ * today every loaded outage shows. Newest first.
  *
  * The list answers once, as the day's answer counts the outages: the side does not split a row. A
  * row seen from both sides says so (source both), also when the outside saw fewer of its addresses
@@ -182,7 +182,7 @@ export function outageRows(incidents: Incident[], past: boolean): OutageRow[] {
   const open: Record<string, { members: typeof items; to: number }> = {};
   const clusters: Array<typeof items> = [];
   items.forEach((item) => {
-    const group = groupOf(item.i);
+    const group = item.i.type === 'outage' ? groupOf(item.i) : '';
     const current = group === '' ? undefined : open[group];
     if (current && item.from <= current.to) {
       current.members.push(item);

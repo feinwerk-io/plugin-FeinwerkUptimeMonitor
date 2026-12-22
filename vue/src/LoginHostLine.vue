@@ -76,7 +76,10 @@ export default defineComponent({
     /** the plugin's settings */
     settingsUrl: { type: String, required: true },
   },
-  /** saved: with true when another run was going, so the next one checks the interface */
+  /**
+   * saved: with true when another run was going, so the next one checks the interface, and with the
+   * outage that only the missing host made (LoginHostOutage.vue), else null
+   */
   emits: ['saved'],
   data() {
     return {
@@ -103,7 +106,7 @@ export default defineComponent({
       this.error = '';
       withinLimit(api.setLoginHost(this.host)).then((answer) => {
         // still busy: the question goes once the screen has loaded again
-        this.$emit('saved', answer.locked);
+        this.$emit('saved', answer.locked, answer.outage);
       }).catch((e: unknown) => {
         this.error = errorText(e);
         this.busy = false;

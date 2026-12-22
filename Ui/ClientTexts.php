@@ -24,10 +24,10 @@ final class ClientTexts
 
     /** keys without the plugin prefix used by the uptime page, the widgets, the target panel and the kit's parts */
     public const PAGE = [
-        'Cause_blocked', 'Cause_connect', 'Cause_content', 'Cause_dns', 'Cause_http_status', 'Cause_maintenance',
+        'Cause_blocked', 'Cause_connect', 'Cause_content', 'Cause_dns', 'Cause_http_status', 'Cause_login_host', 'Cause_maintenance',
         'Cause_protocol', 'Cause_proxy', 'Cause_redirect', 'Cause_stale_container', 'Cause_timeout', 'Cause_tls',
         'Cause_tracking_off', 'Cause_unknown', 'ErrorUrl', 'FeedbackNo', 'FeedbackQuestion_page', 'FeedbackThanks',
-        'FeedbackThanksDown', 'FeedbackYes', 'PromoDismiss', 'SettingLoginHost', 'SettingSlowTracker', 'Support', 'SupportTitle',
+        'FeedbackThanksDown', 'FeedbackYes', 'PremiumTrial', 'PremiumTrialAdmin', 'PromoDismiss', 'SettingLoginHost', 'SettingSlowTracker', 'Support', 'SupportTitle',
         'UiAboveLimit', 'UiAboveLimitDaysMany', 'UiAboveLimitDaysOne', 'UiAboveLimitHoursMany', 'UiAboveLimitHoursOne',
         'UiAboveLimitPartlyMany', 'UiAboveLimitPartlyOne', 'UiAdd', 'UiAddKind', 'UiAddWeb', 'UiAddress',
         'UiAddressDown', 'UiAddressDownFromServer', 'UiAdminCannotCheckMany', 'UiAdminCannotCheckNamedMany',
@@ -54,7 +54,8 @@ final class ClientTexts
         'UiHours',
         'UiHoursGone', 'UiHoursMinutes', 'UiInThisPeriod', 'UiInternetOff', 'UiInternetOffNeutral', 'UiKind_container',
         'UiKind_js', 'UiKind_proxy', 'UiKind_tracker', 'UiKind_ui', 'UiKind_web', 'UiLegendLimit', 'UiLegendP95',
-        'UiLegendTracker', 'UiLoadFailed', 'UiLoadSlow', 'UiLoading', 'UiLoginHostConfirm', 'UiLoginHostElse', 'UiLoginHostFixed', 'UiLoginHostInUse', 'UiLoginHostQuestion', 'UiLoginHostSaved', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured', 'UiMeasuredSince',
+        'UiLegendTracker', 'UiLoadFailed', 'UiLoadSlow', 'UiLoading', 'UiLoginHostConfirm', 'UiLoginHostElse', 'UiLoginHostFixed', 'UiLoginHostInUse', 'UiLoginHostOutage', 'UiLoginHostOutageClear',
+        'UiLoginHostOutageCleared', 'UiLoginHostOutageGone', 'UiLoginHostQuestion', 'UiLoginHostSaved', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured', 'UiMeasuredSince',
         'UiMedianDaysMeasured', 'UiMedianDaysShown', 'UiMedianHoursMeasured', 'UiMedianHoursShown', 'UiMedianLastHour',
         'UiMinutes', 'UiNoAddress', 'UiNoAddressAdd', 'UiNoAddressState', 'UiNoOutages', 'UiNoRecentCheck', 'UiNoRecentCheckShort',
         'UiNotCheckable', 'UiNotCheckableCause',

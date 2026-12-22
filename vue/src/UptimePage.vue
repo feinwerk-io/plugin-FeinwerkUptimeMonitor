@@ -251,6 +251,15 @@
             v-if="checkNote"
             class="fwum-note"
           >{{ checkNote }}</p>
+          <!-- the login host was just named: the outage that only the missing host made -->
+          <LoginHostOutage
+            v-if="loginOutage"
+            :key="loginOutage.idIncident"
+            :outage="loginOutage"
+            :since="loginOutageSince"
+            @cleared="onLoginOutageCleared"
+            @gone="$nextTick(() => focusAnswer())"
+          />
         </div>
         <!-- cron hints: super users on the page, today, while no system cron runs the checks;
              the admin page has the cron line to copy -->
@@ -1029,6 +1038,7 @@
           :narrow="narrow"
           :not-measured="!measuredShares.length"
           :pro-url="proUrl"
+          :pro-trial="config.proTrial"
           @more="showMoreOutages"
         />
       </template>
@@ -1072,8 +1082,8 @@ import { defineComponent, PropType } from 'vue';
 import { MatomoUrl, translate } from 'CoreHome';
 import { api, Period, RECENT_LIMIT } from './api';
 import {
-  AddressRow, Certificate, Incident, ScreenConfig, SeriesPoint, State as TargetState, Status,
-  TargetStatus, Timeline, UptimeRow,
+  AddressRow, Certificate, Incident, LoginOutage, ScreenConfig, SeriesPoint, State as TargetState,
+  Status, TargetStatus, Timeline, UptimeRow,
 } from './types';
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, checkCount, checksHourly, clockOrDate,
@@ -1115,6 +1125,7 @@ import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
 import HintLine from './HintLine.vue';
 import LoginHostLine from './LoginHostLine.vue';
+import LoginHostOutage from './LoginHostOutage.vue';
 import SourceBlockedNote from './SourceBlockedNote.vue';
 
 type Row = AddressRow;
@@ -1385,6 +1396,7 @@ export default defineComponent({
     CopyChip,
     HintLine,
     LoginHostLine,
+    LoginHostOutage,
     SourceBlockedNote,
   },
   props: {
@@ -1451,6 +1463,8 @@ export default defineComponent({
       openFailed: false,
       /** the period's outages as loaded, newest first (the list shows the first ones) */
       incidents: [] as Incident[],
+      /** the outage the login host just named explains (LoginHostOutage.vue); null: none */
+      loginOutage: null as LoginOutage | null,
       /** the API limit per request; "Show more" raises it */
       incidentLimit: INCIDENT_LIMIT,
       /** a request was cut at its limit: the period has more outages */
@@ -2037,6 +2051,11 @@ export default defineComponent({
      */
     askedHost(): string {
       return (this.serverHintsShown && this.matomo?.suggestedLoginHost) || '';
+    },
+    /** since when the interface counted as not reachable only for the missing login host */
+    loginOutageSince(): string {
+      return this.loginOutage
+        ? dateTime(this.loginOutage.start, this.config.language, this.config.timezone || '') : '';
     },
     /** the answer line that carries the freshness: the first one of a group with results */
     freshnessLine(): number {
@@ -3176,7 +3195,7 @@ export default defineComponent({
         this.dataAt = this.tick;
         if (this.refocus) {
           this.refocus = false;
-          this.$nextTick(() => this.focusAfterChange());
+          this.$nextTick(() => this.focusAfterChange(true));
         }
         if (first) {
           this.firstCheck();
@@ -3506,22 +3525,23 @@ export default defineComponent({
     /**
      * After a change the button that started it is gone with its hint: the focus to the pencil, in
      * a widget (no pencil) to its answer, focusable only while it holds the focus (a click on the
-     * card's text then focuses nothing)
+     * card's text then focuses nothing). stay: after "Try again" the data may come a minute later,
+     * so the page stays where it was scrolled to meanwhile
      */
-    focusAfterChange(): void {
+    focusAfterChange(stay = false): void {
       const root = this.$el as HTMLElement;
       const pencils = root.querySelectorAll<HTMLElement>('.fwum-tool');
       if (document.activeElement !== document.body && document.activeElement) {
         return;
       }
       if (pencils.length) {
-        pencils[pencils.length - 1].focus();
+        pencils[pencils.length - 1].focus({ preventScroll: stay });
       } else {
-        this.focusAnswer();
+        this.focusAnswer(stay);
       }
     },
     /** the focus on the headline, where nothing else has it */
-    focusAnswer(): void {
+    focusAnswer(stay = false): void {
       const root = this.$el as HTMLElement;
       // a website whose only address changed shows its first-check state until the check
       const answer = root.querySelector<HTMLElement>('.fwum-answer')
@@ -3529,7 +3549,7 @@ export default defineComponent({
       if (answer && (!document.activeElement || document.activeElement === document.body)) {
         answer.setAttribute('tabindex', '-1');
         answer.addEventListener('blur', () => answer.removeAttribute('tabindex'), { once: true });
-        answer.focus();
+        answer.focus({ preventScroll: stay });
       }
     },
     /**
@@ -3572,8 +3592,19 @@ export default defineComponent({
      * headline, since the question with its button is gone from there. While another run was going
      * the next one checks it.
      */
-    onLoginHostSaved(locked: boolean): void {
+    onLoginHostSaved(locked: boolean, outage: LoginOutage | null): void {
       this.checkNote = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
+      this.loginOutage = null;
+      this.load().then(() => {
+        // with the new numbers: beside the old ones ("not reachable since") it contradicts them
+        this.loginOutage = outage;
+        return this.$nextTick();
+      }).then(() => this.focusAnswer());
+    },
+    /** that outage counts as reachable now: every number anew, its button is gone */
+    onLoginOutageCleared(): void {
+      this.checkNote = translate('FeinwerkUptimeMonitor_UiLoginHostOutageCleared');
+      this.loginOutage = null;
       this.load().then(() => this.$nextTick()).then(() => this.focusAnswer());
     },
     /** these addresses say "Checking" until stopChecking(); other flows keep theirs */

@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.17.0
+
+- Single sign-on: after a super user has confirmed the login host, one more click counts the time in which Matomo's
+  interface seemed to be down only for that missing setting as reachable ("Because the login host was missing, the
+  interface counted as not reachable since Dec 8, 2026, 3:20 PM."). The uptime, the strips and the number of outages then
+  read as if the interface had been reachable; real outages in the same hours stay. The outage stays in the list as a
+  muted row whose cause says why. This cannot be undone. It is offered right after the login host was confirmed, until
+  you leave the page or choose another date, only when the missing login host explains the whole outage as far as the
+  checks of the last 14 days show, and not while Uptime Monitor Pro checks from outside. In the API: `outage` in the
+  answer of `setLoginHost`, which waits up to 10 seconds while another check run is going, the new method
+  `clearLoginHostOutage` (super users, within an hour after that answer) and the type `cleared` in `getIncidents`.
+- The tip about a paid plugin by Feinwerk (under Visitors > Uptime and in the dashboard widgets) names its free trial,
+  where this Matomo can start one, with the price small beside it. Super users get to it with one click; admins of a
+  website learn that their super user can start it, in the tip line after what the plugin does. Needs Feinwerk
+  Marketplace Connector 5.16.0; without it nothing changes. `promotions = 0` switches all tips off, as before.
+- The sentence about Uptime Monitor Pro (admin page and under the newest gap in the list of outages, super users only)
+  names the free trial in the same way; its link then opens the window in Matomo where the trial starts.
+- The sentence and the link of the tip line stand on one height with the logo and the x.
+- After a vote in the feedback row the thanks has more room on phones and narrow pages: where it would be cut, the
+  support link shows only its icon.
+- After "Try again" the page stays where you scrolled to meanwhile when the data come; before, it could jump back to the
+  top.
+
 ## 5.16.0
 
 - The first check runs by itself: when a website or Matomo was never checked, opening Visitors > Uptime checks it at once

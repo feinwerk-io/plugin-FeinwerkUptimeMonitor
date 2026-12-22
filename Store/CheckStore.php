@@ -41,6 +41,23 @@ final class CheckStore
         Sql::insertRows(Schema::table(Schema::CHECK), $columns, $rows);
     }
 
+    /** Whether one of the target's checks of [$from, $to) (UTC) that are still kept failed with another error than this one. */
+    public function failedOtherwise(int $idTarget, string $from, string $to, string $error): bool
+    {
+        return (bool) Db::fetchOne('SELECT 1 FROM ' . Schema::table(Schema::CHECK) . ' WHERE idtarget = ? AND checked_at >= ? AND checked_at < ?'
+            . ' AND outcome = ? AND (error IS NULL OR error <> ?) LIMIT 1', [$idTarget, $from, $to, Outcome::DOWN, $error]);
+    }
+
+    /**
+     * The target's checks of [$from, $to) (UTC) that failed with this error count as up from now on, also whenever a run
+     * rolls their hour or day again. They keep the error: only a check changed here is up with one.
+     */
+    public function countFailuresAsUp(int $idTarget, string $from, string $to, string $error): void
+    {
+        Db::query('UPDATE ' . Schema::table(Schema::CHECK) . ' SET outcome = ? WHERE idtarget = ? AND checked_at >= ? AND checked_at < ?'
+            . ' AND outcome = ? AND error = ?', [Outcome::UP, $idTarget, $from, $to, Outcome::DOWN, $error]);
+    }
+
     /**
      * The checks of [$from, $to) (UTC) of these targets, one target at a time, oldest first: streamed, so a day of
      * per-minute checks of many targets is never in memory at once.
