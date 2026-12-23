@@ -39,8 +39,8 @@ final class BrokenAddress extends UptimeCheck
 
     /**
      * The message names a host and which of its IP address families does not work, like the hints on this plugin's own
-     * screens, which only users with admin access see. Feinwerk Sentinel versions that read it (through method_exists)
-     * show U05 only to users with admin access to the website, for Matomo itself only to super users; older versions
+     * screens, which only users with admin access see. Feinwerk Sentinel 5.8.0 and newer read it (through method_exists)
+     * and show U05 only to users with admin access to the website, for Matomo itself only to super users; older versions
      * ignore it.
      */
     public function isAdminOnly(): bool

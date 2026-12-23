@@ -13,8 +13,9 @@
   follows the cause in muted words ("no connection, from the Matomo server", "..., from the Matomo
   server and from outside"). In a longer period the start leads to its day (dayLink). Under the
   newest gap super users may read that Uptime Monitor Pro sees such a time from outside (ProLine).
-  An outage of the interface that only the missing login host made and a super user counted as
-  reachable stays as a muted row; its cause says so.
+  The outage of the interface that only the missing login host made says so in its row, with the
+  button that counts it as reachable (LoginHostOutage.vue), as long as the server accepts that; then
+  it stays as a muted row, and its cause says so.
 -->
 <template>
   <div class="fwum-outages">
@@ -84,6 +85,16 @@
             class="fwum-muted"
           ><span class="fwum-sr">, </span>{{ sidePhrase(row.source) }}</span>
         </span>
+        <LoginHostOutage
+          v-if="offersClear && row.clearable"
+          :key="row.clearable"
+          class="fwum-outages__login"
+          role="status"
+          :id-incident="row.clearable"
+          :address="clearedAlone(row)"
+          @cleared="$emit('cleared', row.clearable)"
+          @gone="$emit('gone', row.clearable)"
+        />
       </li>
     </ul>
     <div
@@ -150,6 +161,16 @@
                 v-if="hasExternal"
                 class="fwum-muted fwum-outages__side"
               ><span class="fwum-sr">, </span>{{ sidePhrase(row.source) }}</span>
+              <LoginHostOutage
+                v-if="offersClear && row.clearable"
+                :key="row.clearable"
+                class="fwum-outages__login"
+                role="status"
+                :id-incident="row.clearable"
+                :address="clearedAlone(row)"
+                @cleared="$emit('cleared', row.clearable)"
+                @gone="$emit('gone', row.clearable)"
+              />
             </td>
           </tr>
         </tbody>
@@ -174,6 +195,7 @@ import {
 } from './format';
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
+import LoginHostOutage from './LoginHostOutage.vue';
 import ProLine from './ProLine.vue';
 import type { ProTrial } from './trial';
 
@@ -185,7 +207,7 @@ const SIDE_PHRASES: Record<string, string> = {
 };
 
 export default defineComponent({
-  components: { ProLine },
+  components: { LoginHostOutage, ProLine },
   props: {
     /** the rows shown (outages.ts outageRows), newest first */
     outages: { type: Array as PropType<OutageRow[]>, required: true },
@@ -218,8 +240,13 @@ export default defineComponent({
     proUrl: { type: String, default: '' },
     /** its free trial, where this Matomo can start one */
     proTrial: { type: Object as PropType<ProTrial|null>, default: null },
+    /** the page itself, for super users: a row may offer to count its outage as reachable */
+    offersClear: { type: Boolean, default: false },
   },
-  emits: ['more'],
+  /**
+   * cleared, gone: the outage (its id) counts as reachable now, or no longer can (LoginHostOutage)
+   */
+  emits: ['more', 'cleared', 'gone'],
   computed: {
     /** "20 of 57" above a cut list */
     countText(): string {
@@ -270,6 +297,14 @@ export default defineComponent({
       const names = listOf(targets.map((t) => this.names[t.key] || t.key), this.language);
       return row.group === 'matomo'
         ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', names) : names;
+    },
+    /**
+     * The address whose outage the row's button counts as reachable, where the row has others too:
+     * those stay down. '' without another one.
+     */
+    clearedAlone(row: OutageRow): string {
+      const own = row.incidents.find((i) => i.idIncident === row.clearable)?.targetKey || '';
+      return row.incidents.some((i) => i.targetKey !== own) ? this.names[own] || own : '';
     },
     /** the causes of the merged outages, each once */
     cause(row: OutageRow): string {

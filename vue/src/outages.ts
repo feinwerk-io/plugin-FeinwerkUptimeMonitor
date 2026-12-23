@@ -159,6 +159,8 @@ export interface OutageRow {
   durationSeconds: number;
   /** the part inside the period */
   durationInPeriodSeconds: number;
+  /** the one of them that a super user can count as reachable (Incident clearable); 0: none */
+  clearable: number;
 }
 
 /**
@@ -213,6 +215,7 @@ export function outageRows(incidents: Incident[], past: boolean): OutageRow[] {
       open: members.some((m) => m.i.open),
       durationSeconds: Math.round((end - members[0].from) / 1000),
       durationInPeriodSeconds: Math.round((partEnd - partStart) / 1000),
+      clearable: members.find((m) => m.i.clearable)?.i.idIncident || 0,
     };
   }).sort((a, b) => ms(b.start) - ms(a.start));
 }

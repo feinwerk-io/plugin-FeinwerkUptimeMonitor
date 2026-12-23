@@ -146,7 +146,8 @@
         <LoginHostOutage
           v-if="loginOutage"
           :key="loginOutage.idIncident"
-          :outage="loginOutage"
+          class="fwum-note"
+          :id-incident="loginOutage.idIncident"
           :since="when(loginOutage.start, 'UTC')"
           @cleared="onLoginOutageCleared"
           @gone="$nextTick(() => focusPencil(0))"

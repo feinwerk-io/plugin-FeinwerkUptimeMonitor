@@ -105,8 +105,8 @@
     margin: 2px 0 0; padding-left: 18px; line-height: 1.5;
     .fwum-fresh > .fwum-muted { font-size: inherit; }
   }
-  // the outage that only the missing login host made, right under the answer: aligned with its text
-  .fwum-login-host__outage { padding-left: 18px; }
+  // what a click brought and the outage that only the missing login host made, right under the answer: aligned with its text
+  .fwum-answer__note { padding-left: 18px; }
   // check now and edit check targets: quiet icons after "checked 3 minutes ago"; the freshness and the icons wrap as
   // one unit, never the icons alone
   .fwum-fresh { display: inline-block; white-space: nowrap; }
@@ -461,8 +461,8 @@
   });
 
   // one table in Matomo's report-table look, the groups Matomo and This website as row groups
-  // it cuts off what leaves it, so 4 px on each side for the ring around a row that holds the focus
-  .fwum-table-wrap { overflow-x: auto; max-width: ~"calc(100% + 8px)"; margin: 0 -4px; padding: 0 4px; }
+  // it cuts off what leaves it, so 4 px on each side and below for the ring around a row that holds the focus
+  .fwum-table-wrap { overflow-x: auto; max-width: ~"calc(100% + 8px)"; margin: 0 -4px -4px; padding: 0 4px 4px; }
   .fwum-table-wrap table.fwum-table.dataTable {
     margin-top: 4px;
     th:first-child, td:first-child { padding-left: 0; }
@@ -566,8 +566,9 @@
   .fwum-switch-error .fwum-link-button { margin: 0; white-space: nowrap; }
   // the row a change or the "Earlier today" time leads to holds the focus: a ring, also on table rows
   [data-fwum-row]:focus, [data-fwum-outage]:focus {
-    // around the row, not over its dot and its last character (.fwum-table-wrap leaves the room)
-    outline: 2px solid var(--fwum-focus); outline-offset: 2px;
+    // around the row, not over its dot and its last character (.fwum-table-wrap leaves the room), and above the table's
+    // header, which would hide its upper edge (Matomo gives it the z-index 10)
+    outline: 2px solid var(--fwum-focus); outline-offset: 2px; position: relative; z-index: 11;
   }
   // the question under the headline: in the page's size, past the dot, the button with the sentence after it on its line
   .fwum-answer__ask {
@@ -662,6 +663,12 @@
   // an outage that was none, counted as reachable: the whole row muted, its cause says so
   .fwum-outages .is-cleared {
     &, td, .fwum-outages__when, .fwum-outages__length, .fwum-outages__cause { font-weight: normal; color: var(--fwum-muted); }
+  }
+  // in its row while it can be counted as reachable: a muted sentence and the button, on a line of its own under the cause
+  .fwum-outages .fwum-outages__login {
+    margin: 4px 0 0;
+    // the colour on the spans: Matomo 6 colours text in #content .card-content p
+    > span:not(.fwum-login-host__error) { color: var(--fwum-muted); }
   }
   .fwum-outages { margin-top: 16px; }
   .fwum-outages__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }

@@ -1,5 +1,36 @@
 # Changelog
 
+## 5.18.0
+
+- Single sign-on: "Count as reachable" now stands in the outage's row on Visitors > Uptime, for super users, for an hour
+  after the check that ended the outage. It is there on every date that shows the outage and after the page was loaded
+  again, also when the login host was entered in the settings or in `config/config.ini.php`, and that row is never hidden
+  behind "Show more". After "This is our login" a line under the headline leads to it. The admin page still offers it
+  right after "This is our login". Where the row names other addresses too, the sentence before the button names the
+  interface: only its time is counted.
+- Single sign-on: "Count as reachable" cannot be undone, so it takes no click for a second after the button came or moved
+  on the page and after a click on anything else, for example the first tap of two on "Show more".
+- Single sign-on: "Count as reachable" is offered only for an outage in which every failed check ended on the login
+  host. Before, the last failed check decided, so an outage in which Matomo first answered with another unexpected page
+  could be offered, too. An outage that is open while you update is still offered by its last failed check.
+- Single sign-on: in Matomo 5.0 the tooltip of "This is our login" no longer stays on the screen after the click.
+- Single sign-on: "Counted as reachable." starts at the left edge of the line it replaces.
+- Single sign-on: "This is our login" can wait for another check run without running into the server's time limit where
+  that limit counts the waiting (Windows).
+- With Feinwerk Sentinel 5.8.0 or newer, the messages of its check U05 (an IP address of the website does not work) show
+  only to users with admin access to the website, like the hints on this plugin's screens. An older Sentinel shows them
+  to everyone with view access.
+- The frame around an outage or an address that a link leads to is whole in the tables, also around the first and the last
+  row.
+- Feedback row: on small phones it asks a short question ("All correct?") where only a scrap of the whole one would fit,
+  the thanks after a thumb down is shorter and fits a phone, and the support icon is easier to tap. After a vote by
+  keyboard the focus goes on to the support link, and the focus frame of the row is easier to see in dark mode.
+- The price in the dashboard card of a paid plugin is easier to read in dark mode.
+- Single sign-on, API: the outage of Matomo's interface that the missing login host explains can be counted as reachable
+  for an hour after the check that ended it, also when the login host was entered in the settings or in
+  `config/config.ini.php`, or when a long check run was going at that moment. `getIncidents` marks it for super users
+  with the new field `clearable`, which `clearLoginHostOutage` then accepts.
+
 ## 5.17.0
 
 - Single sign-on: after a super user has confirmed the login host, one more click counts the time in which Matomo's

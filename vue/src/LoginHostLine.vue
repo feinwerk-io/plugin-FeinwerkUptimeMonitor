@@ -9,9 +9,10 @@
   line in Matomo's row of the admin page.
   A host the settings do not name (getStatus suggestedLoginHost) is a question: is that the single
   sign-on of this Matomo? The one button saves the host shown here as the setting "Login host for
-  single sign-on", and the interface is checked at once; a refusal says why. Then what to look at if
-  it is not: a foreign page answers there. A setting fixed in config.ini.php cannot be saved: the
-  line to change, to copy, instead of the button.
+  single sign-on", and the interface is checked at once; a refusal says why. It has no title: the
+  button goes after the click, and Matomo 5.0 would leave the tooltip on the screen, over what
+  stands there then. Then what to look at if it is not: a foreign page answers there. A setting
+  fixed in config.ini.php cannot be saved: the line to change, to copy, instead of the button.
   The login host of the settings while the interface is up through it (inUse, loginHostInUse): it
   says so under the interface's address, with the way to the setting, so a host confirmed by
   mistake stays visible.
@@ -38,7 +39,6 @@
         type="button"
         :class="headline ? 'btn btn-outline' : 'fwum-link-button'"
         :aria-disabled="busy ? 'true' : undefined"
-        :title="translate('FeinwerkUptimeMonitor_SettingLoginHost')"
         @click="confirm"
       >{{ translate(busy ? 'FeinwerkUptimeMonitor_UiChecking'
         : 'FeinwerkUptimeMonitor_UiLoginHostConfirm') }}</button>{{ ' ' }}<span

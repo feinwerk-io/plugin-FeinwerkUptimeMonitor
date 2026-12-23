@@ -4,20 +4,23 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  After a super user has named the login host of this Matomo (LoginHostLine.vue): the outage of the
-  interface that only the missing host made (setLoginHost, outage), since when, and one button that
-  counts it as reachable. Shown right after that answer alone, on the page and the admin page. Its
-  place on the screen is a live region: the sentence is heard, and so is why a click did not work.
-  Where the server no longer accepts that outage, a sentence takes the button's place. The button
-  takes no click in its first second: a tap may have been meant for what stood there before, and
-  there is no way back.
+  The outage of Matomo's interface that only the missing login host made, for super users: one
+  button counts it as reachable. In the outage's row on Visitors > Uptime as long as the server
+  accepts it (getIncidents, clearable), after a short sentence; on the admin page, which has no
+  list, right after the login host was named (LoginHostLine.vue), with since when. It stands in a
+  live region (in a row it is one itself): why a click did not work is heard. Where the server no
+  longer accepts that outage, a sentence takes the button's place. There is no way back, so the
+  button takes no click that may have been meant for something else: none for a second after it
+  came, after it moved up or down on the page (a new row above it, a line more under the headline)
+  and after a click anywhere else, such as the first tap of two on "Show more" or on a link that
+  scrolls to the row.
 -->
 <template>
   <p
-    class="fwum-note fwum-login-host fwum-login-host__outage"
+    class="fwum-login-host fwum-login-host__outage"
     :class="{ 'is-gone': gone }"
   >
-    <span>{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutage', since) }}</span>{{ ' ' }}<span
+    <span>{{ sentence }}</span>{{ ' ' }}<span
       v-if="gone"
     >{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutageGone') }}</span><button
       v-else
@@ -34,21 +37,22 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, PropType } from 'vue';
+import { defineComponent } from 'vue';
 import { translate } from 'CoreHome';
 import { api } from './api';
 import { apiMessage, errorText } from './format';
 import { withinLimit } from './timeLimit';
-import type { LoginOutage } from './types';
 
-/** how long the button takes no click once it is there (ms) */
+/** how long the button takes no click once it came or moved, or something else was clicked (ms) */
 const HOLD = 1000;
 
 export default defineComponent({
   props: {
-    outage: { type: Object as PropType<LoginOutage>, required: true },
-    /** its start as this screen writes times */
-    since: { type: String, required: true },
+    idIncident: { type: Number, required: true },
+    /** its start as this screen writes times; '' in its row, which names it */
+    since: { type: String, default: '' },
+    /** its address, where the row has others too (they keep their outage); '' where it has none */
+    address: { type: String, default: '' },
   },
   /**
    * cleared: counted as reachable, the screen's numbers are old; gone: no longer possible, the
@@ -57,24 +61,78 @@ export default defineComponent({
   emits: ['cleared', 'gone'],
   data() {
     return {
-      /** when the line came, on the clock that never jumps */
-      shownAt: performance.now(),
+      /** since when it takes no click for a second, on the clock that never jumps */
+      heldAt: performance.now(),
+      /** how far down the page it stands (px), however far that is scrolled */
+      top: 0,
+      changes: null as MutationObserver | null,
       busy: false,
       /** the server takes this outage no more: more than an hour later, or the setting changed */
       gone: false,
       error: '',
     };
   },
+  computed: {
+    sentence(): string {
+      if (this.since) {
+        return translate('FeinwerkUptimeMonitor_UiLoginHostOutage', this.since);
+      }
+      return this.address ? translate('FeinwerkUptimeMonitor_UiLoginHostMissingOf', this.address)
+        : translate('FeinwerkUptimeMonitor_UiLoginHostMissing');
+    },
+  },
+  mounted() {
+    this.top = this.place();
+    this.changes = new MutationObserver(this.onChange);
+    this.changes.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
+    document.addEventListener('click', this.onClick, true);
+  },
+  beforeUnmount() {
+    this.stopWatching();
+  },
   methods: {
     translate,
+    place(): number {
+      return Math.round((this.$el as Element).getBoundingClientRect().top
+        - document.body.getBoundingClientRect().top);
+    },
+    /** something on the page changed: did it move the button? */
+    onChange(): void {
+      if (!(this.$el as Element).isConnected) {
+        this.stopWatching();
+        return;
+      }
+      const top = this.place();
+      if (top !== this.top) {
+        this.top = top;
+        this.heldAt = performance.now();
+      }
+    },
+    onClick(event: Event): void {
+      if (!(this.$el as Element).contains(event.target as Node)) {
+        this.heldAt = performance.now();
+      }
+    },
+    stopWatching(): void {
+      if (this.changes) {
+        this.changes.disconnect();
+      }
+      document.removeEventListener('click', this.onClick, true);
+    },
     clear(): void {
       // aria-disabled keeps the focus on the button
-      if (this.busy || performance.now() - this.shownAt < HOLD) {
+      if (this.busy || performance.now() - this.heldAt < HOLD) {
         return;
       }
       this.busy = true;
       this.error = '';
-      withinLimit(api.clearLoginHostOutage(this.outage.idIncident)).then((answer) => {
+      withinLimit(api.clearLoginHostOutage(this.idIncident)).then((answer) => {
         if (answer.locked) {
           throw new Error(translate('FeinwerkUptimeMonitor_UiCheckBusy'));
         }

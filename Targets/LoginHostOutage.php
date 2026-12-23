@@ -11,20 +11,19 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Targets;
 
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\CheckResult;
-use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\CheckStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\IncidentStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
-use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 
 /**
  * The outage of Matomo's interface that was none: its sign-in page is on another host, which the settings did not name yet.
- * API.setLoginHost names it once the interface is up through that host (offer()), and one click counts it as reachable
- * (clear()). Only this outage, only for an hour and only while the settings name that host: every other one stays what the
- * checks found.
+ * The check run that ends it once they do names it (endingWith(), register()), whoever named the host and wherever: the
+ * question on the screens, the settings or the config file. For an hour from that run on one click counts it as reachable
+ * (clear()). Only this outage, and only while the settings name that host and no results from outside are active: every
+ * other one stays what the checks found.
  */
 final class LoginHostOutage
 {
@@ -35,87 +34,89 @@ final class LoginHostOutage
     public const CAUSE = 'login_host';
 
     /**
-     * The interface's open outage as the Matomo server sees it, when it began with unexpected content; read before the
-     * host is saved, so before any check that may end it, and only when the latest check ended on that host.
+     * The open outage that this result of a run ends and the missing login host explains, asked before the run remembers the
+     * host and stores the result: the interface is up through the host the settings name, and every failed check of the
+     * outage ended on that host, too, so the settings did not name it then. The time since when the checks end there says
+     * so; a host stored without one (LoginHostSuggestion::since()) says it of the check before only, and then the outage's
+     * first cause and register() have to do. No query for anything but an interface that is up through that host.
      *
-     * @return array<string, mixed>|null its row
+     * @param CheckResult $result the interface's
+     * @param string|null $host the other host than Matomo's its check ended on (ResponseClassifier::foreignHost())
+     * @return array<string, mixed>|null the outage's row, for register() once the run has ended it
      */
-    public static function open(): ?array
+    public static function endingWith(CheckResult $result, ?string $host): ?array
     {
-        $target = (new TargetStore())->get(0, Kind::UI);
-        if ($target === null) {
+        if ($result->outcome !== Outcome::UP || $host === null || LoginHostSuggestion::inUse() !== $host) {
             return null;
         }
-        $row = (new IncidentStore())->openFor([$target->id], StateStore::LOCAL)[$target->id][StateStore::LOCAL] ?? null;
+        $row = (new IncidentStore())->openFor([$result->idTarget], StateStore::LOCAL)[$result->idTarget][StateStore::LOCAL] ?? null;
 
-        return $row !== null && $row['cause'] === Outcome::CONTENT ? $row : null;
+        if ($row === null || $row['cause'] !== Outcome::CONTENT) {
+            return null;
+        }
+        $since = LoginHostSuggestion::since($host);
+
+        // an earlier check of the outage ended elsewhere: Matomo was down for another reason then
+        return $since === null || $since <= $row['started_at'] ? $row : null;
     }
 
     /**
-     * The outage that the missing login host explains, remembered for clear(). Not when it does not explain all of it: the
-     * check of this call did not find the interface up through that host (another run was going, still down, up without it),
-     * or one of the outage's checks still kept failed for another reason. Which run ended it does not matter: this call may
-     * have waited for one that knew the host already.
+     * Names the outage of endingWith() for clear(), once the run has ended it: for an hour from that run on. Not when one of
+     * its checks still kept failed for another reason, since Matomo was really down then, and not while results from
+     * outside are active: their uptime and outages are not this plugin's to change.
      *
-     * Without such an outage the one named within the last hour is named again, not longer, as long as it can still be
-     * cleared: the question was answered twice, or the first answer got lost. Null without either, when the check of this
-     * call did not run, and while results from outside are active: their uptime and outages are not this plugin's to change.
-     *
-     * @param array<string, mixed>|null $open open() before the check
-     * @param CheckResult[] $results what the check of this call found, [] when it did not run
-     * @return array{idIncident: int, start: string, end: string}|null start and end in UTC, "Y-m-d\TH:i:s\Z"
+     * @param array<string, mixed> $open what endingWith() gave
+     * @param int $now the run's time
      */
-    public static function offer(?array $open, array $results, int $now): ?array
+    public static function register(array $open, int $now): void
     {
-        if ($results === [] || ExternalResults::activeSource($now) !== null) {
-            return null;
+        $id = (int) $open['idincident'];
+        $row = (new IncidentStore())->get($id);
+        if ($row === null || $row['ended_at'] === null || ExternalResults::activeSource($now) !== null
+            || (new CheckStore())->failedOtherwise((int) $row['idtarget'], $row['started_at'], $row['ended_at'], Outcome::CONTENT)
+        ) {
+            return;
         }
-        $incidents = new IncidentStore();
-        $row = $open !== null ? $incidents->get((int) $open['idincident']) : null;
-        $host = LoginHostSuggestion::inUse();
-        if ($row !== null && $host !== null && self::explains($row, $results)) {
-            Option::set(self::OPTION, (string) json_encode(['id' => (int) $row['idincident'], 'until' => $now + self::OFFERED_SECONDS, 'host' => $host]));
-        } else {
-            $id = self::offered($now);
-            $row = $id !== null ? $incidents->get($id) : null;
-        }
-        if ($row === null || $row['ended_at'] === null || self::isCleared($row)) {
-            return null;
-        }
-
-        return ['idIncident' => (int) $row['idincident'], 'start' => str_replace(' ', 'T', $row['started_at']) . 'Z',
-            'end' => str_replace(' ', 'T', $row['ended_at']) . 'Z'];
+        Option::set(self::OPTION, (string) json_encode(['id' => $id, 'until' => $now + self::OFFERED_SECONDS, 'host' => LoginHostSuggestion::setting()]));
     }
 
     /**
-     * @param array<string, mixed> $row an outage of the interface that was open before the host was saved
-     * @param CheckResult[] $results
+     * The outage a run has named within the last hour and that can still be cleared: the settings still name the host that
+     * explains it, and no results from outside are active. The callers ask for super users only.
      */
-    private static function explains(array $row, array $results): bool
-    {
-        $up = array_filter($results, static fn(CheckResult $r): bool => $r->idTarget === (int) $row['idtarget'] && $r->outcome === Outcome::UP) !== [];
-
-        return $up && $row['ended_at'] !== null
-            && !(new CheckStore())->failedOtherwise((int) $row['idtarget'], $row['started_at'], $row['ended_at'], Outcome::CONTENT);
-    }
-
-    /** The outage named within the last hour while the settings still name the host that explains it, else null. */
-    private static function offered(int $now): ?int
+    public static function offered(int $now): ?int
     {
         $offer = json_decode((string) Option::get(self::OPTION), true);
 
         return is_array($offer) && $now <= (int) ($offer['until'] ?? 0) && ($offer['host'] ?? '') !== ''
-            && $offer['host'] === LoginHostSuggestion::setting() ? (int) ($offer['id'] ?? 0) : null;
+            && $offer['host'] === LoginHostSuggestion::setting() && ExternalResults::activeSource($now) === null
+            ? (int) ($offer['id'] ?? 0) : null;
     }
 
-    /** Whether clear() may change this outage: offer() named it and it still stands, or it is cleared already. */
+    /**
+     * That outage with its times, for the answer to the question; null without one.
+     *
+     * @return array{idIncident: int, start: string, end: string}|null start and end in UTC, "Y-m-d\TH:i:s\Z"
+     */
+    public static function named(int $now): ?array
+    {
+        $id = self::offered($now);
+        $row = $id !== null ? (new IncidentStore())->get($id) : null;
+        if ($row === null || $row['ended_at'] === null || self::isCleared($row)) {
+            return null;
+        }
+
+        return ['idIncident' => $id, 'start' => str_replace(' ', 'T', $row['started_at']) . 'Z', 'end' => str_replace(' ', 'T', $row['ended_at']) . 'Z'];
+    }
+
+    /** Whether clear() may change this outage: a run named it and it still stands, or it is cleared already. */
     public static function isOffered(int $idIncident, int $now): bool
     {
         return self::offered($now) === $idIncident || self::isCleared((new IncidentStore())->get($idIncident));
     }
 
     /**
-     * Counts an outage that offer() named as reachable (the caller asked isOffered() and holds the run's lock, so no run
+     * Counts an outage that a run named as reachable (the caller asked isOffered() and holds the run's lock, so no run
      * writes the same rows): the checks still kept, the hours and the days, and last the outage itself, which stays in the
      * list with its times as cleared. Broken off on the way, the same call does the rest; a cleared outage is not touched
      * again.

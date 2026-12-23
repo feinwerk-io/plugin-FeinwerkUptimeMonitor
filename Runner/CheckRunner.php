@@ -34,6 +34,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostOutage;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 
@@ -350,8 +351,20 @@ final class CheckRunner
 
         $list = array_values($results);
         $this->rememberDisabledFunctions($list);
-        foreach (array_intersect_key($endedOn, $results) as $host) {
-            LoginHostSuggestion::remember($host);
+        // the interface: a host a failed check ended on is remembered before its outage is stored, one it is up through only
+        // after its outage has ended. So a run that breaks off in between never leaves an open outage beside a host that
+        // no failed check ended on, and the next run would name a real outage for the missing login host
+        $loginOutage = null;
+        $upThrough = [];
+        foreach (array_intersect_key($endedOn, $results) as $idTarget => $host) {
+            $result = $results[$idTarget];
+            $loginOutage = LoginHostOutage::endingWith($result, $host);
+            if ($result->outcome === Outcome::UP) {
+                $upThrough[] = [$host, $result->checkedAt];
+            } elseif ($result->outcome === Outcome::DOWN) {
+                // a check that could not tell leaves the host and its time: it is no failed check of an outage
+                LoginHostSuggestion::remember($host, $result->checkedAt);
+            }
         }
         $confirmed = $this->withConfirmedHints($list);
         $this->checks->insertMany($list, $interval);
@@ -359,6 +372,12 @@ final class CheckRunner
         $this->states->upsertMany($list, StateStore::LOCAL);
         $this->targets->markChecked($list);
         $this->incidents->apply($list);
+        if ($loginOutage !== null) {
+            LoginHostOutage::register($loginOutage, $nowTs);
+        }
+        foreach ($upThrough as [$host, $since]) {
+            LoginHostSuggestion::remember($host, $since);
+        }
         // nothing was sent (Matomo's internet features off, PHP functions disabled, a name that needs PHP intl, an
         // address the address check refuses, e.g. a name that moved to a private address): these addresses are no
         // longer checked, so an outage that was open ends instead of growing for as long as nothing is sent; at its

@@ -31,7 +31,6 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Runner\Runtime;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\DefaultTargets;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostOutage;
-use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Widgets\ScreenProps;
@@ -61,6 +60,8 @@ class API extends \Piwik\Plugin\API
     public const NOW_RATE_SECONDS = 60;
     /** how often setLoginHost tries again, a second apart, while another check run is going */
     private const LOGIN_HOST_TRIES = 10;
+    /** for these seconds of waiting and the check after them */
+    private const LOGIN_HOST_TIME_LIMIT = 60;
     /** the option that keeps a website's last "check now" (rate limit), followed by its idSite */
     public const OPTION_NOW_PREFIX = 'fw_uptimemonitor_now_';
     public const MAX_WEB_TARGETS = 5;
@@ -390,7 +391,8 @@ class API extends \Piwik\Plugin\API
      * request names filter_limit (-1 = all rows): for more than 100 outages send both limit and filter_limit=-1.
      * A row of type "cleared" was no outage: Matomo's interface sent visitors to its sign-in page on another host, which
      * the settings did not name yet, and a super user counted that time as reachable (clearLoginHostOutage). It keeps its
-     * start and end and counts nowhere: leave it out when you count outages or add up downtime.
+     * start and end and counts nowhere: leave it out when you count outages or add up downtime. While that call
+     * accepts an outage, for an hour after the check run that ended it, the outage has clearable true for super users.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range
@@ -408,7 +410,11 @@ class API extends \Piwik\Plugin\API
      *               the earliest of end, the period's end and now; 0 when the outage only touches the period or lasts
      *               0 seconds), open: bool, cause: string|null
      *               (the error of the first failed check; login_host for type cleared), detail: string|null (e.g.
-     *               "HTTP 500"), failedChecks: int}
+     *               "HTTP 500"), failedChecks: int, clearable: bool (true for at most one outage, only for super users and
+     *               only with idSite 0: every failed check of it ended on the host that the setting "Login host for
+     *               single sign-on" did not name yet, and clearLoginHostOutage counts it as reachable; from the check run
+     *               that ended it, once the setting named that host, for an hour, while the setting still names it and no
+     *               results checked from outside are active; false for everyone else and every other row)}
      */
     public function getIncidents($idSite, $period, $date, $state = 'all', $limit = 100, $source = 'all', $timezoneOf = 0)
     {
@@ -417,8 +423,9 @@ class API extends \Piwik\Plugin\API
         $limit = $this->wholeNumber('limit', $limit, 1, 1000);
         $source = $this->oneOf('source', $source, UptimeReport::SOURCES);
         $report = new UptimeReport();
+        $clearable = $idSite === 0 && Piwik::hasUserSuperUserAccess() ? LoginHostOutage::offered(time()) : null;
 
-        return $report->incidents($idSite, $this->range($report, $idSite, $period, $date, $timezoneOf), $state, $limit, $source);
+        return $report->incidents($idSite, $this->range($report, $idSite, $period, $date, $timezoneOf), $state, $limit, $source, $clearable);
     }
 
     /**
@@ -681,10 +688,10 @@ class API extends \Piwik\Plugin\API
      * Saves the setting "Login host for single sign-on" and checks Matomo's own addresses (idSite 0) at once: the
      * interface then counts as reachable when it forwards to that host. For the question of getStatus suggestedLoginHost:
      * pass the host it named once a person confirmed that it is the sign-in page of this Matomo. The check does not wait
-     * for the minute of checkNow; while another check run is going it waits up to 10 seconds for its end. This changes a system setting of the plugin for the whole Matomo, and unlike Matomo's own
-     * settings form it asks for no password. While the interface is up through that host, getStatus names it as
-     * loginHostInUse. To change or empty the setting again: Administration > System > General settings > Feinwerk Uptime
-     * Monitor.
+     * for the minute of checkNow; while another check run is going it waits up to 10 seconds for its end. This changes a
+     * system setting of the plugin for the whole Matomo, and unlike Matomo's own settings form it asks for no password.
+     * While the interface is up through that host, getStatus names it as loginHostInUse. To change or empty the setting
+     * again: Administration > System > General settings > Feinwerk Uptime Monitor.
      *
      * @param string $host the host name of the sign-in page, e.g. "login.example.com": letters, digits, dots and hyphens,
      *                     without https://, port or path, at most 253 characters; anything else, also an empty value, is
@@ -693,21 +700,17 @@ class API extends \Piwik\Plugin\API
      *               10 seconds: the setting is saved, the next run uses it), results: list of {targetKey: string, outcome: up|down|not_checkable,
      *               error: string|null, note: string|null, httpStatus: int|null, responseMs: int} (as in checkNow, of
      *               targetKey ui, tracker and js; empty while locked), outage: {idIncident: int, start: ISO time, end: ISO
-     *               time}|null (the outage of the interface that was open before, whose latest check ended on this host,
-     *               and that the missing login host explains as a whole, as far as the checks of the last 14 days show, the
-     *               ones still kept: clearLoginHostOutage
-     *               counts it as reachable, within an hour. A second call within that hour names the same outage again
-     *               while it is not cleared and the setting names the same host. null when there was none, while locked,
-     *               when one of those checks failed for anything but unexpected content, and while results checked from
-     *               outside are active)}
+     *               time}|null (the outage of the interface that the missing login host explains, because every failed
+     *               check of it ended on this host: getIncidents gives it clearable true, and clearLoginHostOutage counts it
+     *               as reachable. The check run that ends it names it, this call's or any other, for an hour, and every call
+     *               within that hour gives it again while it is not cleared and the setting names the same host. null when
+     *               there was none, when the run that ends it is still to come (locked), when one of its failed checks ended
+     *               anywhere else, e.g. with an error of Matomo's own, and while results checked from outside are active)}
      */
     public function setLoginHost($host)
     {
         Piwik::checkUserHasSuperUserAccess();
         $host = $this->loginHost($host);
-        // the open outage is this host's only when the latest check ended there: with the host set all the time another page
-        // at Matomo's address has unexpected content, too
-        $open = LoginHostSuggestion::seen() === rtrim($host, '.') ? LoginHostOutage::open() : null;
         $settings = new SystemSettings();
         try {
             $settings->loginHost->setValue($host);
@@ -717,28 +720,34 @@ class API extends \Piwik\Plugin\API
         }
         $settings->save();
         $report = $this->runNow(0);
-        // a run is over within seconds: without this check the outage would end unnamed, for good
+        // a run is over within seconds: with this check the answer has the interface's new state and names its outage
         $capabilities = CheckRunner::capabilities();
+        if ($report->locked) {
+            // the waiting comes on top of the check: where PHP's time limit counts it (Windows), 30 seconds may not do
+            Runtime::raiseTimeLimit($capabilities, self::LOGIN_HOST_TIME_LIMIT);
+        }
         for ($tries = self::LOGIN_HOST_TRIES; $report->locked && $tries > 0 && Runtime::canPause($capabilities); $tries--) {
             Runtime::pause($capabilities, 1);
             $report = $this->runNow(0);
         }
 
-        return ['loginHost' => $host] + $this->checked(0, $report) + ['outage' => LoginHostOutage::offer($open, $report->results, time())];
+        return ['loginHost' => $host] + $this->checked(0, $report) + ['outage' => LoginHostOutage::named(time())];
     }
 
     /**
-     * Counts the outage that setLoginHost named (its field outage) as reachable: the interface was up all that time, only
-     * the setting "Login host for single sign-on" was missing. The uptime of the hours and days concerned, the strips and
-     * the number of outages then read as if the interface had been reachable; other outages in the same hours stay. In
-     * getIncidents the outage stays as type "cleared" with its start and end. This cannot be undone. An alert that Feinwerk
-     * Sentinel has sent stays in its history. The response times of the past hours and days stay without a value for the time
-     * of the outage; only what the next check run counts anew from the single checks gets them: the last two hours and a day
-     * that is not over yet.
+     * Counts the outage of Matomo's interface that the missing setting "Login host for single sign-on" explains as
+     * reachable: every failed check of it ended on that host. getIncidents gives that outage clearable true, and
+     * setLoginHost names it in its field outage; it does not matter where the setting was saved. The uptime of the hours and
+     * days concerned, the strips and the number of outages then read as if the interface had been reachable; other outages
+     * in the same hours stay. In getIncidents the outage stays as type "cleared" with its start and end. This cannot be
+     * undone. An alert that Feinwerk Sentinel has sent stays in its history. The response times of the past hours and
+     * days stay without a value for the time of the outage; only what the next check run counts anew from the single checks
+     * gets them: the last two hours and a day that is not over yet.
      *
-     * @param int $idIncident the idIncident of setLoginHost's field outage, within an hour of that call and while the setting
-     *                        still names that login host; any other outage is refused with HTTP 400 naming 'idIncident'
-     *                        (super users only). One that is cleared already stays as it is.
+     * @param int $idIncident the idIncident of that outage, within an hour of the check run that ended it, while the setting
+     *                        still names that login host and no results checked from outside are active; any other outage is
+     *                        refused with HTTP 400 naming 'idIncident' (super users only). One that is cleared already stays
+     *                        as it is.
      * @return array {cleared: bool, locked: bool (another check run is going: nothing was changed, call again in a minute)}
      */
     public function clearLoginHostOutage($idIncident)
@@ -746,7 +755,7 @@ class API extends \Piwik\Plugin\API
         Piwik::checkUserHasSuperUserAccess();
         $idIncident = $this->wholeNumber('idIncident', $idIncident, 1, PHP_INT_MAX);
         if (!LoginHostOutage::isOffered($idIncident, time())) {
-            throw $this->badParameter(new InvalidParameter('idIncident', (string) $idIncident, ['the idIncident setLoginHost named, within an hour and while the setting still names that login host']));
+            throw $this->badParameter(new InvalidParameter('idIncident', (string) $idIncident, ['the idIncident of the outage with clearable true in getIncidents, also named by setLoginHost, within an hour and while the setting still names that login host and no results from outside are active']));
         }
         $lock = new RunLock();
         if (!$lock->acquire(CheckRunner::LOCK_MARGIN)) {

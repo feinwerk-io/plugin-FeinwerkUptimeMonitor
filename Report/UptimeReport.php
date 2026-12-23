@@ -537,9 +537,11 @@ final class UptimeReport
      * part, an open one up to now.
      *
      * @param array{from: int, to: int, grain: string} $range from range()
+     * @param int|null $clearable the outage this user may count as reachable (LoginHostOutage::offered(), super users
+     *        only); without it no row says so
      * @return list<array>
      */
-    public function incidents(int $idSite, array $range, string $state, int $limit, string $source): array
+    public function incidents(int $idSite, array $range, string $state, int $limit, string $source, ?int $clearable = null): array
     {
         $out = [];
         $now = $this->now();
@@ -562,6 +564,7 @@ final class UptimeReport
                 'cause' => $row['cause'] !== null ? (string) $row['cause'] : null,
                 'detail' => $row['detail'] !== null ? (string) $row['detail'] : null,
                 'failedChecks' => (int) $row['down_samples'],
+                'clearable' => $clearable === (int) $row['idincident'] && $row['kind'] === IncidentStore::OUTAGE && $end !== null,
             ];
         }
 

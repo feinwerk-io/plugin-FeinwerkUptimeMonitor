@@ -163,12 +163,14 @@ Under **Administration > System > General settings > Feinwerk Uptime Monitor**:
 - **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host. When the check
   of Matomo's interface ends on another host, Visitors > Uptime (right under its headline, on every date) and the admin
   page name it to super users and ask whether it is Matomo's login: one click saves it here and checks the interface at
-  once. If the interface seemed to be down only because this setting was missing, a second click ("Count as reachable")
-  counts that time as reachable; the outage then stays in the list as a muted row that says so. The second click is
-  offered only right after "This is our login" on one of these two screens, until you leave the page or choose another
-  date: not when the host was typed in here or is fixed in `config/config.ini.php`. The API accepts it for an hour
-  (`clearLoginHostOutage`). The host is never saved by itself: a foreign page can answer there too, for example when a
-  domain has expired. While the interface counts as reachable through this host, both screens name it to super users.
+  once. If the interface seemed to be down only because this setting was missing (every failed check of that outage
+  ended on this host), a second click ("Count as reachable") counts that time as reachable; the outage then stays in the
+  list as a muted row that says so. Visitors > Uptime offers it to super users in the outage's row, on every date that
+  shows the outage, for an hour after the check that ended it: also when the host was typed in here or is fixed in
+  `config/config.ini.php`. The admin page has no list of outages and offers it only right after "This is our login",
+  until you leave the page. It is not offered in dashboard widgets, nor while Uptime Monitor Pro checks from outside.
+  The host is never saved by itself: a foreign page can answer there too, for example when a domain has expired. While
+  the interface counts as reachable through this host, both screens name it to super users.
 - **Allow private addresses:** off by default, so that nobody can use the checks to look into your internal network.
   **When it is on, the admins of every website can have the Matomo server request addresses in your internal
   network**, so switch it on only for a Matomo or websites in an intranet. Link-local and cloud metadata addresses stay
@@ -271,8 +273,9 @@ Two findings are hints under the address, not outages:
 
 These hints, and the reason the check itself found why an address cannot be checked (for example a Tag Manager container
 too large to read), show only to users with admin access to the website; for Matomo's own addresses only to super users.
-Users with view access and anonymous viewers of a public website see the address's state without them. Feinwerk
-Sentinel's check U05 (an IP address of the website does not work) follows Sentinel's own access rules.
+Users with view access and anonymous viewers of a public website see the address's state without them. The messages of
+Feinwerk Sentinel's check U05 (an IP address of the website does not work) follow the same rule from Feinwerk Sentinel
+5.8.0 on; an older Sentinel shows them to everyone with view access to the website.
 
 ### Alerts through Feinwerk Sentinel
 
@@ -332,11 +335,13 @@ the note `internet_off`. For super users `cron` says whether a system cron runs 
 (`intervalSeconds`, in seconds) and the cron line with this Matomo's console path (`line`). With `idSite=0`,
 `suggestedLoginHost` names for super users the other host the latest check of Matomo's interface ended on, usually its
 single sign-on (Matomo's row of `getSitesOverview` has it too); once a person has confirmed that it is this Matomo's login,
-`setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once. Its answer names
-the outage that only the missing setting made (`outage`, as far as the checks of the last 14 days show; older ones are
-no longer kept), and `clearLoginHostOutage` counts it as reachable, for super users, within an hour and while the setting
-still names that host: afterwards it counts neither as an outage nor as downtime, and
-`getIncidents` gives it the type `cleared`. This cannot be undone.
+`setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once. The check run
+that ends the outage which the missing setting explains (every failed check of it ended on that host) names it, wherever
+the setting was saved: here, in the settings or in the config file. For an hour from then on `getIncidents` gives it
+`clearable: true` for super users (`false` for everyone else and every other outage), the answer of `setLoginHost` names
+it (`outage`), and `clearLoginHostOutage` counts it as reachable, while the setting still names that host and no results
+from outside are active. Afterwards it counts neither as an outage nor as downtime, and `getIncidents` gives it the type
+`cleared`. This cannot be undone.
 `loginHostInUse` names that setting's host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
@@ -365,7 +370,7 @@ row ("3 hours above 1,000 ms").
 | `detectTargets` | `?module=API&method=FeinwerkUptimeMonitor.detectTargets&idSite=1&apply=0&format=json` |
 | `checkNow` | `?module=API&method=FeinwerkUptimeMonitor.checkNow&idSite=1` (POST, once a minute) |
 | `setLoginHost` | `?module=API&method=FeinwerkUptimeMonitor.setLoginHost&host=login.example.com` (POST, super users) |
-| `clearLoginHostOutage` | `?module=API&method=FeinwerkUptimeMonitor.clearLoginHostOutage&idIncident=123` (POST, super users, the outage `setLoginHost` named) |
+| `clearLoginHostOutage` | `?module=API&method=FeinwerkUptimeMonitor.clearLoginHostOutage&idIncident=123` (POST, super users, the outage with `clearable: true` in `getIncidents`) |
 | `getSitesOverview` | `?module=API&method=FeinwerkUptimeMonitor.getSitesOverview&filter_limit=-1&format=json` (super users) |
 | `getExternalSources` | `?module=API&method=FeinwerkUptimeMonitor.getExternalSources&format=json` |
 

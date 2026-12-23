@@ -249,17 +249,26 @@
         <div role="status">
           <p
             v-if="checkNote"
-            class="fwum-note"
+            class="fwum-note fwum-answer__note"
           >{{ checkNote }}</p>
-          <!-- the login host was just named: the outage that only the missing host made -->
-          <LoginHostOutage
+          <!-- the login host was just named: the outage that only the missing host made; its row in
+               the list has the button, on a date without it the way is to its day -->
+          <p
             v-if="loginOutage"
-            :key="loginOutage.idIncident"
-            :outage="loginOutage"
-            :since="loginOutageSince"
-            @cleared="onLoginOutageCleared"
-            @gone="$nextTick(() => focusAnswer())"
-          />
+            class="fwum-note fwum-answer__note fwum-login-host fwum-login-outage"
+          >
+            <span>{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutage', loginOutageSince)
+            }}</span>{{ ' ' }}<button
+              v-if="outageRowOf(loginOutage.idIncident)"
+              type="button"
+              class="fwum-link-button"
+              @click="showLoginOutage"
+            >{{ translate('FeinwerkUptimeMonitor_UiShowInOutageList') }}</button><a
+              v-else
+              class="fwum-day-link"
+              :href="loginOutageDay"
+            >{{ translate('FeinwerkUptimeMonitor_UiOpenDay') }}</a>
+          </p>
         </div>
         <!-- cron hints: super users on the page, today, while no system cron runs the checks;
              the admin page has the cron line to copy -->
@@ -1039,7 +1048,10 @@
           :not-measured="!measuredShares.length"
           :pro-url="proUrl"
           :pro-trial="config.proTrial"
+          :offers-clear="serverHintsShown"
           @more="showMoreOutages"
+          @cleared="onOutageCleared"
+          @gone="(id) => $nextTick(() => focusOutage(id))"
         />
       </template>
 
@@ -1125,7 +1137,6 @@ import TargetList from './TargetList.vue';
 import CopyChip from './CopyChip.vue';
 import HintLine from './HintLine.vue';
 import LoginHostLine from './LoginHostLine.vue';
-import LoginHostOutage from './LoginHostOutage.vue';
 import SourceBlockedNote from './SourceBlockedNote.vue';
 
 type Row = AddressRow;
@@ -1396,7 +1407,6 @@ export default defineComponent({
     CopyChip,
     HintLine,
     LoginHostLine,
-    LoginHostOutage,
     SourceBlockedNote,
   },
   props: {
@@ -1463,8 +1473,12 @@ export default defineComponent({
       openFailed: false,
       /** the period's outages as loaded, newest first (the list shows the first ones) */
       incidents: [] as Incident[],
-      /** the outage the login host just named explains (LoginHostOutage.vue); null: none */
+      /** the outage the login host just named explains (setLoginHost, outage); null: none */
       loginOutage: null as LoginOutage | null,
+      /** the outage counted as reachable on this date: its row stays in a folded list; 0: none */
+      clearedOutage: 0,
+      /** its button had the focus: its row takes it as soon as the list has the new one */
+      refocusOutage: false,
       /** the API limit per request; "Show more" raises it */
       incidentLimit: INCIDENT_LIMIT,
       /** a request was cut at its limit: the period has more outages */
@@ -2056,6 +2070,11 @@ export default defineComponent({
     loginOutageSince(): string {
       return this.loginOutage
         ? dateTime(this.loginOutage.start, this.config.language, this.config.timezone || '') : '';
+    },
+    /** the page of the day on which that outage began */
+    loginOutageDay(): string {
+      return this.loginOutage
+        ? this.pageUrl('day', dayKey(this.loginOutage.start, this.config.timezone || '')) : '';
     },
     /** the answer line that carries the freshness: the first one of a group with results */
     freshnessLine(): number {
@@ -2803,7 +2822,10 @@ export default defineComponent({
       // with a cut request, only the first `limit` of the merged list are surely the newest
       const cap = this.incidentsMore ? Math.min(this.outagesShown, this.incidentLimit)
         : this.outagesShown;
-      return this.outageList.slice(0, cap);
+      // never folded: the row with the button that counts it as reachable, and after the click too
+      return this.outageList.filter((row, n) => n < cap
+        || (this.serverHintsShown && row.clearable > 0)
+        || row.incidents.some((i) => i.idIncident === this.clearedOutage));
     },
     /** for the one sentence about Uptime Monitor Pro under the newest gap; '' none */
     proUrl(): string {
@@ -2826,6 +2848,8 @@ export default defineComponent({
       if (now.period !== before.period || now.date !== before.date) {
         this.outagesShown = OUTAGES_FIRST;
         this.incidentLimit = INCIDENT_LIMIT;
+        this.clearedOutage = 0;
+        this.refocusOutage = false;
         // Matomo aborts what runs when the date changes, and an aborted request may never answer
         this.stopFirstChecks();
       } else if (this.loading) {
@@ -2885,6 +2909,10 @@ export default defineComponent({
       if (again) {
         again.focus();
       }
+    }
+    if (this.refocusOutage && this.outageRowOf(this.clearedOutage)?.type === 'cleared') {
+      this.refocusOutage = false;
+      this.focusOutage(this.clearedOutage);
     }
   },
   beforeUnmount() {
@@ -3505,19 +3533,44 @@ export default defineComponent({
       row.focus();
       return true;
     },
+    /** the row of the outage list that holds an outage, also a folded one */
+    outageRowOf(idIncident: number): OutageRow | undefined {
+      return this.outageList.find((row) => row.incidents
+        .some((i) => i.idIncident === idIncident));
+    },
+    /** the focus on that row, where its button had it; the page stays where it is scrolled to */
+    focusOutage(idIncident: number): void {
+      const row = this.outageElement(this.outageRowOf(idIncident)?.key || '');
+      if (row && (!document.activeElement || document.activeElement === document.body)) {
+        this.focusOnce(row);
+      }
+    },
+    outageElement(key: string): HTMLElement | undefined {
+      const rows = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('[data-fwum-outage]');
+      return Array.from(rows).find((element) => element.dataset.fwumOutage === key);
+    },
+    /** focusable only while it holds the focus */
+    focusOnce(element: HTMLElement): void {
+      element.setAttribute('tabindex', '-1');
+      element.addEventListener('blur', () => element.removeAttribute('tabindex'), { once: true });
+      element.focus({ preventScroll: true });
+    },
+    /**
+     * the line of the login host just named leads to the outage's row, not on to its button: Enter
+     * pressed twice would count the outage as reachable
+     */
+    showLoginOutage(): void {
+      this.showOutage(this.outageRowOf(this.loginOutage?.idIncident || 0)?.key || '');
+    },
     /** the outage's row in the list, focused (it scrolls into view); else the list */
     showOutage(key: string): void {
-      const root = this.$el as HTMLElement;
-      const row = Array.from(root.querySelectorAll<HTMLElement>('[data-fwum-outage]'))
-        .find((element) => element.dataset.fwumOutage === key)
-        || root.querySelector<HTMLElement>('.fwum-outages');
+      const row = this.outageElement(key)
+        || (this.$el as HTMLElement).querySelector<HTMLElement>('.fwum-outages');
       if (!row) {
         return;
       }
-      row.setAttribute('tabindex', '-1');
-      row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
       // in the middle of the window, so the jump is seen (at the lower edge its ring is cut off)
-      row.focus({ preventScroll: true });
+      this.focusOnce(row);
       if (typeof row.scrollIntoView === 'function') {
         row.scrollIntoView({ block: 'center' });
       }
@@ -3601,11 +3654,13 @@ export default defineComponent({
         return this.$nextTick();
       }).then(() => this.focusAnswer());
     },
-    /** that outage counts as reachable now: every number anew, its button is gone */
-    onLoginOutageCleared(): void {
+    /** that outage counts as reachable now: every number anew, its row stays with the focus */
+    onOutageCleared(idIncident: number): void {
       this.checkNote = translate('FeinwerkUptimeMonitor_UiLoginHostOutageCleared');
       this.loginOutage = null;
-      this.load().then(() => this.$nextTick()).then(() => this.focusAnswer());
+      this.clearedOutage = idIncident;
+      this.refocusOutage = true;
+      this.load();
     },
     /** these addresses say "Checking" until stopChecking(); other flows keep theirs */
     startChecking(keys: string[]): void {

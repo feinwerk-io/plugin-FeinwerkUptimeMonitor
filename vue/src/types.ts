@@ -278,6 +278,11 @@ export interface Incident {
   cause: string | null;
   detail: string | null;
   failedChecks: number;
+  /**
+   * the outage of the interface that only the missing login host made, while clearLoginHostOutage
+   * accepts it; super users only, else false
+   */
+  clearable: boolean;
 }
 
 export interface TargetRow {
