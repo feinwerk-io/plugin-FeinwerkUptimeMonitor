@@ -40,7 +40,7 @@ Documentation: [plugins.feinwerk.io](https://plugins.feinwerk.io/en/plugins/Fein
 
 ## Requirements
 
-- Matomo 5.0 or later (Matomo 5 and Matomo 6), PHP 8.1 or later
+- Matomo 5.12 or later (Matomo 5 and Matomo 6), PHP 8.1 or later
 - Versions: one version 5.x of this plugin for Matomo 5 and Matomo 6
 - PHP's curl extension is recommended (Matomo uses it as well), not required: without it, or where php.ini disables
   both `curl_exec` and `curl_multi_exec`, the checks go out through PHP's own network functions, one after the other
@@ -112,7 +112,9 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     period each row's duration is its part inside it, with the whole length when that is longer ("30 min of 1 h").
 
   Times follow the website's timezone. Admins of the website change the check targets with **Edit check targets** and
-  check at once with **Check now** (once a minute).
+  check at once with **Check now** (once a minute). For super users it checks Matomo's own addresses too. "checked 4
+  minutes ago" beside a headline is the time of the check that headline comes from; when it speaks of several addresses, of
+  the one checked longest ago.
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
   first and, when something is down, only what failed, with a link to the uptime page. In a narrow dashboard column
   (below about 400 pixels) "Uptime: Matomo" shows its key figures as short rows, like Matomo's sparkline rows.
@@ -163,12 +165,16 @@ Under **Administration > System > General settings > Feinwerk Uptime Monitor**:
 - **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host. When the check
   of Matomo's interface ends on another host, Visitors > Uptime (right under its headline, on every date) and the admin
   page name it to super users and ask whether it is Matomo's login: one click saves it here and checks the interface at
+  once. When you enter it here yourself, Visitors > Uptime says that the next check uses it, with a button that checks at
   once. If the interface seemed to be down only because this setting was missing (every failed check of that outage
-  ended on this host), a second click ("Count as reachable") counts that time as reachable; the outage then stays in the
-  list as a muted row that says so. Visitors > Uptime offers it to super users in the outage's row, on every date that
-  shows the outage, for an hour after the check that ended it: also when the host was typed in here or is fixed in
-  `config/config.ini.php`. The admin page has no list of outages and offers it only right after "This is our login",
-  until you leave the page. It is not offered in dashboard widgets, nor while Uptime Monitor Pro checks from outside.
+  ended on this host), "Count as reachable" counts that time as reachable. It asks first and names how long and from when
+  to when, because there is no way back; the outage then stays in the list as a muted row that says so. Visitors > Uptime
+  offers it to super users in the outage's row, on every date that shows the outage, for 24 hours after the check that
+  ended it, or until a second such outage ends, which takes its place: also when the host was typed in here or is fixed
+  in `config/config.ini.php`. As long as it is offered, a line under the headline says from when to when the interface
+  counted as not reachable, and leads to that row. The admin page has no list of outages and offers it only right after
+  "This is our login", until you leave the page. It is not offered in dashboard widgets, nor while Uptime Monitor Pro
+  checks from outside.
   The host is never saved by itself: a foreign page can answer there too, for example when a domain has expired. While
   the interface counts as reachable through this host, both screens name it to super users.
 - **Allow private addresses:** off by default, so that nobody can use the checks to look into your internal network.
@@ -337,12 +343,15 @@ the note `internet_off`. For super users `cron` says whether a system cron runs 
 single sign-on (Matomo's row of `getSitesOverview` has it too); once a person has confirmed that it is this Matomo's login,
 `setLoginHost` saves it as the setting "Login host for single sign-on" and checks the interface at once. The check run
 that ends the outage which the missing setting explains (every failed check of it ended on that host) names it, wherever
-the setting was saved: here, in the settings or in the config file. For an hour from then on `getIncidents` gives it
-`clearable: true` for super users (`false` for everyone else and every other outage), the answer of `setLoginHost` names
-it (`outage`), and `clearLoginHostOutage` counts it as reachable, while the setting still names that host and no results
-from outside are active. Afterwards it counts neither as an outage nor as downtime, and `getIncidents` gives it the type
-`cleared`. This cannot be undone.
-`loginHostInUse` names that setting's host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+the setting was saved: here, in the settings or in the config file. For 24 hours from then on, or until a second such
+outage ends (only the latest one can be cleared), `getIncidents` gives it `clearable: true` for super users (`false` for
+everyone else and every other outage), `getStatus` with `idSite=0` (`loginHostOutage`, for super users, `null` for
+everyone else) and the answer of `setLoginHost` (`outage`) name it with its start and end, and `clearLoginHostOutage`
+counts it as reachable, while the setting still names that host and no results from outside are active. Afterwards it
+counts neither as an outage nor as downtime, and `getIncidents` gives it the type `cleared`. This cannot be undone.
+`loginHostPending` names the setting's host for super users (`null` for everyone else) while the interface still reads
+down only because its latest check ran before the setting was saved: the next check uses it, `checkNow` with `idSite=0`
+at once. `loginHostInUse` names that host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
 `getResponseTimes` answers with the values Visitors > Uptime shows hour by hour or day by day when called with

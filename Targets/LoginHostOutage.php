@@ -21,15 +21,16 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 /**
  * The outage of Matomo's interface that was none: its sign-in page is on another host, which the settings did not name yet.
  * The check run that ends it once they do names it (endingWith(), register()), whoever named the host and wherever: the
- * question on the screens, the settings or the config file. For an hour from that run on one click counts it as reachable
- * (clear()). Only this outage, and only while the settings name that host and no results from outside are active: every
- * other one stays what the checks found.
+ * question on the screens, the settings or the config file. For 24 hours from that run on, or until a second such outage
+ * ends and takes its place, a super user can count it as reachable (clear()). Only this outage, and only while the settings
+ * name that host and no results from outside are active: every other one stays what the checks found.
  */
 final class LoginHostOutage
 {
     /** the outage named last, until when it may be cleared and the host that explains it: {"id": int, "until": unix time, "host": string} */
     public const OPTION = 'fw_uptimemonitor_login_host_outage';
-    public const OFFERED_SECONDS = 3600;
+    /** long enough for whoever hears of the outage the next morning; stored as "until", so an offer keeps the end it was given */
+    public const OFFERED_SECONDS = 86400;
     /** the cause of a cleared outage (getIncidents, the list of outages) */
     public const CAUSE = 'login_host';
 
@@ -61,7 +62,7 @@ final class LoginHostOutage
     }
 
     /**
-     * Names the outage of endingWith() for clear(), once the run has ended it: for an hour from that run on. Not when one of
+     * Names the outage of endingWith() for clear(), once the run has ended it: for 24 hours from that run on. Not when one of
      * its checks still kept failed for another reason, since Matomo was really down then, and not while results from
      * outside are active: their uptime and outages are not this plugin's to change.
      *
@@ -81,7 +82,7 @@ final class LoginHostOutage
     }
 
     /**
-     * The outage a run has named within the last hour and that can still be cleared: the settings still name the host that
+     * The outage a run has named within the last 24 hours and that can still be cleared: the settings still name the host that
      * explains it, and no results from outside are active. The callers ask for super users only.
      */
     public static function offered(int $now): ?int

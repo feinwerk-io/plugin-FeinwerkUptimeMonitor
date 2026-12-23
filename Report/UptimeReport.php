@@ -627,15 +627,15 @@ final class UptimeReport
 
     /**
      * The other host the latest check of Matomo's interface ended on (LoginHostSuggestion), for super users: suggested
-     * while that check reads down with unexpected content and the settings do not name the host, inUse while it is up
-     * because they do.
+     * while that check reads down with unexpected content and the settings do not name the host, pending while they name
+     * it by now and the next check uses it, inUse while the interface is up because they do.
      *
      * @param list<array> $rows status() of idSite 0
-     * @return array{suggested: ?string, inUse: ?string}
+     * @return array{suggested: ?string, pending: ?string, inUse: ?string}
      */
     public function loginHosts(array $rows): array
     {
-        $hosts = ['suggested' => null, 'inUse' => null];
+        $hosts = ['suggested' => null, 'pending' => null, 'inUse' => null];
         foreach ($rows as $row) {
             $state = $row['kind'] === Kind::UI && $row['enabled'] ? ($row['states'][StateStore::LOCAL] ?? null) : null;
             if ($state === null || $state['stale']) {
@@ -643,6 +643,7 @@ final class UptimeReport
             }
             if ($state['outcome'] === Outcome::DOWN && $state['error'] === Outcome::CONTENT) {
                 $hosts['suggested'] = LoginHostSuggestion::current();
+                $hosts['pending'] = LoginHostSuggestion::inUse();
             } elseif ($state['outcome'] === Outcome::UP) {
                 $hosts['inUse'] = LoginHostSuggestion::inUse();
             }

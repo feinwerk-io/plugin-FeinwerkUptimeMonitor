@@ -1,5 +1,49 @@
 # Changelog
 
+## 5.19.0
+
+- Requires Matomo 5.12 or later (Matomo 5 and Matomo 6). On an older Matomo the installed version goes on working; updates
+  are offered again once Matomo is updated.
+- Single sign-on: "Count as reachable" asks before it counts: how long, from when to when, and that this cannot be undone.
+  Enter pressed twice, a double click or a double tap ends at that question and counts nothing, so the button works at
+  once, no longer only after a second. If the question moves on the page, for example because "Show more" shows another
+  outage above it, it closes; a click that finds it moved counts nothing and says so.
+- Single sign-on: "Count as reachable" is offered for 24 hours after the check that ended the outage (so far one hour), or
+  until a second such outage ends. An outage that is offered while you update keeps its hour.
+- Single sign-on: when the login host was entered in the settings, Visitors > Uptime says so under the red headline: the
+  next check uses it, with a button that checks at once.
+- Single sign-on: as long as an outage can be counted as reachable, a line under the headline says so to super users, from
+  when to when it was and where in the list. It stays after the page is loaded again and leads to the outage's row, from
+  another date to that day's page.
+- "Check now" on Visitors > Uptime checks Matomo's own addresses too when a super user clicks it.
+- "checked 4 minutes ago" beside a headline is now the time of the check that headline comes from: beside a red one that of
+  the side that finds the address down (the Matomo server or outside, the newer check when both do), beside "Everything
+  reachable" that of the address checked longest ago. After "Check now" by an admin of a website it could say "checked
+  this minute" although Matomo was not checked. Where no line has the time of that check, one below names what was
+  checked: "This website: checked this minute".
+- API: `getStatus` with `idSite=0` names for super users the login host the next check uses (`loginHostPending`) and the
+  outage that can be counted as reachable (`loginHostOutage`).
+- Single sign-on: no empty space any more under "The login host was missing." in the outage's row.
+- When the connection is lost right after a click, the button no longer stays busy until the page is loaded again: after a
+  minute "Check now", "Switch to https", "Show more" and the panel "Check targets" say that the request did not go through,
+  and the button works again. After "This is our login" and "Count as reachable" the page first looks whether it was done
+  all the same, and then shows that instead.
+- "Check targets": an address typed in one row is no longer lost when another change is saved before it, such as another
+  address switched off or added, or when another row is opened for a change or its question is left: "Done" saves every
+  changed address. What is typed on while a slow server still saves stays in its field.
+- The uptime widgets no longer ask for all their data again when a window of Matomo, such as Row Evolution, opens or closes
+  while they load.
+- Feedback row: the thumbs and "Support" are easier to tap, and so are the links of the tip below it and of the card on
+  the dashboard. A thumb chosen by keyboard keeps its colour, which is easier to see in light mode.
+- Feedback row: after a tap on a thumb its tooltip closes at once and no longer covers the tip below the row.
+- Feedback row: after a thumb down the thanks ends with the link to write to us, in place of the support link beside it.
+- Dashboard: the card about a paid plugin says in one short sentence what the plugin does, no longer cut off, not even in
+  a very narrow column, and admins read in a shorter line whom to ask for the free trial.
+- Dark mode: the focus frame is easier to see: of the links in the answer, the tables and the hints on Visitors > Uptime, in
+  the uptime widgets and on the admin page, and of the link and the close button of the tip and of the card.
+- Admin page on phones: "This is our login" and "Use the setting again" are easier to tap.
+- Dark mode: the small word in the Feinwerk logo is easier to read.
+
 ## 5.18.0
 
 - Single sign-on: "Count as reachable" now stands in the outage's row on Visitors > Uptime, for super users, for an hour

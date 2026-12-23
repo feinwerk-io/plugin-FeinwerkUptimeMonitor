@@ -4,8 +4,9 @@
  * @link    https://matomo.org
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  *
- * Feinwerk Uptime Monitor. The plugin allows Matomo 5.0, so no Matomo LESS theme variables and no .inDarkMode: CSS
- * custom properties with light fallbacks and a local dark mixin for the status colours, which have no theme variable.
+ * Feinwerk Uptime Monitor. No Matomo LESS theme variables and no .inDarkMode: a name missing in one Matomo version would
+ * stop all of Matomo's styles. CSS custom properties with light fallbacks instead, and a local dark mixin for the status
+ * colours, which have no theme variable.
  */
 
 .fwum-dark(@rules) {
@@ -28,15 +29,14 @@
   --fwum-down: #c62828;
   --fwum-warn: #8a5a00;
   --fwum-muted: #616161;
-  // the focus ring; in dark mode a light one, as Matomo's has about 3:1 on the dark card
-  --fwum-focus: ~"var(--theme-color-focus-ring, #0969da)";
+  // the focus ring; in dark mode a lighter one (--fw-focus-ring, feedback.less)
+  --fwum-focus: ~"var(--fw-focus-ring, var(--theme-color-focus-ring, #0969da))";
   color: @fwum-text;
   .fwum-dark({
     --fwum-up: #6fcf8c;
     --fwum-down: #ff8a80;
     --fwum-warn: #ffcc66;
     --fwum-muted: #b0b0b0;
-    --fwum-focus: #8fc0f5;
   });
 }
 
@@ -60,7 +60,7 @@
   --fwum-cell-down: #d32f2f;
   --fwum-cell-none: #cfcfcf;
   --fwum-cell-future: #b3b3b3;
-  // the tracker row: Matomo's text colours, dark mode included (Matomo before 5.12 has none)
+  // the tracker row: Matomo's text colours, dark mode included
   --fwum-bar: ~"var(--theme-color-text-lighter, #646464)";
   --fwum-bar-mark: @fwum-text;
   --fwum-bar-opacity: 0.75;
@@ -94,8 +94,8 @@
     > .fwum-dot { position: absolute; left: 0; top: ~"calc(0.75em - 5px)"; width: 10px; height: 10px; }
     > .fwum-state, > .fwum-answer__detail, > .fwum-answer__extra { margin-right: 5px; } // and the space in the text
     > .fwum-answer__extra a { white-space: nowrap; }
-    > .fwum-answer__extra { font-size: 0.8em; }
-    .fwum-fresh > .fwum-muted { font-size: 0.8em; }
+    // one size in every line, whatever size the line has
+    > .fwum-answer__extra, .fwum-fresh > .fwum-muted { font-size: 12px; }
   }
   .fwum-answer__detail { color: @fwum-text-light; }
   .fwum-answer__extra.is-warning { color: var(--fwum-warn); }
@@ -107,6 +107,8 @@
   }
   // what a click brought and the outage that only the missing login host made, right under the answer: aligned with its text
   .fwum-answer__note { padding-left: 18px; }
+  // the way to the outage's row: 24 px high for a finger, the line itself no higher and the link's ring at its letters
+  .fwum-login-outage .fwum-day-link > span { padding: 6px 0; }
   // check now and edit check targets: quiet icons after "checked 3 minutes ago"; the freshness and the icons wrap as
   // one unit, never the icons alone
   .fwum-fresh { display: inline-block; white-space: nowrap; }
@@ -666,9 +668,9 @@
   }
   // in its row while it can be counted as reachable: a muted sentence and the button, on a line of its own under the cause
   .fwum-outages .fwum-outages__login {
-    margin: 4px 0 0;
+    margin: 4px 0 0; padding: 0;
     // the colour on the spans: Matomo 6 colours text in #content .card-content p
-    > span:not(.fwum-login-host__error) { color: var(--fwum-muted); }
+    > span:not(.fwum-login-host__error):not(.fwum-login-host__moved):not(.fwum-login-host__question) { color: var(--fwum-muted); }
   }
   .fwum-outages { margin-top: 16px; }
   .fwum-outages__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
@@ -683,11 +685,16 @@
     color: ~"var(--theme-color-link, #1976d2)"; text-decoration: underline;
     // a button centres a wrapped line: as the text around it
     text-align: inherit;
-    // Matomo 5.0 takes the outline off buttons: an own ring for the keyboard, like the strip cells
+    // an own ring for the keyboard, like the strip cells
     &:focus { outline: none; }
     &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; border-radius: 2px; }
   }
   .btn-outline:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; }
+  // every link of this plugin, apart from its letters; the strip's days have a rule of their own, and the feedback row,
+  // the tip and the card, which Feinwerk's plugins share, bring the same ring with them
+  a:not(.fwum-strip__link):not([class*="fwum-feedback"]):not([class*="fwpromo"]):focus-visible {
+    outline: 2px solid var(--fwum-focus); outline-offset: 2px; border-radius: 2px;
+  }
   .fwum-nc__why { max-width: 60em; }
   // data that take long: the line and Try again above what the screen shows; without height while it is empty
   .fwum-slow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; &:not(:empty) { margin: 4px 0 8px; } }
@@ -698,15 +705,31 @@
   .fwum-login-host a, table.dataTable td .fwum-login-host a { text-decoration: underline; }
   .fwum-login-host .fwum-chip { margin: 2px 0; }
   .fwum-login-host__error { display: block; color: var(--fwum-down); }
+  // why the check its button asked for did not run: under the button
+  .fwum-login-host__note { display: block; color: var(--fwum-muted); }
   // the outage that only the missing host made: its button after the sentence, or on the next line; no wider gap before
   // the sentence that takes the button's place
   .fwum-login-host__outage:not(.is-gone) { > span:first-child { margin-right: 6px; } }
   .fwum-login-host__outage .btn { margin: 2px 0; &[aria-disabled="true"] { cursor: default; opacity: 0.6; } }
   .fwum-login-host__outage .fwum-login-host__error { margin-top: 6px; }
+  // under the button, never wider than the row was without it: neither moves; in the warning colour, as whoever skips it
+  // takes the outage for counted
+  .fwum-login-host__moved { display: block; width: 0; min-width: 100%; margin-top: 6px; color: var(--fwum-warn); }
   // on a phone the button on a line of its own, with room above it
   .fwum-narrow({
-    .fwum-login-host__outage .btn { display: block; margin-top: 7px; }
+    .fwum-login-host__outage > .btn { display: block; margin-top: 7px; }
   });
+  // the question in the button's place. Its words are at least as high as that button with the room above it, so that its
+  // own buttons stand below the place of the first one: a double click there ends in the words. For a finger 20 px more,
+  // as a browser gives a tap to a button up to 16 px away; any-pointer: a laptop with a touch screen, too
+  .fwum-login-host__question {
+    display: block; margin-top: 6px; padding: 2px 0; color: @fwum-text; // room for its focus ring under the sentence
+    > span { display: block; min-height: 40px; > span { display: block; } }
+    @media (any-pointer: coarse) { > span { min-height: 60px; } }
+    > .btn { margin: 7px 8px 0 0; }
+    &:focus { outline: none; }
+    &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; border-radius: 2px; }
+  }
   // the sentence about Uptime Monitor Pro: its link underlined, as in the hints; under a gap on a line of its own
   .fwum-pro a, table.dataTable td .fwum-pro a { text-decoration: underline; }
   .fwum-pro small { font-size: 0.85em; }
@@ -772,7 +795,8 @@
 .fwum-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .fwum-admin {
-  .fwum-table-wrap { overflow-x: auto; max-width: 100%; }
+  // with room for the focus rings at its edges, as on the uptime page
+  .fwum-table-wrap { overflow-x: auto; max-width: ~"calc(100% + 8px)"; margin: 0 -4px -4px; padding: 0 4px 4px; }
   // the status wraps (a one-sided failure makes it long), so Last check keeps its room; the dot stays with the first
   // word (.fwum-cell-label); short values never break
   .fwum-admin__status {
@@ -806,6 +830,13 @@
     .fwum-admin__name a { font-weight: normal; text-decoration: none; }
     .fwum-admin__name .fwum-icon-only { white-space: nowrap; }
     .fwum-admin__status { margin-top: 2px; }
+    // 24 px high for a finger, laid over the lines, which are no higher, and its ring at the letters
+    .fwum-admin__byhand .fwum-link-button {
+      position: relative;
+      &::after { content: ''; position: absolute; top: -6px; right: 0; bottom: -6px; left: 0; }
+    }
+    // the link in the line above it keeps all of its own height
+    .fwum-admin__byhand a { position: relative; z-index: 1; }
     .fwum-admin__meta { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 0.9em; }
   }
 }

@@ -169,8 +169,8 @@ final class CheckRunner
     }
 
     /**
-     * The CA file of the checks, as Matomo's own curl requests take it (core Http::configCurlCertificate at 5.0.0 and
-     * 6.0.0): [General] custom_cacert_pem when set (a TLS-inspecting proxy, an internal CA), else Matomo's bundled
+     * The CA file of the checks, as Matomo's own curl requests take it (core Http::configCurlCertificate at 5.12.0
+     * and 6.0.0): [General] custom_cacert_pem when set (a TLS-inspecting proxy, an internal CA), else Matomo's bundled
      * cacert.pem, so a server whose own trust store is missing or old still verifies; with the bundle a verification
      * that fails for a trust anchor problem (an issuer the bundle lacks, a self-signed certificate or root) is tried once
      * more with the server's trust store (TrustFile::secondTry()).

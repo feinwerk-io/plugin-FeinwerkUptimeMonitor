@@ -47,7 +47,7 @@ final class Prober
 
     /**
      * the response headers kept for the classifier (lower case): Matomo's tracker sends Access-Control-Allow-Credentials
-     * on every answer (core Tracker\Response::init, 5.0.0 to 6.0.0), also where a host hides its note on matomo.php
+     * on every answer (core Tracker\Response::init, 5.12.0 to 6.0.0), also where a host hides its note on matomo.php
      */
     public const KEPT_HEADERS = ['access-control-allow-credentials'];
     private const MAX_HEADER_VALUE = 64;

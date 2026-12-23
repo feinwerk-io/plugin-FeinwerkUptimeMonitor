@@ -97,7 +97,8 @@ final class LoginHostSuggestion
 
     /**
      * The login host of the settings when the latest check of the interface that could tell ended there, else null. The
-     * callers ask for super users only, while the interface's latest result is up.
+     * callers ask for super users only, while the interface's latest result is up; while it is down with unexpected content
+     * that check did not use the setting yet, or it would be up, and the next one does.
      */
     public static function inUse(): ?string
     {

@@ -9,10 +9,11 @@
   line in Matomo's row of the admin page.
   A host the settings do not name (getStatus suggestedLoginHost) is a question: is that the single
   sign-on of this Matomo? The one button saves the host shown here as the setting "Login host for
-  single sign-on", and the interface is checked at once; a refusal says why. It has no title: the
-  button goes after the click, and Matomo 5.0 would leave the tooltip on the screen, over what
-  stands there then. Then what to look at if it is not: a foreign page answers there. A setting
-  fixed in config.ini.php cannot be saved: the line to change, to copy, instead of the button.
+  single sign-on", and the interface is checked at once; a refusal says why. Then what to look at
+  if it is not: a foreign page answers there. A setting fixed in config.ini.php cannot be saved: the
+  line to change, to copy, instead of the button.
+  A host the settings name by now, but no check has used yet (pending, loginHostPending): the next
+  check does, with the button that checks at once (check); under it why that did not work (note).
   The login host of the settings while the interface is up through it (inUse, loginHostInUse): it
   says so under the interface's address, with the way to the setting, so a host confirmed by
   mistake stays visible.
@@ -25,6 +26,19 @@
         translate('FeinwerkUptimeMonitor_UiLoginHostInUse', host) }}</span>{{ ' ' }}<a
         :href="settingsUrl"
       >{{ translate('FeinwerkUptimeMonitor_SettingLoginHost') }}</a>
+    </template>
+    <template v-else-if="pending">
+      <span class="fwum-login-host__ask">{{
+        translate('FeinwerkUptimeMonitor_UiLoginHostPending', host) }}</span>{{ ' ' }}<button
+        type="button"
+        class="btn btn-outline"
+        :aria-disabled="checking ? 'true' : undefined"
+        @click="$emit('check')"
+      >{{ translate(checking ? 'FeinwerkUptimeMonitor_UiChecking'
+        : 'FeinwerkUptimeMonitor_UiCheckNow') }}</button>{{ ' ' }}<span
+        class="fwum-login-host__note"
+        role="status"
+      >{{ note }}</span>
     </template>
     <template v-else>
       <span class="fwum-login-host__ask">{{
@@ -54,11 +68,11 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { api } from './api';
-import { errorText } from './format';
-import { withinLimit } from './timeLimit';
+import { errorText, lostText } from './format';
+import { NO_ANSWER } from './timeLimit';
 import CopyChip from './CopyChip.vue';
 
 export default defineComponent({
@@ -71,16 +85,31 @@ export default defineComponent({
     headline: { type: Boolean, default: false },
     /** the settings name this host and the interface is up through it */
     inUse: { type: Boolean, default: false },
+    /** the settings name this host, and the next check of the interface uses it */
+    pending: { type: Boolean, default: false },
+    /** pending: a check runs */
+    checking: { type: Boolean, default: false },
+    /** pending: why the check its button asked for did not run; '' for nothing */
+    note: { type: String, default: '' },
     /** the setting is fixed in config.ini.php (ScreenProps loginHostFixed) */
     fixed: { type: Boolean, default: false },
     /** the plugin's settings */
     settingsUrl: { type: String, required: true },
+    /**
+     * the answer to "This is our login" was lost: asks for the screen's data anew and resolves with
+     * whether they name the host as saved (then the screen shows it); null: they did not come
+     */
+    afterLost: {
+      type: Function as PropType<(host: string) => Promise<boolean | null>>,
+      default: () => Promise.resolve(false),
+    },
   },
   /**
    * saved: with true when another run was going, so the next one checks the interface, and with the
-   * outage that only the missing host made (LoginHostOutage.vue), else null
+   * outage that only the missing host made (LoginHostOutage.vue), else null. check: pending, the
+   * button
    */
-  emits: ['saved'],
+  emits: ['saved', 'check'],
   data() {
     return {
       busy: false,
@@ -104,12 +133,21 @@ export default defineComponent({
       }
       this.busy = true;
       this.error = '';
-      withinLimit(api.setLoginHost(this.host)).then((answer) => {
+      const failed = (text: string) => {
+        this.error = text;
+        this.busy = false;
+      };
+      api.setLoginHost(this.host).then((answer) => {
         // still busy: the question goes once the screen has loaded again
         this.$emit('saved', answer.locked, answer.outage);
       }).catch((e: unknown) => {
-        this.error = errorText(e);
-        this.busy = false;
+        if (e !== NO_ANSWER) {
+          failed(errorText(e));
+          return undefined;
+        }
+        // it may be saved all the same: still busy until the data tell
+        return this.afterLost(this.host).then((done) => (done ? undefined
+          : failed(lostText(done))));
       });
     },
   },

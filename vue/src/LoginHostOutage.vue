@@ -4,16 +4,21 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The outage of Matomo's interface that only the missing login host made, for super users: one
-  button counts it as reachable. In the outage's row on Visitors > Uptime as long as the server
-  accepts it (getIncidents, clearable), after a short sentence; on the admin page, which has no
-  list, right after the login host was named (LoginHostLine.vue), with since when. It stands in a
-  live region (in a row it is one itself): why a click did not work is heard. Where the server no
-  longer accepts that outage, a sentence takes the button's place. There is no way back, so the
-  button takes no click that may have been meant for something else: none for a second after it
-  came, after it moved up or down on the page (a new row above it, a line more under the headline)
-  and after a click anywhere else, such as the first tap of two on "Show more" or on a link that
-  scrolls to the row.
+  The outage of Matomo's interface that only the missing login host made, for super users: a short
+  sentence and the button "Count as reachable". In the outage's row on Visitors > Uptime as long as
+  the server accepts it (getIncidents, clearable); on the admin page, which has no list, right after
+  the login host was named (LoginHostLine.vue), with since when. There is no way back, so the button
+  asks first, in the same place: how long, from when to when, Cancel and the same words again. The
+  focus goes to the question, not to one of its buttons, and those stand below the first one's
+  place: a second Enter, a key held down, a double click or a second tap on "Show more" counts
+  nothing. A question that no longer stands where it opened closes, whatever moved it (a row that
+  came in or went above it, a line at the top of the page): "Count as reachable" is never under a
+  finger that was tapping something else there. A click that only closed it so says that nothing was
+  changed (moved), until the next one. It all stands in a live region (in a row it is one itself):
+  why a click did not work is heard; the question is not, as the focus reads it. Where the server
+  no longer accepts that outage, a sentence takes the place of the question. A click whose answer is
+  lost may have counted it all the same: the screen asks for its data anew (afterLost), and only
+  where they show the outage as before does it say that the request did not go through.
 -->
 <template>
   <p
@@ -22,54 +27,99 @@
   >
     <span>{{ sentence }}</span>{{ ' ' }}<span
       v-if="gone"
-    >{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutageGone') }}</span><button
-      v-else
+    >{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutageGone') }}</span><span
+      v-else-if="asking"
+      ref="question"
+      class="fwum-login-host__question"
+      role="group"
+      tabindex="-1"
+      aria-live="off"
+      :aria-labelledby="questionId"
+      @keydown.esc.stop="cancel"
+    ><span :id="questionId">{{ question }}{{ ' ' }}<span>{{
+      translate('FeinwerkUptimeMonitor_UiNoWayBack') }}</span></span><button
+      type="button"
+      class="btn btn-outline btn-small"
+      :aria-disabled="busy ? 'true' : undefined"
+      @click="cancel"
+    >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button><button
       type="button"
       class="btn btn-outline btn-small"
       :aria-disabled="busy ? 'true' : undefined"
       @click="clear"
+    >{{ translate(busy ? 'FeinwerkUptimeMonitor_UiLoginHostOutageClearing'
+      : 'FeinwerkUptimeMonitor_UiLoginHostOutageClear') }}</button></span><button
+      v-else
+      ref="offer"
+      type="button"
+      class="btn btn-outline btn-small"
+      @click="ask"
     >{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutageClear') }}</button>
     <span
       v-if="error"
       class="fwum-login-host__error"
     >{{ error }}</span>
+    <span
+      v-if="moved"
+      class="fwum-login-host__moved"
+    >{{ translate('FeinwerkUptimeMonitor_UiLoginHostOutageMoved') }}</span>
   </p>
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { api } from './api';
-import { apiMessage, errorText } from './format';
-import { withinLimit } from './timeLimit';
-
-/** how long the button takes no click once it came or moved, or something else was clicked (ms) */
-const HOLD = 1000;
+import {
+  apiMessage, duration, errorText, lostText, timeSpan,
+} from './format';
+import { NO_ANSWER } from './timeLimit';
 
 export default defineComponent({
   props: {
     idIncident: { type: Number, required: true },
+    /** the outage's own start and end, whatever part of it the row shows */
+    start: { type: String, required: true },
+    end: { type: String, required: true },
     /** its start as this screen writes times; '' in its row, which names it */
     since: { type: String, default: '' },
     /** its address, where the row has others too (they keep their outage); '' where it has none */
     address: { type: String, default: '' },
+    language: { type: String, default: '' },
+    timezone: { type: String, default: '' },
+    /** the zone named after the times, on a screen whose times are not the website's */
+    zone: { type: String, default: '' },
+    /**
+     * the answer to "Count as reachable" was lost: asks for the screen's data anew and resolves
+     * with whether the outage counts as reachable (then the screen shows it); null: they did not
+     * come
+     */
+    afterLost: {
+      type: Function as PropType<(idIncident: number) => Promise<boolean | null>>,
+      required: true,
+    },
   },
   /**
    * cleared: counted as reachable, the screen's numbers are old; gone: no longer possible, the
-   * focused button is gone
+   * focused button is gone; left: all of it goes, with the focus in it
    */
-  emits: ['cleared', 'gone'],
+  emits: ['cleared', 'gone', 'left'],
   data() {
     return {
-      /** since when it takes no click for a second, on the clock that never jumps */
-      heldAt: performance.now(),
-      /** how far down the page it stands (px), however far that is scrolled */
-      top: 0,
-      changes: null as MutationObserver | null,
+      asking: false,
       busy: false,
-      /** the server takes this outage no more: more than an hour later, or the setting changed */
+      /**
+       * the server takes this outage no more: more than 24 hours later, another such outage ended
+       * since, or the setting changed
+       */
       gone: false,
       error: '',
+      /** the last click on "Count as reachable" only closed the question, which had moved */
+      moved: false,
+      /** where the question stood when it opened (standsAt) */
+      place: 0,
+      /** calls back when the height of the page around it changes, while the question is open */
+      watching: null as ResizeObserver | null,
     };
   },
   computed: {
@@ -80,72 +130,138 @@ export default defineComponent({
       return this.address ? translate('FeinwerkUptimeMonitor_UiLoginHostMissingOf', this.address)
         : translate('FeinwerkUptimeMonitor_UiLoginHostMissing');
     },
-  },
-  mounted() {
-    this.top = this.place();
-    this.changes = new MutationObserver(this.onChange);
-    this.changes.observe(document.body, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['class', 'style'],
-    });
-    document.addEventListener('click', this.onClick, true);
+    question(): string {
+      const seconds = (new Date(this.end).getTime() - new Date(this.start).getTime()) / 1000;
+      return translate(
+        'FeinwerkUptimeMonitor_UiLoginHostOutageQuestion',
+        duration(seconds, this.language),
+        timeSpan(this.start, this.end, this.language, this.timezone, this.zone),
+      );
+    },
+    questionId(): string {
+      return `fwum-count-${this.idIncident}`;
+    },
   },
   beforeUnmount() {
     this.stopWatching();
+    if (this.hasFocus()) {
+      this.$emit('left');
+    }
   },
   methods: {
     translate,
-    place(): number {
-      return Math.round((this.$el as Element).getBoundingClientRect().top
-        - document.body.getBoundingClientRect().top);
+    ask(): void {
+      this.asking = true;
+      this.moved = false;
+      // the second press of a double click may land beside the question, where a column became
+      // narrower with it: the focus stays in the question
+      document.addEventListener('mousedown', (e) => {
+        if (e.detail > 1) {
+          e.preventDefault();
+        }
+      }, { once: true, capture: true });
+      this.$nextTick(() => {
+        // the page stays where it is: scrolled, one of the buttons could come under the finger
+        this.focusOn('question');
+        this.place = this.standsAt();
+        this.watchPlace();
+      });
     },
-    /** something on the page changed: did it move the button? */
-    onChange(): void {
-      if (!(this.$el as Element).isConnected) {
-        this.stopWatching();
-        return;
-      }
-      const top = this.place();
-      if (top !== this.top) {
-        this.top = top;
-        this.heldAt = performance.now();
+    cancel(): void {
+      if (!this.busy) {
+        this.close();
+        this.$nextTick(() => this.focusOn('offer'));
       }
     },
-    onClick(event: Event): void {
-      if (!(this.$el as Element).contains(event.target as Node)) {
-        this.heldAt = performance.now();
+    close(): void {
+      this.stopWatching();
+      this.asking = false;
+      this.error = '';
+    },
+    /** where the question with its buttons ends on the page, however far that is scrolled */
+    standsAt(): number {
+      const question = this.$refs.question as HTMLElement | undefined;
+      return question ? question.getBoundingClientRect().bottom + window.scrollY : this.place;
+    },
+    /** closes a question that no longer stands where it opened; the focus only if it had it */
+    closeIfMoved(): boolean {
+      if (!this.asking || this.busy || Math.abs(this.standsAt() - this.place) < 1) {
+        return false;
+      }
+      const focused = this.hasFocus();
+      this.close();
+      if (focused) {
+        this.$nextTick(() => this.focusOn('offer'));
+      }
+      return true;
+    },
+    /**
+     * What comes or goes above the question changes the height of the page: called back before the
+     * next picture, so nobody sees the question at its new place. A click asks once more (clear):
+     * what moves the whole page, such as a message of Matomo's, does not change its height.
+     */
+    watchPlace(): void {
+      const page = (this.$el as HTMLElement).closest('.fwum-page, .fwum-admin');
+      if (page && typeof ResizeObserver !== 'undefined') {
+        this.watching = new ResizeObserver(() => this.closeIfMoved());
+        this.watching.observe(page);
       }
     },
     stopWatching(): void {
-      if (this.changes) {
-        this.changes.disconnect();
+      if (this.watching) {
+        this.watching.disconnect();
+        this.watching = null;
       }
-      document.removeEventListener('click', this.onClick, true);
+    },
+    hasFocus(): boolean {
+      return (this.$el as HTMLElement).contains(document.activeElement);
+    },
+    focusOn(name: string): void {
+      const element = this.$refs[name] as HTMLElement | undefined;
+      if (element) {
+        element.focus({ preventScroll: true });
+      }
     },
     clear(): void {
       // aria-disabled keeps the focus on the button
-      if (this.busy || performance.now() - this.heldAt < HOLD) {
+      if (this.busy) {
+        return;
+      }
+      this.moved = this.closeIfMoved();
+      if (this.moved) {
         return;
       }
       this.busy = true;
       this.error = '';
-      withinLimit(api.clearLoginHostOutage(this.idIncident)).then((answer) => {
+      api.clearLoginHostOutage(this.idIncident).then((answer) => {
         if (answer.locked) {
           throw new Error(translate('FeinwerkUptimeMonitor_UiCheckBusy'));
         }
         this.$emit('cleared');
       }).catch((e: unknown) => {
-        this.busy = false;
+        if (e === NO_ANSWER) {
+          // still busy until the data tell
+          return this.afterLost(this.idIncident).then((done) => (done ? undefined
+            : this.failed(lostText(done))));
+        }
         // the API names the parameter it refuses, in every language; any other error may pass
         if (apiMessage(e).includes('idIncident')) {
+          this.busy = false;
+          this.stopWatching();
           this.gone = true;
           this.$emit('gone');
-          return;
+          return undefined;
         }
-        this.error = errorText(e);
+        return this.failed(errorText(e));
+      });
+    },
+    /** nothing was counted, or nobody knows: why, and the question with its buttons again */
+    failed(reason: string): void {
+      this.busy = false;
+      this.error = reason;
+      this.$nextTick(() => {
+        // the reason makes the table's column wider, so the question's own words wrap anew
+        this.place = this.standsAt();
       });
     },
   },

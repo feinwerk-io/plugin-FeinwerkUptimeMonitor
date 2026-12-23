@@ -18,13 +18,13 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Input\LoginHost;
  */
 final class ResponseClassifier
 {
-    /** Matomo's answer to a GET of matomo.php without parameters (core/Tracker/Response.php, 5.0.0 and 6.0.0). */
+    /** Matomo's answer to a GET of matomo.php without parameters (core/Tracker/Response.php, 5.12.0 and 6.0.0). */
     public const MARKER_TRACKER = 'This resource is part of Matomo';
 
     /** In every build of matomo.js and piwik.js, also when a tracking proxy passes it on. */
     public const MARKER_JS = 'getAsyncTracker';
 
-    /** Matomo's login form (plugins/Login templates, 5.0.0 and 6.0.0). */
+    /** Matomo's login form (plugins/Login templates, 5.12.0 and 6.0.0). */
     public const MARKER_LOGIN = 'name="form_login"';
 
     /** Body of Matomo's tracking proxy when it cannot fetch matomo.js from Matomo (it still answers 200). */
@@ -156,7 +156,7 @@ final class ResponseClassifier
     /**
      * Matomo's tracker with its note hidden: some hosts answer a GET of matomo.php without parameters with HTTP 200 and
      * an empty body (a plugin or a server rule), while tracking works. Such an answer still carries the header Matomo's
-     * tracker sends on every answer (core Tracker\Response::init, 5.0.0 to 6.0.0: Access-Control-Allow-Credentials:
+     * tracker sends on every answer (core Tracker\Response::init, 5.12.0 to 6.0.0: Access-Control-Allow-Credentials:
      * true); an empty answer without it comes from something else and stays unexpected content.
      */
     private static function emptyTrackerAnswer(ProbeResponse $response): bool

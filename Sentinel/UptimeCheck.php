@@ -15,6 +15,7 @@ use Piwik\Plugins\FeinwerkSentinel\Check\CheckContext;
 use Piwik\Plugins\FeinwerkSentinel\Check\CheckResult;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
+use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 
 /**
  * Base of the checks this plugin adds to Feinwerk Sentinel (shared interface `FeinwerkSentinel.registerChecks`). Uses
@@ -50,6 +51,29 @@ abstract class UptimeCheck implements Check
     public function getDescriptionKey(): string
     {
         return 'FeinwerkUptimeMonitor_Check' . $this->getId() . 'Description';
+    }
+
+    /**
+     * Who sends the alarms of a check that stays silent while a source from outside sends its own (StateCache::proAlerts()),
+     * for Feinwerk Sentinel's page of the checks: a finished sentence in the user's language and the page of that source's
+     * settings, for users who may open it (admin access to at least one website). null: Sentinel sends them. Display only.
+     * Asks the source itself, not the data of a check run: the page of the checks needs nothing else of it.
+     *
+     * @return array{text: string, url: ?string, label: ?string}|null url: a page of this Matomo ("index.php?...")
+     */
+    protected function sentByOutside(): ?array
+    {
+        $source = ExternalResults::activeSource(time());
+        if (!StateCache::sendsAlerts($source)) {
+            return null;
+        }
+        $url = Piwik::isUserHasSomeAdminAccess() ? $source['settingsUrl'] : null;
+
+        return [
+            'text' => $this->translate('FeinwerkUptimeMonitor_SentinelSentBy'),
+            'url' => $url,
+            'label' => $url !== null ? $this->translate('FeinwerkUptimeMonitor_UiOutsideSettings') : null,
+        ];
     }
 
     protected function cache(CheckContext $context): StateCache

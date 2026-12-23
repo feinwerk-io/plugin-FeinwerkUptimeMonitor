@@ -51,8 +51,8 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     /**
      * The inline help of the setting "Tracker address" when the tracker or the JavaScript tracker was set by hand in
      * the check targets: one line per address, which kind is set by hand (the setting is not used for it), and the link
-     * "Use the setting again" to its reset question on the admin page. HTML, as Matomo shows inline help (sanitized,
-     * from 5.0.0 on). Only the plugin's own texts and a fixed link go in, never the address itself: Matomo's JSON
+     * "Use the setting again" to its reset question on the admin page. HTML, as Matomo shows inline help,
+     * sanitized. Only the plugin's own texts and a fixed link go in, never the address itself: Matomo's JSON
      * answer decodes HTML entities before the browser reads the HTML, so an escaped address (one a website's HTML can
      * suggest) would arrive as markup. The address shows in the check targets. Null without such an address. Matomo
      * builds the field only for the settings form and for saving, so the queries cost nothing elsewhere.

@@ -10,7 +10,7 @@ import {
   Incident, LoginOutage, SeriesPoint, SiteOverview, Status, Suggestion, TargetRow, Timeline,
   UptimeRow,
 } from './types';
-import { ANSWER_LIMIT } from './timeLimit';
+import { ANSWER_LIMIT, withinLimit } from './timeLimit';
 
 const MODULE = 'FeinwerkUptimeMonitor';
 
@@ -82,12 +82,17 @@ function getQuietly<T>(method: string, params: Record<string, unknown>): Promise
 }
 
 /** Changes report their error in place (panel, Check now): no second toast by Matomo. */
-function post<T>(method: string, params: Record<string, unknown>): Promise<T> {
+function send<T>(method: string, params: Record<string, unknown>): Promise<T> {
   inFlight.clear();
   return AjaxHelper.fetch<T>(
     { method: `${MODULE}.${method}` },
     { postParams: params, createErrorNotification: false },
   ).finally(() => inFlight.clear());
+}
+
+/** A change whose answer never comes fails after ANSWER_LIMIT: its button is there again. */
+function post<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return withinLimit(send<T>(method, params));
 }
 
 export const api = {
@@ -219,7 +224,8 @@ export const api = {
   clearLoginHostOutage(idIncident: number): Promise<{ cleared: boolean; locked: boolean }> {
     return post('clearLoginHostOutage', { idIncident });
   },
+  /** without the limit: a check may take longer, so who waits for it sets one (withinLimit) */
   checkNow(idSite: number): Promise<{ locked: boolean }> {
-    return post('checkNow', { idSite });
+    return send('checkNow', { idSite });
   },
 };

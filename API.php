@@ -134,9 +134,18 @@ class API extends \Piwik\Plugin\API
      *               is Matomo's single sign-on, and setLoginHost with this host makes the interface count as reachable
      *               there. It can also be a foreign page, e.g. of a hijacked or parked domain, so ask a person who knows
      *               the sign-in page first; the plugin never saves it by itself),
+     *               loginHostPending: string|null (idSite 0 and super users only, else null: the setting "Login host for
+     *               single sign-on" while Matomo's interface still reads down with error content only because its latest
+     *               check ended on that host before the setting named it. The next check uses the setting; checkNow with
+     *               idSite 0 does it at once. null again after that check, whatever it finds),
      *               loginHostInUse: string|null (idSite 0 and super users only, else null: the setting "Login host for
      *               single sign-on" while Matomo's interface counts as up because its latest check ended there; null while
-     *               Matomo's own login page answered)};
+     *               Matomo's own login page answered),
+     *               loginHostOutage: {idIncident: int, start: ISO time, end: ISO time}|null (idSite 0 and super users only,
+     *               else null: the outage of the interface that only the missing login host explains, while
+     *               clearLoginHostOutage can count it as reachable, i.e. for 24 hours after the check run that ended it or
+     *               until a second such outage ends. The one that getIncidents marks with clearable true and setLoginHost
+     *               names as outage)};
      *               State = {outcome: up|down|not_checkable, error: string|null (dns, connect, tls, timeout, blocked,
      *               protocol, proxy, http_status, content, redirect, maintenance, tracking_off, stale_container),
      *               note: protected|too_large|php_disabled|internet_off|needs_intl|https_redirect|https_only|ipv4_tls|
@@ -173,7 +182,8 @@ class API extends \Piwik\Plugin\API
         $report = new UptimeReport();
         $targets = $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess(), NoteAccess::forSite($idSite));
         // where Matomo's interface sends people to sign in: for super users only
-        $loginHosts = $idSite === 0 && Piwik::hasUserSuperUserAccess() ? $report->loginHosts($targets) : ['suggested' => null, 'inUse' => null];
+        $ofMatomo = $idSite === 0 && Piwik::hasUserSuperUserAccess();
+        $loginHosts = $ofMatomo ? $report->loginHosts($targets) : ['suggested' => null, 'pending' => null, 'inUse' => null];
 
         return [
             'targets' => $targets,
@@ -187,7 +197,9 @@ class API extends \Piwik\Plugin\API
             // the server's cron: super users only (the same state as the cron hints of the screens)
             'cron' => Piwik::hasUserSuperUserAccess() ? $this->cron() : null,
             'suggestedLoginHost' => $loginHosts['suggested'],
+            'loginHostPending' => $loginHosts['pending'],
             'loginHostInUse' => $loginHosts['inUse'],
+            'loginHostOutage' => $ofMatomo ? LoginHostOutage::named(time()) : null,
         ];
     }
 
@@ -392,7 +404,8 @@ class API extends \Piwik\Plugin\API
      * A row of type "cleared" was no outage: Matomo's interface sent visitors to its sign-in page on another host, which
      * the settings did not name yet, and a super user counted that time as reachable (clearLoginHostOutage). It keeps its
      * start and end and counts nowhere: leave it out when you count outages or add up downtime. While that call
-     * accepts an outage, for an hour after the check run that ended it, the outage has clearable true for super users.
+     * accepts an outage, for 24 hours after the check run that ended it or until a second such outage ends, the outage has
+     * clearable true for super users.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance
      * @param string $period day|week|month|year|range
@@ -413,8 +426,9 @@ class API extends \Piwik\Plugin\API
      *               "HTTP 500"), failedChecks: int, clearable: bool (true for at most one outage, only for super users and
      *               only with idSite 0: every failed check of it ended on the host that the setting "Login host for
      *               single sign-on" did not name yet, and clearLoginHostOutage counts it as reachable; from the check run
-     *               that ended it, once the setting named that host, for an hour, while the setting still names it and no
-     *               results checked from outside are active; false for everyone else and every other row)}
+     *               that ended it, once the setting named that host, for 24 hours or until a second such outage ends, while
+     *               the setting still names it and no results checked from outside are active; false for everyone else and
+     *               every other row)}
      */
     public function getIncidents($idSite, $period, $date, $state = 'all', $limit = 100, $source = 'all', $timezoneOf = 0)
     {
@@ -702,10 +716,11 @@ class API extends \Piwik\Plugin\API
      *               targetKey ui, tracker and js; empty while locked), outage: {idIncident: int, start: ISO time, end: ISO
      *               time}|null (the outage of the interface that the missing login host explains, because every failed
      *               check of it ended on this host: getIncidents gives it clearable true, and clearLoginHostOutage counts it
-     *               as reachable. The check run that ends it names it, this call's or any other, for an hour, and every call
-     *               within that hour gives it again while it is not cleared and the setting names the same host. null when
-     *               there was none, when the run that ends it is still to come (locked), when one of its failed checks ended
-     *               anywhere else, e.g. with an error of Matomo's own, and while results checked from outside are active)}
+     *               as reachable. The check run that ends it names it, this call's or any other, for 24 hours or until a
+     *               second such outage ends, and every call until then gives it again while it is not cleared and the
+     *               setting names the same host. null when there was none, when the run that ends it is still to come
+     *               (locked), when one of its failed checks ended anywhere else, e.g. with an error of Matomo's own, and
+     *               while results checked from outside are active)}
      */
     public function setLoginHost($host)
     {
@@ -744,10 +759,11 @@ class API extends \Piwik\Plugin\API
      * days stay without a value for the time of the outage; only what the next check run counts anew from the single checks
      * gets them: the last two hours and a day that is not over yet.
      *
-     * @param int $idIncident the idIncident of that outage, within an hour of the check run that ended it, while the setting
-     *                        still names that login host and no results checked from outside are active; any other outage is
-     *                        refused with HTTP 400 naming 'idIncident' (super users only). One that is cleared already stays
-     *                        as it is.
+     * @param int $idIncident the idIncident of that outage, within 24 hours of the check run that ended it, while no second
+     *                        such outage has ended since (only the latest one can be cleared), the setting still names that
+     *                        login host and no results checked from outside are active; any other outage is refused with
+     *                        HTTP 400 naming 'idIncident' (super users only). One that is cleared already stays as it is, so
+     *                        the call may be repeated when its answer was lost.
      * @return array {cleared: bool, locked: bool (another check run is going: nothing was changed, call again in a minute)}
      */
     public function clearLoginHostOutage($idIncident)
@@ -755,7 +771,7 @@ class API extends \Piwik\Plugin\API
         Piwik::checkUserHasSuperUserAccess();
         $idIncident = $this->wholeNumber('idIncident', $idIncident, 1, PHP_INT_MAX);
         if (!LoginHostOutage::isOffered($idIncident, time())) {
-            throw $this->badParameter(new InvalidParameter('idIncident', (string) $idIncident, ['the idIncident of the outage with clearable true in getIncidents, also named by setLoginHost, within an hour and while the setting still names that login host and no results from outside are active']));
+            throw $this->badParameter(new InvalidParameter('idIncident', (string) $idIncident, ['the idIncident of the outage with clearable true in getIncidents, also named by setLoginHost, within 24 hours and while the setting still names that login host and no results from outside are active']));
         }
         $lock = new RunLock();
         if (!$lock->acquire(CheckRunner::LOCK_MARGIN)) {
@@ -1127,7 +1143,7 @@ class API extends \Piwik\Plugin\API
 
     /**
      * HTTP 400 with the message for scripts and AI clients. Matomo's own Ajax calls (force_api_session=1) keep
-     * HTTP 200: Matomo 5.0 to 6.0 replace the message of any error status there with "Something went wrong".
+     * HTTP 200: Matomo 5 and 6 replace the message of any error status there with "Something went wrong".
      */
     private function error(string $message, ?\Throwable $previous = null, int $code = 400): \Exception
     {

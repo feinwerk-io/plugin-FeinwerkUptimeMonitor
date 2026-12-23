@@ -12,8 +12,8 @@ namespace Piwik\Plugins\FeinwerkUptimeMonitor\Input;
 use Piwik\Http\HttpCodeException;
 
 /**
- * Bad input to an API method: Matomo answers with HTTP 400 and the message. An own class because core's
- * BadRequestException drops its code on Matomo 5.0.0, the floor of this plugin (the answer would stay HTTP 200 there).
+ * Bad input to an API method: Matomo answers with HTTP 400 (or the given code) and the message. An own class because
+ * core's BadRequestException takes no previous exception: with it Matomo's log names the original error as well.
  */
 final class BadRequest extends \Exception implements HttpCodeException
 {

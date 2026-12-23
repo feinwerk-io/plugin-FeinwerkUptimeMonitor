@@ -16,8 +16,8 @@
     v-if="trialWords"
     class="fwum-pro"
   >{{ words.before }}{{ words.link }}{{ words.after }}{{ ' ' }}<a
-    :href="trial.url"
-  >{{ trialWords }}</a><small v-if="trial.price">{{ price }}</small>.</span>
+    :href="trialUrl"
+  >{{ trialWords }}</a><small v-if="price">{{ price }}</small>.</span>
   <span
     v-else
     class="fwum-pro"
@@ -45,8 +45,12 @@ export default defineComponent({
     trialWords(): string {
       return this.trial ? trialText(this.trial.days, false) : '';
     },
+    trialUrl(): string {
+      return this.trial?.url || '';
+    },
+    /** '' without one */
     price(): string {
-      return this.trial ? ` (${priceText(this.trial.price)})` : '';
+      return this.trial?.price ? ` (${priceText(this.trial.price)})` : '';
     },
     /** the sentence around its link words (%1$s ... %2$s) */
     words(): { before: string; link: string; after: string } {

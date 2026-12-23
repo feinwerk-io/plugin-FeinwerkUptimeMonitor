@@ -129,7 +129,7 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     }
 
     /**
-     * The tracker's database connection if this request already opened one, else null (Matomo 5.0 to 6 keep it in the
+     * The tracker's database connection if this request already opened one, else null (Matomo 5 and 6 keep it in the
      * private static Tracker::$db; Tracker::isDatabaseConnected() needs a Tracker instance).
      */
     private static function connectedTrackerDb()

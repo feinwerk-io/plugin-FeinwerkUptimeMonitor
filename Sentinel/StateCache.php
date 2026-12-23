@@ -118,6 +118,15 @@ final class StateCache
         return $this->data['proAlerts'] ?? false;
     }
 
+    /**
+     * @param array|null $source ExternalResults::activeSource(): the source that delivers results now, or null
+     * @phpstan-assert-if-true array{settingsUrl: ?string} $source
+     */
+    public static function sendsAlerts(?array $source): bool
+    {
+        return $source !== null && ($source['alerts'] ?? false) === true;
+    }
+
     private static function load(): array
     {
         $now = time();
@@ -158,7 +167,7 @@ final class StateCache
             'processing' => $proc,
             'endpointMedian' => $endpoint,
             'proActive' => $active !== null,
-            'proAlerts' => $active !== null && ($active['alerts'] ?? false) === true,
+            'proAlerts' => self::sendsAlerts($active),
         ];
     }
 }

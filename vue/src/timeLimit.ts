@@ -12,13 +12,19 @@
 export const ANSWER_LIMIT = 60000;
 
 /**
- * The request's answer, or a failure after ANSWER_LIMIT: Matomo's AjaxHelper neither resolves nor
+ * The failure of a request that was not answered within ANSWER_LIMIT. Its message is empty: a
+ * request that did not go through (errorText); the server may have done it all the same
+ */
+export const NO_ANSWER = new Error('');
+
+/**
+ * The request's answer, or NO_ANSWER after ANSWER_LIMIT: Matomo's AjaxHelper neither resolves nor
  * rejects a request whose connection was lost or that Matomo aborted, so whoever waits for one
- * alone would wait for good. The message is empty: a request that did not go through (errorText).
+ * alone would wait for good.
  */
 export function withinLimit<T>(request: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('')), ANSWER_LIMIT);
+    const timer = window.setTimeout(() => reject(NO_ANSWER), ANSWER_LIMIT);
     request.then(resolve, reject).finally(() => window.clearTimeout(timer));
   });
 }

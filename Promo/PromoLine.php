@@ -71,6 +71,8 @@ final class PromoLine
         'capi' => [
             'title' => 'FeinwerkUptimeMonitor_PromoCapiTitle',
             'text' => 'FeinwerkUptimeMonitor_PromoCapiText',
+            // the dashboard card has room for two or three short lines (PromoCard::fromLine())
+            'card' => 'FeinwerkUptimeMonitor_PaidPluginConversionsApiCard',
             'link' => 'FeinwerkUptimeMonitor_PromoCapiLink',
             'urls' => [
                 'de' => 'https://plugins.feinwerk.io/de/plugins/FeinwerkConversionsApi',

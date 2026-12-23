@@ -37,6 +37,23 @@ export const CRON_HASH = `#/${CRON_ROW}`;
  */
 export const RESET_HASH = '#/fwum-reset-';
 
+/**
+ * The outage a click leads to on another date of Visitors > Uptime: Matomo builds the page anew for
+ * every date, so it is kept here until a page has its data.
+ */
+let awaited = { idIncident: 0, date: '' };
+
+export function awaitOutage(idIncident: number, date: string): void {
+  awaited = { idIncident, date };
+}
+
+/** the outage to show on the page of this day, once; 0: none, or the page shows another date */
+export function awaitedOutage(period: { period: string; date: string }): number {
+  const { idIncident, date } = awaited;
+  awaited = { idIncident: 0, date: '' };
+  return period.period === 'day' && period.date === date ? idIncident : 0;
+}
+
 /** the kind a hash of RESET_HASH names, '' for any other hash */
 export function resetKindOf(hash: string): string {
   const kind = hash.indexOf(RESET_HASH) === 0 ? hash.slice(RESET_HASH.length) : '';

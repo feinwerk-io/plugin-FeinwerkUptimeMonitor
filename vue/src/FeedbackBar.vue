@@ -14,12 +14,14 @@
        link at the end. Where only a scrap of the question would be left, a short one takes its
        place and the link shows its icon only (is-narrow, feedback.less); screen readers keep the
        whole question and the word. After a vote the thanks takes the place of question and
-       thumbs -->
+       thumbs; after a thumb down it ends with the link to the support, which replaces the one
+       beside it and stays alone where both have no room. Its title is for what the row cuts: a
+       tooltip that opens by itself under a pointer that has just voted is in the way -->
   <div
     v-if="feedback.enabled || feedback.supportUrl"
     ref="bar"
     class="fwum-feedback"
-    :class="{ 'is-voted': vote !== '', 'is-narrow': narrow }"
+    :class="{ 'is-voted': vote !== '', 'is-narrow': narrow, 'has-write-link': writes }"
   >
     <template v-if="feedback.enabled">
       <span
@@ -35,9 +37,10 @@
       <button
         v-for="choice in choices"
         :key="choice"
+        ref="thumbs"
         type="button"
         class="fwum-feedback__thumb"
-        :title="label(choice)"
+        :title="vote === '' ? label(choice) : undefined"
         :aria-label="label(choice)"
         :aria-pressed="vote === choice ? 'true' : 'false'"
         :disabled="vote !== ''"
@@ -59,11 +62,21 @@
         ref="thanks"
         class="fwum-feedback__thanks"
         role="status"
-        :title="thanks || undefined"
-      >{{ thanks }}</span>
+        :title="(narrow && thanks) || undefined"
+      ><template v-if="writes"><span class="fwum-feedback__lead">{{
+        tr('FeedbackThanksDown') }}{{ ' ' }}</span><a
+          ref="write"
+          class="fwum-feedback__write"
+          :href="feedback.supportUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="tr('SupportTitle')"
+        >{{ tr('FeedbackThanksDownLink') }}</a></template><template
+          v-else
+        >{{ thanks }}</template></span>
     </template>
     <a
-      v-if="feedback.supportUrl"
+      v-if="feedback.supportUrl && !writes"
       ref="support"
       class="fwum-feedback__support"
       :href="feedback.supportUrl"
@@ -151,9 +164,12 @@ export default defineComponent({
       if (this.vote === '') {
         return '';
       }
-      // the one after a thumb down points to the support link beside it
-      return this.vote === 'up' || !this.feedback.supportUrl ? this.tr('FeedbackThanks')
-        : this.tr('FeedbackThanksDown');
+      return this.writes ? `${this.tr('FeedbackThanksDown')} ${this.tr('FeedbackThanksDownLink')}`
+        : this.tr('FeedbackThanks');
+    },
+    /** after a thumb down the thanks asks what is missing and ends with the link to write it */
+    writes(): boolean {
+      return this.vote === 'down' && !!this.feedback.supportUrl;
     },
   },
   watch: {
@@ -178,9 +194,9 @@ export default defineComponent({
   methods: {
     /**
      * Where the question has less than ROOM and is cut, the short one takes its place and the word
-     * "Support" goes. The thanks has no short form, and after a thumb down its end points to the
-     * support: there the word goes as soon as it is cut. Measured with the word there; a hidden row
-     * has no width and stays as it is until it appears.
+     * "Support" goes. After a vote it goes as soon as the thanks is cut; after a thumb down the
+     * link in it stays alone then. Measured with all the words there; a hidden row has no width
+     * and stays as it is until it appears.
      */
     fit(): void {
       this.narrow = false;
@@ -197,14 +213,31 @@ export default defineComponent({
     label(choice: Vote): string {
       return choice === 'up' ? this.tr('FeedbackYes') : this.tr('FeedbackNo');
     },
+    /**
+     * Matomo's tooltip closes when the pointer or the focus leaves its element. A thumb that a
+     * finger has just tapped goes without either, and its tooltip would stay over the page.
+     */
+    closeTooltips(): void {
+      const left = { bubbles: true, relatedTarget: document.body };
+      (this.$refs.thumbs as HTMLElement[]).forEach((thumb) => {
+        thumb.dispatchEvent(new MouseEvent('mouseout', left));
+        thumb.dispatchEvent(new FocusEvent('focusout', left));
+      });
+    },
     send(vote: Vote, event: MouseEvent) {
+      // before the thumbs go: a closing tooltip gives the title back
+      this.closeTooltips();
       this.vote = vote;
-      // the thumb is gone: whoever voted by keyboard goes on at the support link, not at the top of
-      // the page. A click by keyboard counts no mouse clicks, one by a screen reader
-      // has no pointer
-      const support = this.$refs.support as HTMLElement | undefined;
-      if (support && (event.detail === 0 || (event as PointerEvent).pointerType === '')) {
-        support.focus({ preventScroll: true });
+      // the thumb is gone: whoever voted by keyboard goes on at the link to the support, not at the
+      // top of the page. A click by keyboard counts no mouse clicks, one by a screen reader has no
+      // pointer
+      if (event.detail === 0 || (event as PointerEvent).pointerType === '') {
+        this.$nextTick(() => {
+          const link = (this.$refs.write || this.$refs.support) as HTMLElement | undefined;
+          if (link) {
+            link.focus({ preventScroll: true });
+          }
+        });
       }
       try {
         const stored = { version: this.feedback.version, vote };

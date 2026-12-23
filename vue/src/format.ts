@@ -272,6 +272,41 @@ export function dayKey(iso: string, timezone = ''): string {
 }
 
 /**
+ * From when to when, in the website's timezone: "Dec 22, 2026, 2:05 PM to 2:32 PM", over midnight
+ * with both dates. Each date and each time stays whole on its line. zone: named at the end, as is a
+ * fixed offset ("..., UTC").
+ */
+export function timeSpan(
+  start: string,
+  end: string,
+  language: string,
+  timezone = '',
+  zone = '',
+): string {
+  const at = (iso: string, options: Intl.DateTimeFormatOptions) => keepParts(formatIn(
+    iso,
+    language,
+    timezone,
+    options,
+  ));
+  const day: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
+  const time: Intl.DateTimeFormatOptions = { timeStyle: 'short' };
+  const label = zone || zoneOf(timezone).label || '';
+  const span = dayKey(start, timezone) === dayKey(end, timezone)
+    ? `${at(start, day)}, ${translate(
+      'FeinwerkUptimeMonitor_UiTimeSpan',
+      at(start, time),
+      at(end, time),
+    )}`
+    : translate(
+      'FeinwerkUptimeMonitor_UiDateSpan',
+      `${at(start, day)}, ${at(start, time)}`,
+      `${at(end, day)}, ${at(end, time)}`,
+    );
+  return label ? `${span}, ${label}` : span;
+}
+
+/**
  * A UTC day: "Nov 24", and "Nov 24 (UTC day)" where it is not the website's own day, because its
  * midnight is not the website's
  */
@@ -559,9 +594,32 @@ export function apiMessage(e: unknown): string {
   return box.value;
 }
 
+/**
+ * The API refused a check because it ran within the last minute (checkNow): told by its text, in
+ * the user's language as here, whatever number of seconds it names, as Matomo's requests pass on
+ * nothing else of an error
+ */
+export function checkedJustNow(e: unknown): boolean {
+  const mark = '\u0001';
+  const [before, after = ''] = translate('FeinwerkUptimeMonitor_ErrorCheckNowTooSoon', mark).split(mark);
+  const message = apiMessage(e);
+  return message.length > before.length + after.length
+    && message.startsWith(before) && message.endsWith(after);
+}
+
 /** A failed request: the API's own (translated) message as text, or ours when it failed. */
 export function errorText(e: unknown): string {
   return apiMessage(e) || translate('FeinwerkUptimeMonitor_UiRequestFailed');
+}
+
+/**
+ * Why a click brought nothing whose answer was lost (NO_ANSWER), once its screen asked for the data
+ * anew: they show that nothing was changed (false), or they did not come either (null), and nobody
+ * knows whether it was
+ */
+export function lostText(done: false | null): string {
+  return translate(done === null ? 'FeinwerkUptimeMonitor_UiLoadFailed'
+    : 'FeinwerkUptimeMonitor_UiRequestFailed');
 }
 
 /**

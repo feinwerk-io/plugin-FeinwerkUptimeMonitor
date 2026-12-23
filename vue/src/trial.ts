@@ -23,12 +23,20 @@ export function priceText(price: string | undefined): string {
 /**
  * The free trial of a paid plugin in the notes about it, "Try it free for 30 days, no payment
  * details"; '' without one. Only a super user can start a trial, in Matomo: a note whose link leads
- * to the store page instead (external: an admin of a website) says that the super user can.
+ * to the store page instead (external: an admin of a website) says that the super user can; short:
+ * in the dashboard card.
  */
-export function trialText(days: string | undefined, external: boolean | undefined): string {
+export function trialText(
+  days: string | undefined,
+  external: boolean | undefined,
+  short = false,
+): string {
   if (!days) {
     return '';
   }
-  return translate(external === false ? 'FeinwerkUptimeMonitor_PremiumTrial'
+  if (external === false) {
+    return translate('FeinwerkUptimeMonitor_PremiumTrial', days);
+  }
+  return translate(short ? 'FeinwerkUptimeMonitor_PremiumTrialAdminShort'
     : 'FeinwerkUptimeMonitor_PremiumTrialAdmin', days);
 }

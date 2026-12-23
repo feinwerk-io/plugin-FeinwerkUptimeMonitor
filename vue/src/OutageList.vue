@@ -14,8 +14,8 @@
   server and from outside"). In a longer period the start leads to its day (dayLink). Under the
   newest gap super users may read that Uptime Monitor Pro sees such a time from outside (ProLine).
   The outage of the interface that only the missing login host made says so in its row, with the
-  button that counts it as reachable (LoginHostOutage.vue), as long as the server accepts that; then
-  it stays as a muted row, and its cause says so.
+  button that counts it as reachable after a question (LoginHostOutage.vue), as long as the server
+  accepts that; then it stays as a muted row, and its cause says so.
 -->
 <template>
   <div class="fwum-outages">
@@ -91,9 +91,15 @@
           class="fwum-outages__login"
           role="status"
           :id-incident="row.clearable"
+          :start="offered(row).start"
+          :end="offered(row).end"
           :address="clearedAlone(row)"
+          :language="language"
+          :timezone="timezone"
+          :after-lost="afterLostClear"
           @cleared="$emit('cleared', row.clearable)"
           @gone="$emit('gone', row.clearable)"
+          @left="$emit('left', row.clearable)"
         />
       </li>
     </ul>
@@ -167,9 +173,15 @@
                 class="fwum-outages__login"
                 role="status"
                 :id-incident="row.clearable"
+                :start="offered(row).start"
+                :end="offered(row).end"
                 :address="clearedAlone(row)"
+                :language="language"
+                :timezone="timezone"
+                :after-lost="afterLostClear"
                 @cleared="$emit('cleared', row.clearable)"
                 @gone="$emit('gone', row.clearable)"
+                @left="$emit('left', row.clearable)"
               />
             </td>
           </tr>
@@ -184,6 +196,11 @@
       @click="$emit('more')"
     >{{ translate(loadingMore ? 'FeinwerkUptimeMonitor_UiLoading'
       : 'FeinwerkUptimeMonitor_UiShowMore') }}</button>
+    <p
+      v-if="moreError"
+      class="fwum-inline-error"
+      role="alert"
+    >{{ moreError }}</p>
   </div>
 </template>
 
@@ -225,6 +242,8 @@ export default defineComponent({
     /** "Show more" can show or load more */
     canShowMore: { type: Boolean, default: false },
     loadingMore: { type: Boolean, default: false },
+    /** why "Show more" brought nothing; '' for nothing */
+    moreError: { type: String, default: '' },
     /** the page is narrow (UptimePage's own width): the outages as a list */
     narrow: { type: Boolean, default: false },
     /** nothing was measured in the period: no outages say nothing */
@@ -242,11 +261,17 @@ export default defineComponent({
     proTrial: { type: Object as PropType<ProTrial|null>, default: null },
     /** the page itself, for super users: a row may offer to count its outage as reachable */
     offersClear: { type: Boolean, default: false },
+    /** what follows when the answer to that click was lost (LoginHostOutage, afterLost) */
+    afterLostClear: {
+      type: Function as PropType<(idIncident: number) => Promise<boolean | null>>,
+      default: () => Promise.resolve(false),
+    },
   },
   /**
-   * cleared, gone: the outage (its id) counts as reachable now, or no longer can (LoginHostOutage)
+   * cleared, gone: the outage (its id) counts as reachable now, or no longer can; left: its button
+   * or question goes from the row and had the focus (LoginHostOutage)
    */
-  emits: ['more', 'cleared', 'gone'],
+  emits: ['more', 'cleared', 'gone', 'left'],
   computed: {
     /** "20 of 57" above a cut list */
     countText(): string {
@@ -297,6 +322,11 @@ export default defineComponent({
       const names = listOf(targets.map((t) => this.names[t.key] || t.key), this.language);
       return row.group === 'matomo'
         ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', names) : names;
+    },
+    /** start and end of the outage the row's button counts as reachable, not of the whole row */
+    offered(row: OutageRow): { start: string; end: string } {
+      const own = row.incidents.find((i) => i.idIncident === row.clearable);
+      return { start: own?.start || row.start, end: own?.end || row.start };
     },
     /**
      * The address whose outage the row's button counts as reachable, where the row has others too:

@@ -55,6 +55,16 @@ export interface Processing {
   slow?: boolean;
 }
 
+/**
+ * the outage of Matomo's interface that only the missing login host made (setLoginHost, outage):
+ * clearLoginHostOutage counts it as reachable
+ */
+export interface LoginOutage {
+  idIncident: number;
+  start: string;
+  end: string;
+}
+
 export interface Status {
   targets: TargetStatus[];
   processing: Processing | null;
@@ -67,8 +77,14 @@ export interface Status {
    * Matomo's single sign-on; null without one
    */
   suggestedLoginHost?: string | null;
+  /**
+   * idSite 0, super users only: that host once the settings name it, until a check has used it
+   */
+  loginHostPending?: string | null;
   /** idSite 0, super users only: the login host of the settings the interface is up through */
   loginHostInUse?: string | null;
+  /** idSite 0, super users only: while it can be counted as reachable */
+  loginHostOutage?: LoginOutage | null;
 }
 
 export interface UptimeRow {
@@ -248,16 +264,6 @@ export interface ExternalSource {
    * website and super users only, else empty
    */
   firstAddresses?: string[];
-}
-
-/**
- * the outage of Matomo's interface that only the missing login host made (setLoginHost, outage):
- * clearLoginHostOutage counts it as reachable
- */
-export interface LoginOutage {
-  idIncident: number;
-  start: string;
-  end: string;
 }
 
 export interface Incident {

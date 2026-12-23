@@ -290,7 +290,8 @@ final class ScreenProps
 
             return \Piwik\Plugins\FeinwerkUptimeMonitor\Promo\PromoCard::fromLine(
                 PromoLine::current($idSite),
-                Piwik::translate('FeinwerkUptimeMonitor_PromoCardMore')
+                Piwik::translate('FeinwerkUptimeMonitor_PromoCardMore'),
+                [Piwik::class, 'translate']
             );
         } catch (\Throwable $e) {
             return null;

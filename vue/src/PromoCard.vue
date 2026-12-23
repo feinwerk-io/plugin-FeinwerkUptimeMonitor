@@ -5,7 +5,8 @@
   The kit's card in a dashboard widget: the dashboard's one card place, pausable (promocard.js,
   version 5: an x hides the whole place for 30 days). promoCard = Promo\PromoCard::fromLine()
   through ScreenProps: the tip line's message of the day, its title as the bold name, its sentence
-  and a short link; the id ends in -card, so card and line hide independently.
+  (a paid plugin's short one, the whole as its tooltip) and a short link; the id ends in -card, so
+  card and line hide independently.
 
   Vue renders only the slot div and never its children: promocard.js removes and adds nodes in
   there. The kit's markup travels as an inert native <template>, which a Vue template cannot emit,
@@ -36,6 +37,8 @@ export interface PromoCardVariables {
   demo: boolean;
   name: string;
   text: string;
+  /** the tip line's whole sentence, where text is a short one for the card */
+  whole?: string;
   link: string;
   url: string;
   external: boolean;
@@ -90,7 +93,7 @@ function mark(): HTMLElement {
 
 /** one card as in the kit's template */
 function cardNode(card: PromoCardVariables, dismissLabel: string): HTMLElement {
-  const trial = trialText(card.trialDays, card.external);
+  const trial = trialText(card.trialDays, card.external, true);
   const attributes: Record<string, string> = {
     class: trial ? 'fwpromo-card fwpromo-card--trial' : 'fwpromo-card',
     'data-fwpromo-id': card.id,
@@ -104,7 +107,7 @@ function cardNode(card: PromoCardVariables, dismissLabel: string): HTMLElement {
   const body = element('span', { class: 'fwpromo-card__body' });
   body.appendChild(element('strong', {}, card.name));
   if (card.text) {
-    body.appendChild(element('span', { title: card.text }, card.text));
+    body.appendChild(element('span', { title: card.whole || card.text }, card.text));
   }
   node.appendChild(body);
   const link: Record<string, string> = { class: 'fwpromo-card__link' };

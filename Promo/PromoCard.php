@@ -52,16 +52,22 @@ final class PromoCard
     }
 
     /**
-     * Variables of templates/_promoCard.twig from the tip line's variables (PromoLine::variables()), null without a line.
+     * What vue/src/PromoCard.vue shows, from the tip line's variables (PromoLine::variables()); null without a line. The
+     * card of a paid plugin shows its short sentence, the line's sentence is its tooltip then (whole).
      *
      * @param array<string, mixed>|null $line
-     * @return array{id: string, days: int, pauseDays: int, demo: bool, name: string, text: string, link: string, url: string, external: bool, note: string, title: string, trialDays: string, price: string}|null
+     * @param callable(string): string $translate
+     * @return array{id: string, days: int, pauseDays: int, demo: bool, name: string, text: string, whole: string, link: string, url: string, external: bool, note: string, title: string, trialDays: string, price: string}|null
      */
-    public static function fromLine(?array $line, string $more): ?array
+    public static function fromLine(?array $line, string $more, callable $translate): ?array
     {
         if ($line === null) {
             return null;
         }
+
+        // the line's sentence may end in a colon that its link finishes; the card's short link does not
+        $sentence = rtrim((string) $line['text'], " \t:");
+        $short = PromoLine::MESSAGES[$line['id']]['card'] ?? null;
 
         return [
             'id' => $line['id'] . self::ID_SUFFIX,
@@ -70,8 +76,8 @@ final class PromoCard
             'pauseDays' => $line['demo'] ? 0 : self::PAUSE_DAYS,
             'demo' => (bool) $line['demo'],
             'name' => (string) $line['title'],
-            // the line's sentence may end in a colon that its link finishes; the card's short link does not
-            'text' => rtrim((string) $line['text'], " \t:"),
+            'text' => $short !== null ? (string) $translate($short) : $sentence,
+            'whole' => $sentence,
             // a short link: the card sits in a narrow dashboard column; the line's long link text becomes its title
             'link' => $more,
             'url' => (string) $line['url'],

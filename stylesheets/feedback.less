@@ -6,9 +6,19 @@
 @fwum-text-lighter: ~"var(--theme-color-text-lighter, #646464)";
 @fwum-brand: ~"var(--theme-color-brand, #43a047)";
 @fwum-link: ~"var(--theme-color-link, #1976d2)";
-// the page's own ring, brighter in dark mode (uptime.less); Matomo's where the row stands anywhere else
-@fwum-focus-ring: ~"var(--fwum-focus, var(--theme-color-focus-ring, #0969da))";
+@fwum-focus-ring: ~"var(--fw-focus-ring, var(--theme-color-focus-ring, #0969da))";
 @fwum-border: ~"var(--theme-color-border, #e0e0e0)";
+
+// Matomo's focus colour has about 3:1 on dark surfaces, this one more than 6:1; for every ring of the plugin
+[data-theme-mode="dark"] {
+  --fw-focus-ring: #8fc0f5;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme-mode="auto"] {
+    --fw-focus-ring: #8fc0f5;
+  }
+}
 
 // Feedback row: one row under a hairline that never wraps; the question ends with an ellipsis (full text in its title),
 // borderless thumbs, a quiet grey Support link with a help icon at the end. After a vote the thanks takes the place of
@@ -47,12 +57,13 @@
   display: inline;
 }
 
+// thumbs and links are 24 px high for a finger; the negative margin keeps the row as low as its text
 .fwum-feedback__thumb {
   flex: none;
   display: inline-flex;
   align-items: center;
-  margin: 0;
-  padding: 1px 2px;
+  margin: -3px -2px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
@@ -60,8 +71,7 @@
   line-height: 1;
   cursor: pointer;
 
-  &:hover,
-  &:focus-visible {
+  &:hover {
     color: @fwum-brand;
   }
 }
@@ -75,7 +85,8 @@
   stroke-linecap: round;
 }
 
-// not the turquoise tint Matomo gives a focused button: a click with the mouse would leave it, the keyboard has the ring
+// not the turquoise tint Matomo gives a focused button: a click with the mouse would leave it. The keyboard has the ring,
+// and the icon its usual colour: Matomo 6's brand colour has 2.3:1 on the light page
 .fwum-feedback .fwum-feedback__thumb:focus {
   background: transparent;
 }
@@ -123,7 +134,7 @@
   clip: rect(0 0 0 0);
 }
 
-// the icon alone is 14 px: 24 px for a finger, laid over the row, so it takes no room from the text beside it
+// the icon alone is 14 px wide: 24 px for a finger, laid over the row, so it takes no room from the text beside it
 .fwum-feedback.is-narrow .fwum-feedback__support {
   position: relative;
 }
@@ -131,9 +142,9 @@
 .fwum-feedback.is-narrow .fwum-feedback__support::after {
   content: '';
   position: absolute;
-  top: -5px;
+  top: -1px;
   right: 0;
-  bottom: -5px;
+  bottom: -1px;
   left: -10px;
 }
 
@@ -148,7 +159,8 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: auto;
+  margin: -4px 0 -4px auto;
+  padding: 4px 0;
   color: @fwum-text-lighter;
   text-decoration: none;
   white-space: nowrap;
@@ -157,4 +169,31 @@
   &:focus-visible {
     color: @fwum-link;
   }
+}
+
+// after a thumb down: the thanks ends with the link to the support, never cut, so its focus ring is not either
+.fwum-feedback.has-write-link .fwum-feedback__thanks {
+  overflow: visible;
+}
+
+.fwum-feedback .fwum-feedback__write {
+  display: inline-block;
+  margin: -4px 0;
+  padding: 4px 0;
+  color: @fwum-link;
+  text-decoration: underline;
+}
+
+.fwum-feedback__write:focus-visible {
+  outline: 2px solid @fwum-focus-ring;
+  outline-offset: 1px;
+}
+
+// too narrow for both: the link alone, the words before it for screen readers
+.fwum-feedback.has-write-link.is-narrow .fwum-feedback__lead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }

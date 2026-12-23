@@ -35,6 +35,17 @@ final class MatomoUnreachable extends UptimeCheck
         return Severity::CRITICAL;
     }
 
+    /**
+     * Read by Feinwerk Sentinel (through method_exists); versions that do not know it ignore it.
+     *
+     * @return array{text: string, url: ?string, label: ?string}|null who sends the alarms of this check while it stays
+     *         silent (sentByOutside()); null: Sentinel sends them
+     */
+    public function getSentBy(): ?array
+    {
+        return $this->sentByOutside();
+    }
+
     public function evaluate(CheckContext $context): array
     {
         $cache = $this->cache($context);

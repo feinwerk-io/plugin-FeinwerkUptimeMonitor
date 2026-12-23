@@ -13,7 +13,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Whitespace;
 
 /**
  * The CA file the checks verify certificates with, in the order of Matomo's own curl requests
- * (core Http::configCurlCertificate, the same at 5.0.0 and 6.0.0): [General] custom_cacert_pem when it is set, else
+ * (core Http::configCurlCertificate, the same at 5.12.0 and 6.0.0): [General] custom_cacert_pem when it is set, else
  * Matomo's bundled cacert.pem (composer/ca-bundle, CaBundle::getBundledCaBundlePath()). Unlike Matomo, a file this PHP
  * cannot read (missing, or outside open_basedir) is skipped, and without any file the server's own trust store
  * verifies (libcurl's default, php.ini curl.cainfo).

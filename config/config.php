@@ -8,7 +8,7 @@
  */
 
 return [
-    // Administration > Diagnostic > System Check: the missing system cron for the checks (Matomo 5.0.0 to 6: plugins
+    // Administration > Diagnostic > System Check: the missing system cron for the checks (Matomo 5 and 6: plugins
     // add their diagnostics to this list, as CustomJsTracker and MobileMessaging do)
     'diagnostics.optional' => Piwik\DI::add([
         Piwik\DI::get(\Piwik\Plugins\FeinwerkUptimeMonitor\Diagnostic\CronCheck::class),

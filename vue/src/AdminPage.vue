@@ -148,7 +148,13 @@
           :key="loginOutage.idIncident"
           class="fwum-note"
           :id-incident="loginOutage.idIncident"
+          :start="loginOutage.start"
+          :end="loginOutage.end"
           :since="when(loginOutage.start, 'UTC')"
+          :language="config.language"
+          timezone="UTC"
+          zone="UTC"
+          :after-lost="afterLostClear"
           @cleared="onLoginOutageCleared"
           @gone="$nextTick(() => focusPencil(0))"
         />
@@ -259,6 +265,7 @@
                 :in-use="!row.suggestedLoginHost"
                 :fixed="!!config.loginHostFixed"
                 :settings-url="settingsUrl"
+                :after-lost="afterLostHost"
                 @saved="onLoginHostSaved"
               />
             </span>
@@ -349,6 +356,7 @@
                   :in-use="!row.suggestedLoginHost"
                   :fixed="!!config.loginHostFixed"
                   :settings-url="settingsUrl"
+                  :after-lost="afterLostHost"
                   @saved="onLoginHostSaved"
                 />
               </td>
@@ -1108,11 +1116,34 @@ export default defineComponent({
         return this.$nextTick();
       }).then(() => this.focusPencil(0));
     },
+    /**
+     * The answer to that click was lost: Matomo's own status tells whether the host was saved all
+     * the same, whether the next check uses it, and the outage it explains
+     */
+    afterLostHost(host: string): Promise<boolean | null> {
+      return withinLimit(api.statusQuietly(0)).then((status) => {
+        if (status.suggestedLoginHost === host) {
+          return false;
+        }
+        this.onLoginHostSaved(!!status.loginHostPending, status.loginHostOutage || null);
+        return true;
+      }, () => null);
+    },
     /** that outage counts as reachable now (Visitors > Uptime shows it); its button is gone */
     onLoginOutageCleared(): void {
       this.note = translate('FeinwerkUptimeMonitor_UiLoginHostOutageCleared');
       this.loginOutage = null;
       this.$nextTick(() => this.focusPencil(0));
+    },
+    /** the answer to that click was lost: the outages of the last two days tell */
+    afterLostClear(idIncident: number): Promise<boolean | null> {
+      return withinLimit(api.recentIncidents(0)).then((outages) => {
+        const counted = outages.some((i) => i.idIncident === idIncident && i.type === 'cleared');
+        if (counted) {
+          this.onLoginOutageCleared();
+        }
+        return counted;
+      }, () => null);
     },
     /**
      * After a reset the line with "Use the setting again" is gone, and the focus with it: it goes
