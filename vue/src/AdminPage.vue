@@ -17,8 +17,9 @@
   are folded (named "from the Matomo server", unless the outside said it cannot check them either),
   and a status names the side of a one-sided failure (only from the Matomo server while the outside
   reaches it is amber). The row for the checks from outside comes right under the cron row and says
-  when it sends alerts itself; Sentinel's row follows when Sentinel sends alerts, never "No alerts"
-  while that plugin sends them. When the server's PHP disables functions the checks need, one line
+  when it sends alerts itself (then, without a cron, first, and the cron row last: CronRow.vue);
+  Sentinel's row follows when Sentinel sends alerts, never "No alerts" while that plugin sends them.
+  When the server's PHP disables functions the checks need, one line
   above the table names them with a hint for the server administrator; the fold then has no "Why?"
   and no "Allow private addresses", which are not the reason. The same while Matomo's internet
   features are off (with the opt-in), and a hint when Matomo's own addresses answer only after the
@@ -135,13 +136,13 @@
         >{{ translate('FeinwerkUptimeMonitor_UiAdminFirstCheckRest', String(firstLimit)) }}</p>
         <!-- heard, not seen: the rows show it -->
         <p
-          v-if="heard || firstDone"
+          v-if="heard || savedLine || firstDone"
           class="fwum-sr"
-        >{{ heard || firstDone }}</p>
+        >{{ heard || savedLine || firstDone }}</p>
         <p
-          v-if="note"
+          v-if="note || topLine"
           class="fwum-note"
-        >{{ note }}</p>
+        >{{ note || topLine }}</p>
         <!-- the outage that only the missing login host made, wherever the host was named -->
         <LoginHostOutage
           v-if="loginOutage"
@@ -245,6 +246,10 @@
                 :language="config.language"
                 :any-site="anySite"
               />
+              <span
+                v-if="savedLine && row.idSite === savedSite"
+                class="fwum-admin__byhand fwum-admin__saved"
+              >{{ savedLine }}</span>
               <!-- an address set by hand: which one, and the one action that uses the setting
                    again -->
               <span
@@ -343,6 +348,10 @@
                   :any-site="anySite"
                 />
                 <span
+                  v-if="savedLine && row.idSite === savedSite"
+                  class="fwum-admin__byhand fwum-admin__saved"
+                >{{ savedLine }}</span>
+                <span
                   v-for="kind in row.trackerSetByHand || []"
                   :key="kind"
                   class="fwum-admin__byhand fwum-muted"
@@ -390,7 +399,12 @@
           v-if="foldedRows.length"
           class="fwum-nc"
         >
-          <p class="fwum-note">
+          <!-- takes the focus from a row that is folded away (watch: visibleRows) -->
+          <p
+            ref="folded"
+            class="fwum-note"
+            tabindex="-1"
+          >
             {{ foldedText }}
             <button
               type="button"
@@ -434,75 +448,102 @@
     <ContentBlock :content-title="translate('FeinwerkUptimeMonitor_UiChecksAndAlerts')">
       <ul class="fwum-checks">
         <!-- no green tick while the checks send nothing -->
-        <li
+        <CronRow
+          v-if="!serverLast"
           :id="cronRow"
           ref="cron"
-          class="fwum-checks__cron"
-          :class="cronClass"
-          tabindex="-1"
-        >
-          <span
-            :class="cronIcon"
-            aria-hidden="true"
-          />
-          <div>
-            <p v-if="cronOk">{{ cronText }}</p>
-            <template v-else>
-              <p>{{ translate('FeinwerkUptimeMonitor_UiCronHelp') }}</p>
-              <CopyChip
-                class="fwum-cron"
-                :line="config.cronLine || ''"
-              />
-            </template>
-            <p
-              v-if="config.internetOff"
-              class="fwum-muted"
-            >{{ translate('FeinwerkUptimeMonitor_UiCronInternetOff') }}</p>
-          </div>
-        </li>
+          v-bind="cronProps"
+        />
         <!-- results checked from outside: only while a plugin that adds them is there; right under
              the cron row -->
         <li
           v-if="config.external"
           class="fwum-checks__outside"
-          :class="config.external.active ? 'is-ok' : 'is-warn'"
+          :class="`is-${outsideTone}`"
         >
           <span
-            :class="config.external.active ? 'icon-ok' : 'icon-warning'"
+            :class="ICONS[outsideTone]"
             aria-hidden="true"
           />
           <div>
-            <p>
+            <p :aria-busy="undecided ? 'true' : undefined">
               {{ outsideRowText }}
               <a
-                v-if="config.external.settingsUrl"
+                v-if="config.external.settingsUrl && !alertsNobody"
                 :href="config.external.settingsUrl"
               >{{ translate('FeinwerkUptimeMonitor_UiOutsideSettings') }}</a>
             </p>
           </div>
         </li>
-        <!-- the plugin that checks from outside sends alerts itself: Sentinel's row only when
-             Sentinel sends alerts too, never "No alerts" -->
+        <!-- the plugin that checks from outside sends alerts itself: this row only when Sentinel
+             sends alerts too, and then it names both and for what; never "No alerts" -->
         <li
-          v-if="!outsideAlerts || config.sentinel === 'active'"
+          v-if="undecided ? config.sentinel === 'active'
+            : !outsideAlerts || config.sentinel === 'active'"
           class="fwum-checks__alerts"
-          :class="alertsOk ? 'is-ok' : 'is-warn'"
+          :class="`is-${alertsTone}`"
         >
           <span
-            :class="alertsOk ? 'icon-ok' : 'icon-warning'"
+            :class="ICONS[alertsTone]"
             aria-hidden="true"
           />
-          <div v-if="alertsOk">
-            <template v-if="config.sentinel === 'active'">
-              <p>{{ translate('FeinwerkUptimeMonitor_UiSentinelActive') }}</p>
-              <!-- the link on the words that name Sentinel's settings -->
-              <p class="fwum-muted">{{ sentinelFacts.before }}<a
-                v-if="config.sentinelSettings && sentinelFacts.link"
-                :href="config.sentinelSettings"
-              >{{ sentinelFacts.link }}</a><template
-                v-else
-              >{{ sentinelFacts.link }}</template>{{ sentinelFacts.after }}</p>
-            </template>
+          <div v-if="outsideAlerts">
+            <p>{{ translate('FeinwerkUptimeMonitor_UiAlertsFromTwo') }}</p>
+            <dl class="fwum-checks__senders">
+              <div>
+                <dt>{{ config.external?.name }}</dt>
+                <dd>{{ pausedUntil
+                  ? translate('FeinwerkUptimeMonitor_UiAlertsFromProPaused', pausedUntil)
+                  : translate('FeinwerkUptimeMonitor_UiAlertsFromPro') }}</dd>
+              </div>
+              <div>
+                <dt>Feinwerk Sentinel</dt>
+                <dd>
+                  {{ translate('FeinwerkUptimeMonitor_UiAlertsFromSentinel') }}
+                  <button
+                    type="button"
+                    class="fwum-link-button"
+                    :aria-expanded="recipientsOpen ? 'true' : 'false'"
+                    :aria-controls="`${uid}-recipients`"
+                    @click="recipientsOpen = !recipientsOpen"
+                  >{{ translate('FeinwerkUptimeMonitor_UiAlertsWhoGets') }}</button>
+                  <!-- under Sentinel: its alerts alone go there -->
+                  <p
+                    v-show="recipientsOpen"
+                    :id="`${uid}-recipients`"
+                    class="fwum-muted"
+                  >{{ sentinelFacts.before }}<a
+                    v-if="config.sentinelSettings && sentinelFacts.link"
+                    :href="config.sentinelSettings"
+                  >{{ sentinelFacts.link }}</a><template
+                    v-else
+                  >{{ sentinelFacts.link }}</template>{{ sentinelFacts.after }}</p>
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div v-else-if="config.sentinel === 'active'">
+            <p>{{ translate('FeinwerkUptimeMonitor_UiSentinelActive') }}</p>
+            <!-- the link on the words that name Sentinel's settings -->
+            <p class="fwum-muted">{{ sentinelFacts.before }}<a
+              v-if="config.sentinelSettings && sentinelFacts.link"
+              :href="config.sentinelSettings"
+            >{{ sentinelFacts.link }}</a><template
+              v-else
+            >{{ sentinelFacts.link }}</template>{{ sentinelFacts.after }}</p>
+          </div>
+          <!-- it may alert for the other addresses, so never "No alerts" -->
+          <div v-else-if="alertsNobody">
+            <p>
+              {{ translate('FeinwerkUptimeMonitor_UiOutsideAlertsNobody',
+                           config.external?.name || '') }}
+              {{ pausedUntil ? translate('FeinwerkUptimeMonitor_UiOutsideAlertsPaused',
+                                         config.external?.name || '', pausedUntil) : '' }}
+              <a
+                v-if="config.external?.settingsUrl"
+                :href="config.external.settingsUrl"
+              >{{ translate('FeinwerkUptimeMonitor_UiOutsideSettings') }}</a>
+            </p>
           </div>
           <div v-else-if="config.sentinel === 'old'">
             <p>
@@ -523,10 +564,17 @@
             </p>
           </div>
         </li>
+        <CronRow
+          v-if="serverLast"
+          :id="cronRow"
+          ref="cron"
+          v-bind="cronProps"
+          brief
+        />
         <!-- what no alert from this server can say, whatever Sentinel does; not while results from
              outside come in: that side does see it -->
         <li
-          v-if="!outside"
+          v-if="!outside && !undecided"
           class="fwum-checks__limit is-info"
         >
           <span
@@ -554,6 +602,7 @@
       :site-name="panelName"
       :notice="config.internetOff ? translate('FeinwerkUptimeMonitor_UiInternetOff') : ''"
       :reset-key="panelRemove"
+      :checks="!config.internetOff"
       @close="onPanelClose"
     />
   </div>
@@ -567,8 +616,8 @@ import {
   LoginOutage, PanelOutcome, ScreenConfig, SiteOverview,
 } from './types';
 import {
-  ago, apiMessage, dateTime, duration, errorText, keepUnits, listOf, lostText, sidedStatusOf,
-  zoneOf,
+  ago, apiMessage, clockOrDate, dateTime, duration, errorText, keepUnits, listOf, pausedText,
+  sidedStatusOf, withNote, zoneOf,
 } from './format';
 import { observeNarrow } from './narrow';
 import {
@@ -582,6 +631,7 @@ import {
 import TargetPanel from './TargetPanel.vue';
 import AdminStatus from './AdminStatus.vue';
 import CopyChip from './CopyChip.vue';
+import CronRow from './CronRow.vue';
 import LoginHostLine from './LoginHostLine.vue';
 import LoginHostOutage from './LoginHostOutage.vue';
 import ProLine from './ProLine.vue';
@@ -592,6 +642,7 @@ export default defineComponent({
     TargetPanel,
     AdminStatus,
     CopyChip,
+    CronRow,
     LoginHostLine,
     LoginHostOutage,
     ProLine,
@@ -601,6 +652,7 @@ export default defineComponent({
   },
   data() {
     return {
+      ICONS: { ok: 'icon-ok', warn: 'icon-warning', info: 'icon-info' },
       rows: [] as SiteOverview[],
       loading: true,
       failed: false,
@@ -621,6 +673,8 @@ export default defineComponent({
       /** the folded websites shown in the table again, and the reason open */
       showFolded: false,
       whyOpen: false,
+      /** where Sentinel's alerts go, under its name beside the plugin that checks from outside */
+      recipientsOpen: false,
       uid: `fwum-admin-${Math.random().toString(36).slice(2, 8)}`,
       /** the screen's clock: "3 minutes ago" follows it every minute */
       tick: Date.now(),
@@ -638,6 +692,10 @@ export default defineComponent({
       firstLimit: FIRST_WEBSITES,
       /** what became of the login host just named, or of the outage it explains */
       note: '',
+      /** the website (0: Matomo) with an address just saved that the next check includes */
+      savedSite: null as number | null,
+      /** how many checks after a saved address there were */
+      addressChecks: 0,
       /** the same for screen readers alone, where Matomo's row shows it */
       heard: '',
       /** the check asked for at the login host's line runs, how many there were, why one did not */
@@ -716,6 +774,16 @@ export default defineComponent({
       const rest = this.sorted.filter((row) => !folded.includes(row.idSite));
       return this.showFolded ? [...rest, ...this.foldedRows] : rest;
     },
+    /** after a saved address whose check did not come, in the row of its website ... */
+    savedLine(): string {
+      return !this.failed && this.visibleRows.some((row) => row.idSite === this.savedSite)
+        ? translate('FeinwerkUptimeMonitor_UiCheckLater') : '';
+    },
+    /** ... or above the table while that row does not show (folded away, the list not there) */
+    topLine(): string {
+      return this.savedSite !== null && !this.savedLine
+        ? translate('FeinwerkUptimeMonitor_UiCheckLater') : '';
+    },
     /** a website whose page shows Matomo's own addresses too (they have no page of their own) */
     anySite(): number {
       const site = this.rows.find((row) => row.idSite > 0);
@@ -769,48 +837,141 @@ export default defineComponent({
     foldWhy(): boolean {
       return !this.phpDisabled.length && !this.config.internetOff;
     },
+    /**
+     * the plugin that delivers results from outside now: as the overview says, whose request may
+     * have fetched them after the page was made; until it is there, as the page was made
+     */
+    outsideSource(): { resultsAt: string | null; alerts: boolean; until: string } | null {
+      if (this.matomo) {
+        const { outsideSource: now } = this.matomo;
+        return now
+          ? { resultsAt: now.resultsAt, alerts: now.alerts, until: now.pausedUntil || '' } : null;
+      }
+      const source = this.config.external;
+      return source && source.active ? {
+        resultsAt: source.resultsAt || null,
+        alerts: !!source.alerts,
+        until: source.pausedUntil || '',
+      } : null;
+    },
+    /**
+     * That plugin delivered nothing when the page was made, and the overview, whose request may
+     * have changed that, is not there yet: nothing is said about it that may be wrong in a moment
+     */
+    undecided(): boolean {
+      return !!this.config.external && !this.outside && !this.matomo && this.loading;
+    },
+    outsideTone(): 'ok' | 'warn' | 'info' {
+      if (this.undecided) {
+        return 'info';
+      }
+      if (!this.outside) {
+        return 'warn';
+      }
+      // this row says it only where no other one names the plugin's alerts
+      return this.outsideAlerts && this.pausedUntil && this.config.sentinel !== 'active'
+        ? 'info' : 'ok';
+    },
     /** another plugin delivers results checked from outside: the overview combines both sides */
     outside(): boolean {
-      return !!this.config.external && this.config.external.active;
+      return this.outsideSource !== null;
     },
-    /** one row: checked from outside, when the latest results arrived, and its alerts */
+    /**
+     * one row: checked from outside, when the latest results arrived, and that it sends alerts;
+     * while Sentinel sends alerts too, the alert row names both
+     */
     outsideRowText(): string {
-      return this.outsideAlerts ? `${this.outsideText} ${this.outsideAlertsText}` : this.outsideText;
+      if (this.undecided) {
+        return translate('FeinwerkUptimeMonitor_UiAnswerGroup', this.config.external?.name || '',
+          translate('FeinwerkUptimeMonitor_UiLoading'));
+      }
+      if (!this.outsideAlerts || this.config.sentinel === 'active') {
+        return this.outsideText;
+      }
+      const name = this.config.external?.name || '';
+      return `${this.outsideText} ${this.pausedUntil
+        ? translate('FeinwerkUptimeMonitor_UiOutsideAlertsPaused', name, this.pausedUntil)
+        : translate('FeinwerkUptimeMonitor_UiOutsideAlerts', name)}`;
     },
     /** that plugin sends alerts for outages itself */
     outsideAlerts(): boolean {
-      return this.outside && !!this.config.external?.alerts;
+      return !!this.outsideSource?.alerts;
+    },
+    /**
+     * until when somebody paused that plugin's alerts, in UTC as Matomo's own times here and on
+     * that plugin's page, with the date unless it is today; '' without a pause, or once it is over
+     */
+    pausedUntil(): string {
+      const until = this.outsideSource?.until || '';
+      return Date.parse(until) > this.tick
+        ? `${clockOrDate(until, this.config.language, 'UTC', this.tick)} UTC` : '';
+    },
+    alertsTone(): 'ok' | 'warn' | 'info' {
+      if (this.outsideAlerts && this.pausedUntil) {
+        return 'info';
+      }
+      return this.alertsOk ? 'ok' : 'warn';
     },
     /** someone sends alerts: Feinwerk Sentinel, or the plugin that checks from outside */
     alertsOk(): boolean {
       return this.config.sentinel === 'active' || this.outsideAlerts;
     },
-    /**
-     * "<its own name> sends alerts for outages"; while Sentinel sends alerts too, who sends those
-     * for which addresses (the sentence Sentinel shows at its checks for outages as well)
-     */
-    outsideAlertsText(): string {
-      if (this.config.sentinel === 'active') {
-        return translate('FeinwerkUptimeMonitor_SentinelSentBy');
-      }
-      return translate('FeinwerkUptimeMonitor_UiOutsideAlerts', this.config.external?.name || '');
-    },
     /** a system cron runs the checks (IntervalTracker on the server) */
     cronOk(): boolean {
       return !!this.config.cron?.active;
     },
-    /** the cron runs, but while Matomo's internet features are off the checks send nothing */
-    cronClass(): string {
-      if (!this.cronOk) {
-        return 'is-warn';
-      }
-      return this.config.internetOff ? 'is-info' : 'is-ok';
+    /**
+     * without a cron only the checks from the Matomo server are rare: those from outside come every
+     * minute, so nothing is said of late alerts while their plugin sends them, or nobody sends any
+     * (nor while nobody knows, undecided). Else Sentinel does, which learns of outages from the
+     * server's checks
+     */
+    cronOnlyServer(): boolean {
+      return this.outsideAlerts || this.undecided
+        || (this.outside && this.config.sentinel !== 'active');
     },
-    cronIcon(): string {
-      if (!this.cronOk) {
-        return 'icon-warning';
+    /**
+     * what is rare without a cron: every check, or only those from the Matomo server; and that
+     * alerts come late, only where somebody sends them
+     */
+    cronHelpKey(): string {
+      if (this.cronOnlyServer) {
+        return 'FeinwerkUptimeMonitor_UiCronHelpOutside';
       }
-      return this.config.internetOff ? 'icon-info' : 'icon-ok';
+      if (this.outside) {
+        return 'FeinwerkUptimeMonitor_UiCronHelpOutsideLate';
+      }
+      return this.config.sentinel === 'active' ? 'FeinwerkUptimeMonitor_UiCronHelp'
+        : 'FeinwerkUptimeMonitor_UiCronHelpNoAlerts';
+    },
+    /**
+     * without a cron, while the plugin that checks from outside also sends alerts: how often this
+     * server checks is the least of the answers, so its row comes last and in one line
+     */
+    serverLast(): boolean {
+      return !this.cronOk && this.outsideAlerts;
+    },
+    cronProps(): Record<string, unknown> {
+      return {
+        tone: this.cronTone,
+        icon: this.ICONS[this.cronTone],
+        text: this.cronOk ? this.cronText : '',
+        help: translate(this.cronHelpKey),
+        line: this.config.cronLine || '',
+        internetOff: !!this.config.internetOff,
+        uid: this.uid,
+      };
+    },
+    /** results from outside, but alerts for none or not all of its addresses, and no Sentinel */
+    alertsNobody(): boolean {
+      return this.outside && !this.outsideAlerts && this.config.sentinel !== 'active';
+    },
+    /** the cron runs, but while Matomo's internet features are off the checks send nothing */
+    cronTone(): 'ok' | 'warn' | 'info' {
+      if (!this.cronOk) {
+        return this.cronOnlyServer ? 'info' : 'warn';
+      }
+      return this.config.internetOff ? 'info' : 'ok';
     },
     /** the opt-in's line for [FeinwerkUptimeMonitor] (configLines.ts) */
     internetLine(): string {
@@ -849,18 +1010,17 @@ export default defineComponent({
     },
     /**
      * checked from outside too, with the time of the latest results (resultsAt, not reachedAt,
-     * which a push of settings moves too); or not active
+     * which a push of settings moves too), or not active, and since when nothing came
      */
     outsideText(): string {
-      const source = this.config.external;
-      if (!source || !source.active || !source.reachedAt) {
-        return translate('FeinwerkUptimeMonitor_UiOutsidePaused');
+      if (!this.outsideSource) {
+        return pausedText(this.config.external?.resultsAt, this.config.language, this.tick);
       }
-      if (!source.resultsAt) {
-        return translate('FeinwerkUptimeMonitor_UiOutsideActiveNoResults');
-      }
-      return translate('FeinwerkUptimeMonitor_UiOutsideActive',
-        ago(source.resultsAt, this.config.language, this.tick));
+      const { resultsAt } = this.outsideSource;
+      // the card's first row, or the one after the checks from this server
+      const key = `FeinwerkUptimeMonitor_UiOutsideActive${this.serverLast ? 'First' : ''}`;
+      return resultsAt ? translate(key, ago(resultsAt, this.config.language, this.tick))
+        : translate(`${key}NoResults`);
     },
     /** installed but deactivated, or not there at all */
     sentinelKey(): string {
@@ -884,6 +1044,26 @@ export default defineComponent({
       return `?${MatomoUrl.stringify({
         module: 'CoreAdminHome', action: 'generalSettings',
       })}#/FeinwerkUptimeMonitor`;
+    },
+  },
+  watch: {
+    /**
+     * a row takes the focus with it, as that of a changed address: where it is folded away as one
+     * that cannot be checked, on to the line that names it then; where it only moves, back to the
+     * same button. Called before the table changes
+     */
+    visibleRows(): void {
+      const had = document.activeElement as HTMLElement | null;
+      const row = had?.closest('tr, .fwum-admin__list > li');
+      if (!had || !row || !this.$el.contains(row)) {
+        return;
+      }
+      this.$nextTick(() => {
+        const goesTo = row.isConnected ? had : this.$refs.folded as HTMLElement | undefined;
+        if (goesTo && document.activeElement === document.body) {
+          goesTo.focus();
+        }
+      });
     },
   },
   mounted() {
@@ -911,10 +1091,13 @@ export default defineComponent({
      * list above it has loaded (it moves the row several screens down)
      */
     toCronRow(): void {
-      const row = this.$refs.cron as HTMLElement | undefined;
+      const row = this.$refs.cron as InstanceType<typeof CronRow> | undefined;
       if (row && window.location.hash === CRON_HASH) {
-        row.scrollIntoView({ block: 'center' });
-        row.focus({ preventScroll: true });
+        row.unfold();
+        this.$nextTick(() => {
+          row.$el.scrollIntoView({ block: 'center' });
+          row.$el.focus({ preventScroll: true });
+        });
       }
     },
     /**
@@ -1067,7 +1250,7 @@ export default defineComponent({
     /** in the row's timezone (Matomo itself: UTC), named; a fixed offset names itself */
     when(iso: string, timezone: string): string {
       const text = dateTime(iso, this.config.language, timezone || '');
-      return zoneOf(timezone || '').name ? `${text} (${timezone})` : text;
+      return zoneOf(timezone || '').name ? withNote(text, timezone) : text;
     },
     since(iso: string): string {
       return ago(iso, this.config.language, this.tick);
@@ -1158,10 +1341,7 @@ export default defineComponent({
         this.afterPanel(idSite, reset, outcome);
       }
     },
-    /**
-     * A changed or added address is checked at once, as on Visitors > Uptime; a refusal (once a
-     * minute, another run going) leaves it to the next run without a word
-     */
+    /** a changed or added address is checked at once, as on Visitors > Uptime */
     afterPanel(
       idSite: number | null,
       reset: boolean,
@@ -1173,7 +1353,7 @@ export default defineComponent({
         return;
       }
       const check = addressChanged && idSite !== null && !this.config.internetOff
-        ? api.checkNow(idSite).then(() => true, () => false) : Promise.resolve(false);
+        ? this.checkAddress(idSite) : Promise.resolve(false);
       // the overview again once the check has run
       this.load().then(() => {
         if (reset && idSite !== null) {
@@ -1182,9 +1362,41 @@ export default defineComponent({
         return check;
       }).then((ran) => (ran ? this.load() : undefined));
     },
+    /**
+     * The check after a change of an address; resolves with whether there are new results. Nobody
+     * asked for it but the button that saved the address: when it is refused (once a minute,
+     * another run going) or its answer does not come, a calm line says when the address is checked
+     */
+    checkAddress(idSite: number): Promise<boolean> {
+      this.clearNotes();
+      this.addressChecks += 1;
+      const run = this.addressChecks;
+      const check = api.checkNow(idSite);
+      return withinLimit(check).then(({ locked }) => !locked, (e: unknown) => {
+        if (e === NO_ANSWER) {
+          // a slow one after all: its results count whenever they come
+          check.then(({ locked }) => {
+            if (!locked) {
+              if (run === this.addressChecks) {
+                this.savedSite = null;
+              }
+              this.load();
+            }
+          }, () => undefined);
+        }
+        return false;
+      }).then((ran) => {
+        // the sentence of a newer one stays
+        if (!ran && run === this.addressChecks) {
+          this.savedSite = idSite;
+        }
+        return ran;
+      });
+    },
     /** what the last click brought is old with the next one */
     clearNotes(): void {
       this.note = '';
+      this.savedSite = null;
       this.heard = '';
       this.hostNote = '';
       this.hostTold = null;
@@ -1247,7 +1459,8 @@ export default defineComponent({
     /**
      * The overview after that check, which says what it brought (showHostChecked), whenever it
      * comes. Until then the old one stands there: nothing about its time, only why nothing was
-     * checked; without it nobody knows whether a check whose answer was lost ran
+     * checked. Where the answer to the check was lost nobody knows whether it ran, and the line
+     * above the websites says that the data are not there yet
      */
     loadHostChecked(why: string, lost: boolean): Promise<void> {
       const loaded = this.load();
@@ -1255,7 +1468,7 @@ export default defineComponent({
       this.hostTold = told;
       return loaded.then((there) => {
         if (!there && this.hostTold?.from === told.from) {
-          this.hostNote = lost ? lostText(null) : why;
+          this.hostNote = lost ? '' : why;
           this.heard = '';
         }
       });

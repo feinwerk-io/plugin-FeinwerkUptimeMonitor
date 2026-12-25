@@ -63,11 +63,11 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
 - **Visitors > Uptime** (everyone who may view the website; anonymous visitors of a public dashboard see only the
   website's part), from top to bottom:
   - **The answer line:** whether Matomo and the website are reachable and when they were last checked, or which part has
-    been unreachable since when and why. A line that names an address that is not reachable is red; a line that counts
-    partly reachable addresses ("2 of 4 addresses not reachable") is amber. On a past day it speaks of that day first
-    (no outage, or how many outages, how long and where; outages of several addresses at the same time count once, and
-    an outage across midnight counts on each day only with its own part) and then names the current state in one muted
-    line. When something is not reachable right now, that line comes first and in full, with since when and why, and
+    been unreachable since when and why. The line is red as soon as one address is not reachable; it is amber only while
+    nothing but the Matomo server fails to reach an address that can be reached from outside. On a past day it speaks
+    of that day first (no outage, or how many outages, how long and where; outages of several addresses at the same time
+    count once, and an outage across midnight counts on each day only with its own part) and then names the current state
+    in one muted line. When something is not reachable right now, that line comes first and in full, with since when and why, and
     the day follows. Below it are the key figures: the tracker's processing time and the soonest certificate expiry
     (with its host when that host has all of them). The processing time has the warning colour when the last hour's median
     is above the setting "Slow tracker from (ms)" and rests on at least 20 measured requests, the least that Sentinel's
@@ -110,11 +110,17 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   - **The outages** of the chosen period (on phones and in narrow dashboard columns a list as well): outages of several
     addresses of Matomo, or of the website, at the same time are one row naming them, and on a past day or a longer
     period each row's duration is its part inside it, with the whole length when that is longer ("30 min of 1 h").
+  - **What was checked from outside** stays on its days when those checks stop: their strip then says until when ("from
+    outside until 6:09 PM"), and an outage from outside that was open at that time is listed with the time known until
+    then ("at least 19 min", "from outside until 6:09 PM, still open then"). From then on the current state comes from the
+    Matomo server alone. The same holds for a single address whose checks from outside end while it is down.
 
   Times follow the website's timezone. Admins of the website change the check targets with **Edit check targets** and
   check at once with **Check now** (once a minute). For super users it checks Matomo's own addresses too. "checked 4
   minutes ago" beside a headline is the time of the check that headline comes from; when it speaks of several addresses, of
   the one checked longest ago.
+  In **Edit check targets** the button **Save and check** saves every address typed there and closes the panel. **Add** and
+  Enter in a field save one address alone and keep the panel open, so you can add several in a row.
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
   first and, when something is down, only what failed, with a link to the uptime page. In a narrow dashboard column
   (below about 400 pixels) "Uptime: Matomo" shows its key figures as short rows, like Matomo's sparkline rows.
@@ -124,6 +130,8 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   out through Feinwerk Sentinel. Under the status stands how many addresses have a hint (see "Websites that work only in
   part"), with a link to the page that names them (`hints` of `getSitesOverview`). Websites that cannot be checked from the Matomo server are summed up in one line
   below the list; "Show" brings them back into it.
+  "Checks and alerts" below the list says how often the addresses are checked and who sends alerts. Without a cron it names
+  the line to set one up; while Uptime Monitor Pro checks from outside and sends alerts, "Set up a cron" opens that line.
 
 ### How often it checks
 
@@ -311,7 +319,8 @@ began; with the cron line above, up to one hour.
   Pro: one that cannot be checked from outside, one that is switched off in Pro and one beyond the number of addresses Pro
   checks. A new address can be announced by both in its first hour, until its first result from outside.
 - A pause of the alerts in Pro holds back only Pro's alerts. For the addresses Pro does not check, Sentinel goes on
-  alerting: for planned work on them, pause its alarms too.
+  alerting. For planned work on a website, pause the alarms of that website in Sentinel too; its alarms about Matomo itself
+  cannot be paused.
 - An alarm that Sentinel has open for an address when Pro begins to check it stays open until the address can be reached
   again from the Matomo server and from outside. When that server can no longer check the address, the alarm ends without
   an all-clear as soon as the address is up from outside.
@@ -363,8 +372,16 @@ counts neither as an outage nor as downtime, and `getIncidents` gives it the typ
 `loginHostPending` names the setting's host for super users (`null` for everyone else) while the interface still reads
 down only because its latest check ran before the setting was saved: the next check uses it, `checkNow` with `idSite=0`
 at once. `loginHostInUse` names that host while the interface counts as up through it. Matomo's row of `getSitesOverview`
-has both too. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+has both too, and `outsideSource`: when the latest results checked from outside arrived (`resultsAt`), whether the
+plugin that delivers them sends alerts itself (`alerts`) and until when somebody paused all of them (`pausedUntil`, `null`
+without a pause), `null` while none delivers them. `outsideActive` of `getStatus`
+says for everyone whether such results count now, and `outsideResultsAt` when the latest of them had arrived that this
+answer knows (`null` while none count); while none count, `outsideLastAt` names when an address of the website was last
+checked from outside, or when the latest results came, once the plugin that delivers them ended its checks. Asking for the status can make that plugin fetch new results: when two answers
+differ there, ask again for what was read meanwhile. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
+An outage from outside that is still open when the checks of its address from there end has `openAtEnd`: it ends at the
+latest of them in `getIncidents`, but nobody saw it end, so it lasted at least `durationSeconds`.
 `detectTargets` names why the website's main page could not be read (`readError`).
 `getResponseTimes` answers with the values Visitors > Uptime shows hour by hour or day by day when called with
 `grain=timeline` (hours for a day, else days; `grain=hour` and `grain=day` ask for one of the two): one point for each

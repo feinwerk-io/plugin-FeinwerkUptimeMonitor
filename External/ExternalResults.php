@@ -34,12 +34,15 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\ContainerSource;
  * outage that has ended here. The VERSION 1 methods keep their parameters. Added later within VERSION 2, optional for
  * the source: firstAddresses in sources(), the outside service's first source addresses, which the screens name where
  * results have the note source_blocked (an entry without them gives an empty list, and the screens name the likely
- * cause instead).
+ * cause instead); openOutages() (a source that also runs with an older version of this plugin asks method_exists());
+ * pausedUntil in sources(): until when the source sends none of its alerts because somebody paused them, which the admin
+ * page says beside its name. alerts stays as it is meanwhile: a pause is wanted, so nobody else alerts in its place.
  *
  * The free plugin takes results checked from outside into account only while a source is active (activeSource()):
  * without one, old outside results give no state or certificate in getStatus, getCertificates, getSitesOverview and
- * the Sentinel checks, and the screens list no outages from outside. getUptime, getTimeline, getResponseTimes and
- * getIncidents still give them for source external or all (history).
+ * the Sentinel checks. getUptime, getTimeline, getResponseTimes and getIncidents still give them for source external or
+ * all (history), and Visitors > Uptime shows what was measured from outside until the source stopped (getStatus
+ * outsideLastAt), an outage that was open then up to that check.
  */
 final class ExternalResults
 {
@@ -176,10 +179,12 @@ final class ExternalResults
     /**
      * Ends the open outages from outside of targets the source no longer checks (it stopped checking them: their
      * address cannot be checked from outside, they were switched off there, or its checks stopped): the source reports
-     * no end for them. Their latest state from outside goes too, so they no longer read down (or reachable) from
+     * no end for them. They end at $endedAt, or at the target's latest result (setLatest()) where that is older: nothing
+     * is known after it. Their latest state from outside goes too, so they no longer read down (or reachable) from
      * outside; a not_checkable state stays (the source's note that it cannot check the address, written before this
-     * call). An end before an outage's start ends it at its start. A changed address alone keeps its outage from outside
-     * open until the source reports the end.
+     * call). Nobody saw these outages end: they are marked as still open at their end (openAtEnd of getIncidents), the
+     * screens say "at least". An end before an outage's start ends it at its start. A changed address alone keeps its
+     * outage from outside open until the source reports the end.
      *
      * @param int[] $idTargets
      * @param string $endedAt Y-m-d H:i:s UTC, when the source stopped checking them
@@ -189,6 +194,29 @@ final class ExternalResults
         $ids = array_values(array_map('intval', $idTargets));
         (new IncidentStore())->closeOpen($ids, $endedAt, StateStore::EXTERNAL);
         (new StateStore())->forget($ids, StateStore::EXTERNAL, [Outcome::NOT_CHECKABLE]);
+    }
+
+    /**
+     * The outages from outside that are open now, of the targets asked for (of any website, by the ids targets() gives):
+     * what writeIncidents() stored without an end and nothing has ended since. Outages the Matomo server saw, gaps and
+     * ended outages are not among them. One query, bounded by these targets; nothing is judged here: how old the results
+     * are, and whether that is still current, is for the source to say. Reads only.
+     *
+     * @param int[] $idTargets the idtarget values (a target's key is unique only within its website); empty: no query
+     * @return list<array{idtarget: int, idsite: int, key: string, since: string, cause: ?string}> at most one entry per
+     *         target, the outage that began first at the top; idsite 0 = Matomo itself; since: when it began,
+     *         Y-m-d H:i:s UTC, as started_at of writeIncidents(); cause: what the source reported there (an error of
+     *         Check\Outcome such as timeout or http_status), null when it named none
+     */
+    public function openOutages(array $idTargets): array
+    {
+        return array_map(static fn(array $row): array => [
+            'idtarget' => (int) $row['idtarget'],
+            'idsite' => (int) $row['idsite'],
+            'key' => (string) $row['target_key'],
+            'since' => (string) $row['started_at'],
+            'cause' => $row['cause'] !== null ? (string) $row['cause'] : null,
+        ], (new IncidentStore())->openWithTarget(array_map('intval', $idTargets), StateStore::EXTERNAL));
     }
 
     /**
@@ -216,15 +244,17 @@ final class ExternalResults
     /**
      * The registered outside sources, e.g. Pro: its name, whether it is licensed and working, when it last reached its
      * service, the page of its settings, whether it sends alerts for outages itself, when its latest results arrived,
-     * and the outside service's first source addresses. Entries without a name are dropped.
+     * the outside service's first source addresses, and until when its alerts are paused. Entries without a name are dropped.
      *
-     * @return list<array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}>
+     * @return list<array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>, pausedUntil: ?string}>
      *         reachedAt: ISO 8601 UTC or null (its last contact with its service, also a push of settings); settingsUrl:
      *         a relative address of this Matomo ("index.php?..."), else null; alerts: true only when the entry says so
      *         (it sends alerts for outages somewhere, e.g. by e-mail); resultsAt: ISO 8601 UTC, when it last wrote
      *         results through this seam, else null (none yet, or the entry does not say); firstAddresses: the IP
      *         addresses the outside service checks from first, in the entry's order (the service lists IPv4 first),
-     *         at most MAX_FIRST_ADDRESSES: what is not a valid IP address is left out, an entry without a list gives []
+     *         at most MAX_FIRST_ADDRESSES: what is not a valid IP address is left out, an entry without a list gives [];
+     *         pausedUntil: ISO 8601 UTC, until when somebody paused all of its alerts (a time that is over counts as no
+     *         pause), else null (not paused, or the entry does not say); alerts does not change with it
      */
     public static function sources(): array
     {
@@ -239,7 +269,9 @@ final class ExternalResults
              *                        sends alerts for outages itself; optional, default false), 'resultsAt' => ?string
              *                        (ISO 8601 UTC, when it last wrote results; optional, default null),
              *                        'firstAddresses' => list<string> (the IP addresses its service checks from
-             *                        first, IPv4 first; optional, default [])]
+             *                        first, IPv4 first; optional, default []), 'pausedUntil' => ?string (ISO 8601 UTC,
+             *                        until when somebody paused all of its alerts, not only those of some websites;
+             *                        'alerts' stays true meanwhile; optional, default null)]
              */
             Piwik::postEvent(self::EVENT_SOURCES, [&$sources]);
         } catch (\Throwable $e) {
@@ -254,6 +286,7 @@ final class ExternalResults
             $reached = $source['reachedAt'] ?? null;
             $results = $source['resultsAt'] ?? null;
             $url = $source['settingsUrl'] ?? null;
+            $paused = $source['pausedUntil'] ?? null;
             $out[] = [
                 'name' => (string) $source['name'],
                 'active' => !empty($source['active']),
@@ -263,6 +296,7 @@ final class ExternalResults
                 'alerts' => ($source['alerts'] ?? false) === true,
                 'resultsAt' => is_string($results) && $results !== '' ? $results : null,
                 'firstAddresses' => self::addresses($source['firstAddresses'] ?? null),
+                'pausedUntil' => is_string($paused) && $paused !== '' ? $paused : null,
             ];
         }
 
@@ -321,7 +355,7 @@ final class ExternalResults
      *
      * @param list<array> $sources entries of sources()
      * @param int $now Unix time
-     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}|null
+     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>, pausedUntil: ?string}|null
      */
     public static function activeOf(array $sources, int $now): ?array
     {
@@ -339,7 +373,7 @@ final class ExternalResults
      * call it once per request or report, never per target.
      *
      * @param int $now Unix time
-     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>}|null
+     * @return array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>, pausedUntil: ?string}|null
      */
     public static function activeSource(int $now): ?array
     {

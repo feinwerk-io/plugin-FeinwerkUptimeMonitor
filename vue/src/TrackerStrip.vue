@@ -113,7 +113,8 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { SeriesPoint, Timeline, TimelineCell } from './types';
 import {
-  dayOf, hourSpan, keepHyphens, keepParts, keepUnits, locale, milliseconds, percent, utcDay,
+  dayOf, hourSpan, joined, keepHyphens, keepParts, keepUnits, locale, milliseconds, percent, utcDay,
+  withNote,
 } from './format';
 import { isDense } from './timeline';
 import {
@@ -274,10 +275,10 @@ export default defineComponent({
         // colon
         const mark = '\u0001';
         const note = '\u0002';
-        return keepParts(translate('FeinwerkUptimeMonitor_UiTrackerCell', mark,
+        return keepParts(joined(translate('FeinwerkUptimeMonitor_UiTrackerCell', mark,
           `${milliseconds(point.p50Ms, this.language)}${note}`, percent(95, this.language, 0),
           milliseconds(point.p95Ms, this.language), milliseconds(point.maxMs, this.language),
-          this.count(point)) + this.slowHours(point)).replace(mark, keepUnits(span))
+          this.count(point)), this.slowHours(point))).replace(mark, keepUnits(span))
           .replace(note, this.aboveLimit(point));
       });
     },
@@ -291,23 +292,23 @@ export default defineComponent({
       const hours = hourSpan(from, this.language, this.timezone);
       // more than one day of hours: with the day, as the strip's, but the one the hour begins on
       return this.timeline.cells.length > 25
-        ? `${dayOf(new Date(from).toISOString(), this.language, this.timezone)}, ${hours}` : hours;
+        ? joined(dayOf(new Date(from).toISOString(), this.language, this.timezone), hours) : hours;
     },
     /** after a slow median: " (above the limit of 1,000 ms)" */
     aboveLimit(point: SeriesPoint): string {
       return point.slow === true && this.limit !== null
-        ? ` (${keepHyphens(keepUnits(translate('FeinwerkUptimeMonitor_UiAboveLimit',
-          milliseconds(this.limit, this.language))))})` : '';
+        ? withNote('', keepHyphens(keepUnits(translate('FeinwerkUptimeMonitor_UiAboveLimit',
+          milliseconds(this.limit, this.language))))) : '';
     },
-    /** a day whose median may be fine: ", 5 hours above 1,000 ms" */
+    /** a day whose median may be fine: "5 hours above 1,000 ms" */
     slowHours({ slowHours }: SeriesPoint): string {
       if (!slowHours || this.limit === null) {
         return '';
       }
       const ms = milliseconds(this.limit, this.language);
-      return keepHyphens(`, ${slowHours === 1
+      return keepHyphens(slowHours === 1
         ? translate('FeinwerkUptimeMonitor_UiAboveLimitHoursOne', ms)
-        : translate('FeinwerkUptimeMonitor_UiAboveLimitHoursMany', String(slowHours), ms)}`);
+        : translate('FeinwerkUptimeMonitor_UiAboveLimitHoursMany', String(slowHours), ms));
     },
     /** how many requests or checks there were; the values come from the checks that succeeded */
     count({ samples, upSamples }: SeriesPoint): string {

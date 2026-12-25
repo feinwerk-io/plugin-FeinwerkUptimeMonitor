@@ -17,7 +17,7 @@
     class="fwum-pro"
   >{{ words.before }}{{ words.link }}{{ words.after }}{{ ' ' }}<a
     :href="trialUrl"
-  >{{ trialWords }}</a><small v-if="price">{{ price }}</small>.</span>
+  >{{ trialWords }}</a><small v-if="price">{{ price }}</small>{{ stop }}</span>
   <span
     v-else
     class="fwum-pro"
@@ -31,6 +31,8 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
+import { withNote } from './format';
+import { stopOf } from './stops';
 import { priceText, ProTrial, trialText } from './trial';
 
 export default defineComponent({
@@ -50,7 +52,10 @@ export default defineComponent({
     },
     /** '' without one */
     price(): string {
-      return this.trial?.price ? ` (${priceText(this.trial.price)})` : '';
+      return this.trial?.price ? withNote('', priceText(this.trial.price)) : '';
+    },
+    stop(): string {
+      return stopOf(this.trialWords);
     },
     /** the sentence around its link words (%1$s ... %2$s) */
     words(): { before: string; link: string; after: string } {

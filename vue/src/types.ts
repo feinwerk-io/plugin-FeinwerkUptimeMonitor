@@ -85,6 +85,22 @@ export interface Status {
   loginHostInUse?: string | null;
   /** idSite 0, super users only: while it can be counted as reachable */
   loginHostOutage?: LoginOutage | null;
+  /**
+   * results from outside count now, as of this answer: the request may have fetched them after the
+   * page was made (ExternalSource.active is as old as the page)
+   */
+  outsideActive: boolean;
+  /**
+   * when the latest results from outside had arrived that this answer knows; null while none
+   * count. Two answers that differ here were not given from the same results (api.ts resultsTime)
+   */
+  outsideResultsAt: string | null;
+  /**
+   * while results from outside count no longer: when one of these addresses was last checked from
+   * there, or when the last results came once their source ended its checks; null while they count,
+   * and when neither is known
+   */
+  outsideLastAt?: string | null;
 }
 
 export interface UptimeRow {
@@ -231,8 +247,10 @@ export interface AddressRow {
   loginHost?: string;
   /** checked from the Matomo server alone (with results from outside, outcome combines both) */
   serverOutcome?: string;
-  /** what failed, for the answer line; with results from outside, where (when one side fails) */
+  /** what failed, for the answer line */
   cause?: string;
+  /** with results from outside: "from outside" or "from the Matomo server" when it alone fails */
+  causeSide?: string;
   /**
    * the Matomo server's side: its outcome, words (short while results from outside show) and uptime
    */
@@ -251,8 +269,14 @@ export interface ExternalSource {
   settingsUrl: string | null;
   /** the active source sends alerts for outages itself (the admin page's alert row names it) */
   alerts?: boolean;
-  /** when its latest results arrived (null: none yet); reachedAt also moves with a push */
+  /**
+   * when its latest results arrived, as the page was made (null: none yet); reachedAt also moves
+   * with a push. The page and the widgets tell by it whether newer ones came while they load; the
+   * overview's answer has a newer one (SiteOverview.outsideSource)
+   */
   resultsAt?: string | null;
+  /** until when somebody paused all of its alerts (admin page only); null: nobody, or unknown */
+  pausedUntil?: string | null;
   /**
    * how much newer (seconds) one side's result must be than the start of the other side's failure
    * to count (Freshness::sidesMargin(); sides.ts SIDES_MARGIN_SECONDS without it)
@@ -281,6 +305,11 @@ export interface Incident {
   /** and its length, up to the period's end or now (0: the outage only touches the period) */
   durationInPeriodSeconds: number;
   open: boolean;
+  /**
+   * from outside, and still open at its end: the checks of its address from there ended then (the
+   * API), or their source stopped (outages.ts knownUntil), so nobody saw the outage end
+   */
+  openAtEnd?: boolean;
   cause: string | null;
   detail: string | null;
   failedChecks: number;
@@ -315,7 +344,8 @@ export interface Suggestion {
 
 /**
  * What the panel "Check targets" leaves to the screen behind it: whether anything was saved,
- * whether an address was changed or added, so that it is checked at once, and the keys of those
+ * whether an address that is switched on was changed or added, so that it is checked at once, and
+ * the keys of the changed ones
  */
 export type PanelOutcome = [boolean, boolean, string[]];
 
@@ -348,6 +378,14 @@ export interface SiteOverview {
   loginHostInUse?: string | null;
   /** ... and the outage only the missing host made, while it can be counted as reachable */
   loginHostOutage?: LoginOutage | null;
+  /**
+   * Matomo's row: the plugin that delivers results from outside now, when the latest arrived,
+   * whether it sends alerts and until when they are paused, as of this answer (the request may have
+   * fetched them; ExternalSource is as old as the page); null while none delivers
+   */
+  outsideSource?: {
+    resultsAt: string | null; alerts: boolean; pausedUntil?: string | null;
+  } | null;
   /** how many of notCheckable cannot be checked from outside either */
   notCheckableOutside?: number;
   /** how many of down only the Matomo server finds down while the outside reaches them */
@@ -359,6 +397,11 @@ export interface SiteOverview {
 }
 
 export interface ScreenConfig {
+  /**
+   * a plugin that delivers results from outside is there, and asking for the status may make it
+   * fetch new ones (api.ts outsideFirst); for viewers too, also while external is null
+   */
+  outsideFetches?: boolean;
   idSite: number;
   variant: 'page' | 'matomo' | 'site' | 'admin';
   isSuperUser: boolean;

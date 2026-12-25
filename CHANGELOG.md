@@ -1,5 +1,82 @@
 # Changelog
 
+## 5.21.0
+
+- Visitors > Uptime and the dashboard widgets: the first view after an address became unreachable from outside says at once
+  since when, with the right uptime. Until now it could leave out the time and show 100% until the page was loaded again.
+- Websites in timezones west of UTC, such as New York: during most of the day the uptime screens could name an address that is
+  not reachable without the time since when, and as not reachable at all although only one side, the Matomo server or the
+  checks from outside, did not reach it. The same in timezones east of UTC, such as Berlin, in the first hours of the day.
+  In the API, `lastN`, `previousN` and ranges that end `today` or `yesterday` now go by the website's day.
+- When no results from outside had come for more than two hours, for example after a night without a visit, and opening the
+  page fetches new ones, Visitors > Uptime, the widgets and Administration > Diagnostic > Uptime Monitor show them at once.
+  Until now the first view left them out and called the checks from outside not active, or said "Everything reachable"
+  although an address was not reachable from outside.
+- Visitors > Uptime and the widgets: when several addresses are not reachable, the line above them names the reason, and
+  whether they fail from the Matomo server or from outside, only when it is the same for all of them. Until now it named
+  those of the first address.
+- Administration > Diagnostic > Uptime Monitor: while Uptime Monitor Pro and Feinwerk Sentinel both send alerts, one row
+  names both and what each of them alerts for.
+- Administration > Diagnostic > Uptime Monitor: while the alerts of Uptime Monitor Pro are paused, the row about the alerts
+  says until when (needs a version of Uptime Monitor Pro newer than 5.10.0).
+- Administration > Diagnostic > Uptime Monitor: when the alerts of Uptime Monitor Pro reach nobody for one of the addresses
+  it checks, the page says so instead of "No alerts", as the alerts for the other addresses do arrive.
+- Administration > Diagnostic > Uptime Monitor: without a cron, while Uptime Monitor Pro checks from outside and sends
+  alerts, "Checks and alerts" begins with these two. The checks from the Matomo server follow in one line, and "Set up a
+  cron" opens how to have them every minute. Where the alerts of Feinwerk Sentinel go opens with "Who receives them?".
+- Without a cron for the checks: while the addresses are checked from outside too, the note about it on Visitors > Uptime
+  and the administration page speaks only of the checks from the Matomo server. It warns of late alerts only while Feinwerk
+  Sentinel alone sends them. The row in Matomo's System Check no longer speaks of alerts.
+- Visitors > Uptime, the widgets and Administration > Diagnostic > Uptime Monitor: the line above is red as soon as one
+  address is not reachable. Until now it was amber when several of them were not ("3 of 5 addresses not reachable"). Amber
+  now has one meaning there: only the Matomo server cannot reach an address, from outside it can be reached.
+- Visitors > Uptime with checks from outside: the table names their side "From outside", as the strips and the list on
+  phones do.
+- Visitors > Uptime and the widgets: what was measured from outside stays on its days when those checks stop, for example
+  after the license of Uptime Monitor Pro ended, marked "from outside until 6:09 PM". Until now such a day showed 100% and
+  no outage. An outage that was open at that time is listed with "at least" and the time known until then. The note that
+  the checks from outside are not active also says when their latest results arrived, on the administration page too.
+- The same when the checks from outside end for one address only, for example because somebody switched them off while it was
+  down: its outage is listed with "at least 12 min" and "from outside until 6:09 PM, still open then". Until now it looked
+  as if it had ended. In the API `getIncidents` marks such an outage with `openAtEnd`.
+- The question before "Count as reachable": its buttons stand right under its words, also where the question is short.
+- Check targets: a space or a wrong port in an address, or one that is too long, is named in plain words while it is typed.
+- Check targets: screen readers hear that a field is wrong also when it was emptied or the server refused its address.
+- Check targets: while something you typed is not saved, the button at the foot of the panel reads "Save and check" ("Save
+  and close" where no check follows). One click saves every address that is right and says at each of the others what is
+  wrong. The button "Save" beside each changed address is gone; the cross there closes the field without saving. "Add"
+  still adds one address and keeps the panel open, and Enter still saves the address in its field.
+- Check targets: what is wrong with a changed address stands right under its field. On phones the pencil, the bin and the
+  cross have more room for a finger.
+- Check targets: after the address of a target that is switched off was changed, or one was added and deleted again, the
+  page no longer says that the next check includes it.
+- Administration > Diagnostic > Uptime Monitor: "Saved. The next check includes the new address." stands in the row of the
+  changed address, no longer above the table, where it was out of sight with many websites.
+- Administration > Diagnostic > Uptime Monitor: when a website moves out of the table because its changed address cannot be
+  checked, the keyboard focus goes on to the line under the table that names it. When its row only moves, the focus stays on
+  its pencil.
+- Administration > Diagnostic > Uptime Monitor: the time of the latest results from outside fits the table beside it. Until
+  now it could be older than the checks shown there.
+- Administration > Diagnostic > Uptime Monitor: when a changed address cannot be checked at once, for example within a
+  minute of the last check, a line says that it is saved and that the next check includes it.
+- Administration > Diagnostic > Uptime Monitor: when neither a check nor the new data are answered, one message says so
+  instead of two that contradict each other.
+- Check targets: the message at an address that could not be saved goes as soon as you change the address or close its form.
+- Check targets: the focus moves on to the address that could not be saved when the one before it was saved after all.
+- Single sign-on: on the administration page the question before "Count as reachable" is shorter, it no longer repeats the
+  dates of the sentence above it.
+- Single sign-on: when another check is running while you count an outage as reachable, the message is no longer red.
+- Visitors > Uptime on phones: screen readers read an uptime and how much of the time was measured as separate words.
+- In a very narrow dashboard column the card of a paid plugin shows its whole sentence, also while another Feinwerk plugin
+  with an older version of the card is installed.
+- In a language of Matomo that Uptime Monitor has no texts for, dates, times and numbers are in English as well, like the
+  words around them. Until now both were mixed.
+- API: `getStatus` says whether results checked from outside count now (`outsideActive`) and when the latest ones arrived
+  that the answer knows (`outsideResultsAt`). Matomo's row of `getSitesOverview` says when they arrived, whether the
+  plugin that delivers them sends alerts itself and until when they are paused (`outsideSource` with `resultsAt`, `alerts`
+  and `pausedUntil`; the last one also in `getExternalSources`).
+- 24 further languages, among them Dutch, Polish, Portuguese, Swedish, Turkish, Japanese and Chinese.
+
 ## 5.20.0
 
 - On a slow server Visitors > Uptime, its dashboard widgets and the administration page no longer stay empty. And from

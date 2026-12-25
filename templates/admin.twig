@@ -5,6 +5,6 @@
 {% block content %}
     <div class="fwum-mount"
          vue-entry="FeinwerkUptimeMonitor.AdminPage"
-         lang="{{ language|e('html_attr') }}"
+         lang="{{ textLanguage|e('html_attr') }}"
          config="{{ props|json_encode|e('html_attr') }}"></div>
 {% endblock %}

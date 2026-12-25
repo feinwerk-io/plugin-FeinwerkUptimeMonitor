@@ -41,6 +41,7 @@ final class Schema
 
     /** whether the checks table has the run interval column, asked once per request */
     private static ?bool $runInterval = null;
+    private static ?bool $openAtEnd = null;
 
     /**
      * Whether the checks table has the column with each check's run interval (since 5.12.0; the update adds it). Until
@@ -56,6 +57,21 @@ final class Schema
         }
 
         return self::$runInterval;
+    }
+
+    /**
+     * Whether the table of outages has the column that marks one from outside that was still open when its checks ended
+     * (since 5.21.0; the update adds it). Until the update ran, outages are stored and read without it, as before.
+     *
+     * @param bool $fresh ask the database again (after the column was added or dropped)
+     */
+    public static function hasOpenAtEnd(bool $fresh = false): bool
+    {
+        if ($fresh || self::$openAtEnd === null) {
+            self::$openAtEnd = array_key_exists('open_at_end', DbHelper::getTableColumns(self::table(self::INCIDENT)));
+        }
+
+        return self::$openAtEnd;
     }
 
     /**
@@ -179,11 +195,17 @@ final class Schema
             `cause` VARCHAR(20) NULL,
             `detail` VARCHAR(255) NULL,
             `down_samples` INT UNSIGNED NOT NULL DEFAULT 0,
+            `open_at_end` TINYINT(1) NOT NULL DEFAULT 0,
             PRIMARY KEY (`idincident`),
             UNIQUE KEY `target_start` (`idtarget`, `source`, `kind`, `started_at`),
             KEY `open` (`idtarget`, `ended_at`),
             KEY `started_at` (`started_at`)
         ');
+        // a table of outages from before 5.21.0 (the plugin activated again over its old tables)
+        if (!self::hasOpenAtEnd(true)) {
+            Db::exec('ALTER TABLE `' . self::table(self::INCIDENT) . '` ADD COLUMN `open_at_end` TINYINT(1) NOT NULL DEFAULT 0');
+            self::hasOpenAtEnd(true);
+        }
         DbHelper::createTable(self::SAMPLE, '
             `idsample` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             `sampled_at` DATETIME NOT NULL,

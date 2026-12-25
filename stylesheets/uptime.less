@@ -107,6 +107,8 @@
   }
   // what a click brought and the outage that only the missing login host made, right under the answer: aligned with its text
   .fwum-answer__note { padding-left: 18px; }
+  // no further from the answer's last line than its lines are from each other (the answer has 8 px below them)
+  .fwum-answer__note:first-child { margin-top: -8px; }
   // the way to the outage's row: 24 px high for a finger, the line itself no higher and the link's ring at its letters
   .fwum-login-outage .fwum-day-link > span { padding: 6px 0; }
   // where the line above tells that outage, the link stands right under it (the answer has 8 px below its last line)
@@ -195,6 +197,8 @@
   // results checked from outside: where each strip was checked from, under the group's name and as large as it (0.9em
   // of the page), only muted
   .fwum-strips__vantage { display: block; font-size: 1em; color: var(--fwum-muted); }
+  // "until Nov 26", "(1 of 2)": on the next line as a whole where it does not fit after "from outside"
+  .fwum-strips__until { display: inline-block; }
   // the page: name, strip and the group's uptime at its end, all strips in one grid: they line up hour by hour, and the
   // uptime column is as wide as its longest text, so "measured 5 % of the time" stays on one line
   .fwum-strips--page {
@@ -305,7 +309,7 @@
     .fwum-strips--page .fwum-strips__pair > .fwum-strip { margin-top: 4px; }
     // the measured share wraps as one balanced block next to the number, never a ragged last word
     .fwum-strips--page .fwum-strips__measured {
-      display: inline-block; max-width: 100%; margin-left: 6px; vertical-align: baseline; white-space: normal;
+      display: inline-block; max-width: 100%; margin-left: 2px; vertical-align: baseline; white-space: normal;
     }
     .fwum-legend { margin-left: 0; }
   });
@@ -637,11 +641,13 @@
     }
     // a side's values are one unit beside its name; when both do not fit, the unit moves under the name as a whole, at
     // the right edge. A value never shrinks below its own words: it wraps only at its spaces, never inside a word or a
-    // number
+    // number; a word that does not fit beside the uptime takes its own line ("HTTP status 503" in a quarter column, in
+    // languages with a longer word for it)
     .fwum-targets__pair {
-      display: flex; align-items: baseline; justify-content: flex-end; gap: 0 8px; margin-left: auto; max-width: 100%;
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 8px; margin-left: auto;
+      max-width: 100%;
     }
-    .fwum-targets__values--side .fwum-targets__text { min-width: auto; overflow-wrap: normal; }
+    .fwum-targets__values--side .fwum-targets__text { flex: 1 1 0; min-width: auto; overflow-wrap: normal; }
     .fwum-targets__values--side .fwum-targets__uptime { min-width: 4.5em; text-align: right; }
     li.is-down .fwum-targets__values--side .fwum-targets__text:not(.is-down) { color: @fwum-text-light; }
     .fwum-targets__values--side .fwum-targets__text.is-down { color: var(--fwum-down); }
@@ -708,6 +714,8 @@
   .fwum-login-host a, table.dataTable td .fwum-login-host a { text-decoration: underline; }
   .fwum-login-host .fwum-chip { margin: 2px 0; }
   .fwum-login-host__error { display: block; color: var(--fwum-down); }
+  // nothing is wrong, only another check is running
+  .fwum-login-host__error.is-calm { color: var(--fwum-muted); }
   // why the check its button asked for did not run: under the button
   .fwum-login-host__note { display: block; color: var(--fwum-muted); }
   // the outage that only the missing host made: its button after the sentence, or on the next line; no wider gap before
@@ -724,10 +732,11 @@
   });
   // the question in the button's place. Its words are at least as high as that button with the room above it, so that its
   // own buttons stand below the place of the first one: a double click there ends in the words. For a finger 20 px more,
-  // as a browser gives a tap to a button up to 16 px away; any-pointer: a laptop with a touch screen, too
+  // as a browser gives a tap to a button up to 16 px away; any-pointer: a laptop with a touch screen, too. Short words
+  // stand at the lower end of that room, right above the buttons they belong to
   .fwum-login-host__question {
     display: block; margin-top: 6px; padding: 2px 0; color: @fwum-text; // room for its focus ring under the sentence
-    > span { display: block; min-height: 40px; > span { display: block; } }
+    > span { display: flex; flex-direction: column; justify-content: flex-end; min-height: 40px; }
     @media (any-pointer: coarse) { > span { min-height: 60px; } }
     > .btn { margin: 7px 8px 0 0; }
     &:focus { outline: none; }
@@ -823,6 +832,8 @@
   .fwum-admin__byhand { display: block; white-space: normal; font-weight: normal; margin-top: 2px; font-size: 0.9em; }
   // its button follows the sentence after a space; on a line of its own it starts at the line's start
   .fwum-admin__byhand .fwum-link-button { margin: 0; }
+  // on a phone these come on a line of their own, in line with the text above
+  .fwum-checks .fwum-link-button { margin: 0; }
   // a real button (check now at the login host) on a line of its own, never inside the sentence
   .fwum-admin__byhand .btn { display: block; margin: 6px 0 2px; &[aria-disabled="true"] { cursor: default; opacity: 0.6; } }
   // phones, stacked rows: the name with its pencil, the status, then certificate and last check (muted)
@@ -865,6 +876,9 @@
 .fwum-panel__close {
   background: none; border: 0; font-size: 24px; line-height: 1; cursor: pointer; color: @fwum-text;
   flex: none;
+  // the page's own ring: Matomo's is a dotted line in Firefox, with a turquoise ground in every browser
+  &:focus { background: none; }
+  &:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: -2px; }
 }
 .fwum-panel__body { flex: 1; overflow-y: auto; padding: 16px; }
 // why the panel finds nothing while the checks send nothing
@@ -878,8 +892,9 @@
   .fwum-edit-list__edit, .fwum-edit-list__confirm {
     display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px;
   }
-  // a long address needs the whole width, its buttons come under it
-  .fwum-edit-list__edit .fwum-input { flex: 1 1 100%; }
+  // a long address takes the whole width but for the icon that leaves its form; what is wrong comes under both
+  .fwum-edit-list__edit .fwum-input { flex: 1 1 0; }
+  .fwum-edit-list__edit .fwum-inline-error { flex: 1 1 100%; }
   // the address a reset goes back to, as code in the question; a long one breaks inside instead of widening the panel
   .fwum-edit-list__confirm code {
     padding: 0 4px; overflow-wrap: anywhere;

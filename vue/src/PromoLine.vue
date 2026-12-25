@@ -32,7 +32,7 @@
       v-if="trial"
     ><b>{{ trial }}</b><small
       class="fwpromo-line__trial-price"
-    >{{ trialPrice }}</small>.</template><template
+    >{{ trialPrice }}</small>{{ stop }}</template><template
       v-if="!textFirst"
     >{{ ' ' }}{{ promo.text }}</template></span>
     <a
@@ -60,6 +60,8 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import FeinwerkLogo from './FeinwerkLogo.vue';
+import { withNote } from './format';
+import { stopOf, withoutStop, withStop } from './stops';
 import { trialText } from './trial';
 
 export interface PromoVariables {
@@ -97,10 +99,14 @@ export default defineComponent({
     /** the trial beside the sentence: its own full stop gives way to the price */
     trial(): string {
       return this.promo
-        ? trialText(this.promo.trialDays, this.promo.external).replace(/\.$/, '') : '';
+        ? withoutStop(trialText(this.promo.trialDays, this.promo.external)) : '';
     },
     trialPrice(): string {
-      return this.trial && this.promo && this.promo.price ? ` (${this.promo.price})` : '';
+      return this.trial && this.promo && this.promo.price ? withNote('', this.promo.price) : '';
+    },
+    /** the one after the trial and its price */
+    stop(): string {
+      return stopOf(this.trial);
     },
     /** the product's sentence first: without a trial, and for admins, who cannot start one */
     textFirst(): boolean {
@@ -112,7 +118,7 @@ export default defineComponent({
       if (!this.trial) {
         return text;
       }
-      const trial = `${this.trial}${this.trialPrice}.`;
+      const trial = `${this.trial}${this.trialPrice}${this.stop}`;
       return this.textFirst ? `${text} ${trial}` : `${trial} ${text}`;
     },
     /** as templates/_promo.twig: with a short form the full link leads the title, then the note */
@@ -124,7 +130,7 @@ export default defineComponent({
       if (!this.promo.linkShort) {
         return note;
       }
-      return note ? `${this.promo.link}. ${note}` : this.promo.link;
+      return note ? `${withStop(this.promo.link)} ${note}` : this.promo.link;
     },
   },
 });

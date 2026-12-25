@@ -7,12 +7,48 @@
 
 import { translate } from 'CoreHome';
 
-/** Numbers, durations and times in the page language (admin pages leave piwik.language unset). */
-export function locale(language: string): string | undefined {
-  return language !== '' ? language : undefined;
+/**
+ * Numbers, durations and times in the page language (admin pages leave piwik.language unset). A
+ * browser that does not know it takes the next one, never its own: Bokmål for Nynorsk, else English
+ * (Basque in Chrome), as texts that are missing.
+ */
+export function locale(language: string): string[] | undefined {
+  if (language === '') {
+    return undefined;
+  }
+  return language === 'nn' ? ['nn', 'nb', 'en'] : [language, 'en'];
 }
 
-type ListFormatter = new (lang: string | undefined, options: { style: string; type: string }) => {
+/** "a, b" with the comma of the texts' language, without the parts that are empty */
+export function joined(...parts: string[]): string {
+  return parts.filter((part) => part !== '').reduce((text, part) => (text === '' ? part
+    : translate('FeinwerkUptimeMonitor_UiComma', text, part)), '');
+}
+
+/** "a (b)" with the brackets of the texts' language */
+export function withNote(text: string, note: string): string {
+  return translate('FeinwerkUptimeMonitor_UiBrackets', text, note);
+}
+
+/**
+ * The same marks alone (", ", "; ", "(", ")"), where a template sets links between them; the
+ * semicolon stands as the colon does (French puts a no-break space before both)
+ */
+export function marks(): { comma: string; semicolon: string; open: string; close: string } {
+  const [open, close = ''] = withNote('', '\u0001').split('\u0001');
+  return {
+    comma: translate('FeinwerkUptimeMonitor_UiComma', '', ''),
+    semicolon: translate('FeinwerkUptimeMonitor_UiAnswerGroup', '', '').replace(':', ';')
+      .replace('\uff1a', '\uff1b'),
+    open: open.trim(),
+    close: close.trim(),
+  };
+}
+
+type ListFormatter = new (
+  lang: string[] | undefined,
+  options: { style: string; type: string },
+) => {
   format(items: string[]): string;
   formatToParts?(items: string[]): Array<{ type: string; value: string }>;
 };
@@ -118,7 +154,7 @@ export function keepUnits(text: string): string {
  * A bracket stays whole: its spaces no-break ("(over 4 MB)", "(1 of 2)")
  */
 export function keepBrackets(text: string): string {
-  return text.replace(/\([^)]*\)/g, (part) => part.replace(/ /g, '\u00a0'));
+  return text.replace(/[(\uff08][^)\uff09]*[)\uff09]/g, (part) => part.replace(/ /g, '\u00a0'));
 }
 
 /**
@@ -293,17 +329,17 @@ export function timeSpan(
   const time: Intl.DateTimeFormatOptions = { timeStyle: 'short' };
   const label = zone || zoneOf(timezone).label || '';
   const span = dayKey(start, timezone) === dayKey(end, timezone)
-    ? `${at(start, day)}, ${translate(
+    ? joined(at(start, day), translate(
       'FeinwerkUptimeMonitor_UiTimeSpan',
       at(start, time),
       at(end, time),
-    )}`
+    ))
     : translate(
       'FeinwerkUptimeMonitor_UiDateSpan',
-      `${at(start, day)}, ${at(start, time)}`,
-      `${at(end, day)}, ${at(end, time)}`,
+      at(start, { ...day, ...time }),
+      at(end, { ...day, ...time }),
     );
-  return label ? `${span}, ${label}` : span;
+  return joined(span, label);
 }
 
 /**
@@ -349,17 +385,35 @@ export function calendarDay(day: string, language: string, thisYear: string): st
   return dateFormat(language, options).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+/** languages whose word for "this minute" says something else: "within a minute" */
+const MINUTE_AGO = ['ko', 'nl', 'pl'];
+
 /** "3 minutes ago" in the page language; now: the screen's clock, so that it re-renders. */
 export function ago(iso: string, language: string, now = Date.now()): string {
   const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
   const format = new Intl.RelativeTimeFormat(locale(language), { numeric: 'auto' });
   if (Math.abs(seconds) < 3600) {
-    return format.format(Math.round(seconds / 60), 'minute');
+    const minutes = Math.round(seconds / 60);
+    return format.format(minutes || (MINUTE_AGO.includes(language) ? -1 : 0), 'minute');
   }
   if (Math.abs(seconds) < 172800) {
     return format.format(Math.round(seconds / 3600), 'hour');
   }
   return format.format(Math.round(seconds / 86400), 'day');
+}
+
+/**
+ * A registered source of results from outside that delivers none now: with when its latest results
+ * arrived, where any did
+ */
+export function pausedText(
+  resultsAt: string | null | undefined,
+  language: string,
+  now: number,
+): string {
+  return resultsAt
+    ? translate('FeinwerkUptimeMonitor_UiOutsidePausedSince', ago(resultsAt, language, now))
+    : translate('FeinwerkUptimeMonitor_UiOutsidePaused');
 }
 
 /**
@@ -500,7 +554,7 @@ export interface StatusCounts {
 
 /**
  * The answer first: a reachable address wins over ones that cannot be checked from this server;
- * any outage is named, with how many of the addresses it hits.
+ * any outage is named, with how many of the addresses it hits, and red (down) from one on.
  */
 export function statusOf(c: StatusCounts): { outcome: string; text: string } {
   if (c.total === 0 && c.off > 0) {
@@ -508,7 +562,7 @@ export function statusOf(c: StatusCounts): { outcome: string; text: string } {
   }
   if (c.down > 0 && c.up > 0) {
     return {
-      outcome: 'partial',
+      outcome: 'down',
       text: c.down === 1
         ? translate('FeinwerkUptimeMonitor_UiPartlyDownOne', String(c.total))
         : translate('FeinwerkUptimeMonitor_UiPartlyDownMany', String(c.down), String(c.total)),
@@ -532,8 +586,9 @@ export function statusOf(c: StatusCounts): { outcome: string; text: string } {
 /**
  * statusOf naming the side of a one-sided failure: when every address counted down fails only from
  * the Matomo server while the outside reaches it, amber and "not reachable from the Matomo server"
- * (visitors still reach it; it stays down); when every one fails only from outside, "... from
- * outside" in statusOf's colour. Else, and without results from outside (both counts 0), statusOf.
+ * (visitors still reach it; it stays down), the only amber; when every one fails only from
+ * outside, "... from outside" in red. Else, and without results from outside (both counts 0),
+ * statusOf.
  * side: FromServer or FromOutside when it names one (the admin page's container line names the same
  * side). While results from outside show (twoSided), "Not checkable from the Matomo server", the
  * server's name of the cells and status rows, instead of "from this server".
@@ -556,7 +611,7 @@ export function sidedStatusOf(
       text: translate('FeinwerkUptimeMonitor_UiNotCheckableFromServer'),
     };
   }
-  if (c.down <= 0 || (state.outcome !== 'down' && state.outcome !== 'partial')) {
+  if (state.outcome !== 'down') {
     return state;
   }
   let side = '';
@@ -631,6 +686,6 @@ export function splitAfter(text: string, label: string): [string, string] {
   if (!label || !text.startsWith(label)) {
     return ['', text];
   }
-  const words = text.slice(label.length).replace(/^[\s\u00a0\u202f:]+/, '');
+  const words = text.slice(label.length).replace(/^[\s\u00a0\u202f:\uff1a]+/, '');
   return [text.slice(0, text.length - words.length), words];
 }

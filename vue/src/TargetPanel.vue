@@ -9,10 +9,12 @@
   and adopt what was found on the website. The address is text; the switch is its own control with
   its own name ("Check <address>") and a small On/Off next to it, so a click on the address never
   switches a check off. Each row has its own form: an address typed there stays until it is saved or
-  left there, whatever else is saved, opened or left meanwhile, and "Done" saves them all and closes
-  the panel, unless more was typed by then; only one that is added or adopted in the place of the
-  row's address closes its form. Escape first leaves an open removal, then an open change, then
-  closes the panel; an error shows next to what caused it.
+  left there, whatever else is saved, opened or left meanwhile. The button at the foot saves
+  every address typed in the rows and to be added, then it closes the panel, unless more was typed
+  by then. "Add" and Enter in a field save that one alone and keep the panel open, so several
+  can be added in a row. Only an address that is added or adopted in the place of the row's closes
+  its form. Escape first leaves an open removal, then an open change, then closes the panel; an
+  error shows next to what caused it.
 -->
 <template>
   <div
@@ -71,10 +73,10 @@
           >{{ translate('FeinwerkUptimeMonitor_UiRetry') }}</button>
         </div>
         <p
-          v-if="error && errorOnTop"
+          v-if="topError"
           class="fwum-inline-error"
           role="alert"
-        >{{ error }}</p>
+        >{{ topError }}</p>
 
         <!-- what was found comes first, adopted with one click -->
         <section
@@ -133,8 +135,8 @@
                   v-for="(part, p) in breakParts(addressOf(target))"
                   :key="p"
                 >{{ part }}<wbr></template></span>
-                <span class="fwum-muted">{{ kindLabel(target.kind, target.targetKey) }},
-                  {{ sourceLabel(target.urlSource) }}</span>
+                <span class="fwum-muted">{{ joined(kindLabel(target.kind, target.targetKey),
+                                                   sourceLabel(target.urlSource)) }}</span>
               </div>
               <span
                 v-if="!drafts[target.targetKey] && removing !== target.targetKey"
@@ -181,21 +183,23 @@
                 :aria-label="translate('FeinwerkUptimeMonitor_UiAnswerGroup',
                                        translate('FeinwerkUptimeMonitor_UiUrl'),
                                        addressOf(target))"
-                :aria-invalid="draftError(target) !== ''"
-                :aria-describedby="draftError(target) ? errorId(target.targetKey) : undefined"
+                :aria-invalid="isWrong(target.targetKey, draftError(target))"
+                :aria-describedby="describedBy(target.targetKey, draftError(target))"
+                @input="forget(target.targetKey)"
                 @keydown.enter.prevent="saveUrl(target)"
               >
               <button
                 type="button"
-                class="btn btn-outline btn-small"
-                :disabled="busy || refusal(drafts[target.targetKey].url, target.kind) !== ''"
-                @click="saveUrl(target)"
-              >{{ translate('FeinwerkUptimeMonitor_UiSave') }}</button>
-              <button
-                type="button"
-                class="btn btn-outline btn-small"
+                class="btn-flat fwum-icon-only"
+                :title="translate('FeinwerkUptimeMonitor_UiCancel')"
+                :aria-label="translate('FeinwerkUptimeMonitor_UiAnswerGroup',
+                                       translate('FeinwerkUptimeMonitor_UiCancel'),
+                                       addressOf(target))"
                 @click="cancel(target.targetKey)"
-              >{{ translate('FeinwerkUptimeMonitor_UiCancel') }}</button>
+              ><span
+                class="icon-close"
+                aria-hidden="true"
+              /></button>
               <!-- read out with the field, not while somebody types: no role -->
               <p
                 v-if="draftError(target)"
@@ -231,10 +235,11 @@
               >{{ removeWord(target) }}</button>
             </div>
             <p
-              v-if="error && errorAt === target.targetKey"
+              v-if="errors[target.targetKey]"
+              :id="answerId(target.targetKey)"
               class="fwum-inline-error"
               role="alert"
-            >{{ error }}</p>
+            >{{ errors[target.targetKey].text }}</p>
           </li>
         </ul>
 
@@ -250,6 +255,7 @@
               v-model="newKind"
               class="browser-default fwum-select"
               :aria-label="translate('FeinwerkUptimeMonitor_UiAddKind')"
+              @change="forget('add')"
             >
               <option value="web">{{ translate('FeinwerkUptimeMonitor_UiAddWeb') }}</option>
               <option value="proxy">{{ translate('FeinwerkUptimeMonitor_UiKind_proxy') }}</option>
@@ -261,8 +267,9 @@
               class="browser-default fwum-input"
               placeholder="https://"
               :aria-label="translate('FeinwerkUptimeMonitor_UiUrl')"
-              :aria-invalid="newError !== ''"
-              :aria-describedby="newError ? errorId('add') : undefined"
+              :aria-invalid="isWrong('add', newError)"
+              :aria-describedby="describedBy('add', newError)"
+              @input="forget('add')"
             >
             <button
               type="submit"
@@ -276,21 +283,22 @@
             class="fwum-inline-error"
           >{{ newError }}</p>
           <p
-            v-if="error && errorAt === 'add'"
+            v-if="errors.add"
+            :id="answerId('add')"
             class="fwum-inline-error"
             role="alert"
-          >{{ error }}</p>
+          >{{ errors.add.text }}</p>
         </form>
       </div>
 
-      <!-- every change saves at once: the footer only closes -->
+      <!-- closes, and saves first what is typed and not saved yet: its words say so -->
       <div class="fwum-panel__foot">
         <button
           type="button"
           class="btn fwum-primary"
           :disabled="busy"
           @click="done"
-        >{{ translate('FeinwerkUptimeMonitor_UiDone') }}</button>
+        >{{ translate(doneKey) }}</button>
       </div>
     </div>
   </div>
@@ -301,9 +309,14 @@ import { defineComponent } from 'vue';
 import { translate } from 'CoreHome';
 import { api } from './api';
 import { PanelOutcome, Suggestion, TargetRow } from './types';
-import { breakParts, errorText } from './format';
+import {
+  apiMessage, breakParts, errorText, joined,
+} from './format';
 import { httpsOf } from './hints';
 import { NO_ANSWER, withinLimit } from './timeLimit';
+
+/** the longest address the API takes, in bytes */
+const LONGEST = 2048;
 
 /** the form of a row: what is typed, and the address it was opened with */
 interface Draft {
@@ -314,10 +327,22 @@ interface Draft {
 /** something the panel saves */
 interface Change {
   send(): Promise<unknown>;
+  /** it sends an address, so a refusal is about that field */
+  address?: true;
   /** it is saved: what follows from it, also where only the list tells so (settleLost) */
   saved(): void;
   /** the list, loaded after its answer was lost, shows it */
   shown(): boolean;
+}
+
+/**
+ * why a change was not saved; lost: its answer was, so a list may tell otherwise (settleLost);
+ * wrong: the address in its field is (isWrong)
+ */
+interface Refused {
+  text: string;
+  lost: boolean;
+  wrong: boolean;
 }
 
 /** a change whose answer was lost, and where that is said */
@@ -348,6 +373,8 @@ export default defineComponent({
     resetKey: { type: String, default: '' },
     /** counts the page's automatic first checks: the first one of all finds the addresses */
     found: { type: Number, default: 0 },
+    /** a saved address is checked as soon as the panel is closed */
+    checks: { type: Boolean, default: false },
   },
   emits: ['close'],
   data() {
@@ -363,11 +390,11 @@ export default defineComponent({
       changeSaved: false,
       removing: '',
       changed: false,
-      error: '',
-      /** where the error shows: '' at the top, 'add' under the add row, else a target's row */
-      errorAt: '',
-      /** the error says that an answer was lost, so a list may tell otherwise (settleLost) */
-      errorLost: false,
+      /**
+       * why something was not saved, each at its place: the key of a target's row, 'add' for the
+       * add row, '' for the top. It goes as soon as its field changes or its form is left
+       */
+      errors: {} as Record<string, Refused>,
       /** the changes whose answer was lost, until a list has come */
       lost: [] as Lost[],
       /** the change that is being saved (busy): resolves once it is answered, or the limit over */
@@ -375,9 +402,12 @@ export default defineComponent({
       closed: false,
       /** the open forms, by the key of their row, the one opened last at the end */
       drafts: {} as Record<string, Draft>,
-      /** an address was changed or added: the page checks at once when the panel closes */
-      addressChanged: false,
-      // the keys of the addresses changed or added here: they say "Checking" until their check
+      /**
+       * the page checks at once when the panel closes where an address was added that is there and
+       * switched on by then: whether the list shows it, and whether a list came since ...
+       */
+      added: [] as { shown(): boolean; listed: boolean }[],
+      /** ... and for a changed one that is switched on by then: their keys */
       changedKeys: [] as string[],
       /** the address whose change is still to be opened (edit), '' none or done */
       toEdit: this.edit,
@@ -397,12 +427,23 @@ export default defineComponent({
     newError(): string {
       return ['', 'https://'].includes(this.newUrl) ? '' : this.refusal(this.newUrl, this.newKind);
     },
-    /** an error shows next to its row or the add row; at the top when that is not there */
-    errorOnTop(): boolean {
-      if (this.errorAt === 'add') {
-        return this.idSite <= 0;
+    /**
+     * the words of the button at the foot: "Done", and while something is typed and not saved
+     * what it does with that; an address that is switched off is not checked
+     */
+    doneKey(): string {
+      const changed = this.targets.filter((t) => this.isChanged(t));
+      if (!changed.length && !this.adds()) {
+        return 'FeinwerkUptimeMonitor_UiDone';
       }
-      return this.errorAt === '' || !this.targets.some((t) => t.targetKey === this.errorAt);
+      return this.checks && (this.adds() || changed.some((t) => t.enabled))
+        ? 'FeinwerkUptimeMonitor_UiSaveAndCheck' : 'FeinwerkUptimeMonitor_UiSaveAndClose';
+    },
+    /** the error whose row is not there, or that has none: '' nothing */
+    topError(): string {
+      const key = Object.keys(this.errors).find((k) => (k === 'add' ? this.idSite <= 0
+        : !this.targets.some((t) => t.targetKey === k)));
+      return key === undefined ? '' : this.errors[key].text;
     },
   },
   watch: {
@@ -416,7 +457,7 @@ export default defineComponent({
   mounted() {
     this.opener = document.activeElement as HTMLElement | null;
     (this.$refs.panel as HTMLElement).focus();
-    // on the document: a control that disappears (Change, Remove, Save) leaves the focus on the
+    // on the document: a control that disappears (Change, Remove, Cancel) leaves the focus on the
     // body, where keys on the panel element would no longer arrive
     document.addEventListener('keydown', this.onKey);
     this.bodyOverflow = document.body.style.overflow;
@@ -434,6 +475,7 @@ export default defineComponent({
     translate,
     /** an address breaks after its dots and slashes, as the page's address labels do */
     breakParts,
+    joined,
     /**
      * Loads the list, also after every change; resolves with whether it came. One that is late or
      * lost says nothing over the one asked for after it.
@@ -449,6 +491,7 @@ export default defineComponent({
         if (answer) {
           this.targets = answer.targets.filter((t) => t.kind !== 'processing');
           this.suggestions = answer.suggestions;
+          this.added.forEach((address) => { address.listed = true; });
           this.settleLost();
         }
         this.loadFailed = !answer;
@@ -516,8 +559,8 @@ export default defineComponent({
         const target = row?.querySelector<HTMLElement>(`[data-fwum-focus="${control}"]`)
           || row?.querySelector<HTMLElement>('[data-fwum-focus="toggle"]');
         (target || panel).focus();
-        // the whole row with its buttons, not only the field: on a phone the field alone can end at
-        // the lower edge, with Save and Cancel out of sight below it
+        // the whole row, not only the field: on a phone the field alone can end at the lower edge,
+        // with what is wrong about it, or the buttons of a question, out of sight below it
         if (row && typeof row.scrollIntoView === 'function') {
           row.scrollIntoView({ block: 'nearest' });
         }
@@ -529,6 +572,14 @@ export default defineComponent({
       if (field && field.form) {
         field.focus();
         field.form.scrollIntoView({ block: 'nearest' });
+      }
+    },
+    /** a control of a target's row, or the add row's field ('add') */
+    focusPlace(key: string, control: string): void {
+      if (key === 'add') {
+        this.focusAdd();
+      } else {
+        this.focusRow(key, control);
       }
     },
     /** somebody types: neither a late answer nor another row takes the focus from there */
@@ -544,7 +595,7 @@ export default defineComponent({
       } else if (this.focusAfter) {
         const [key, control] = this.focusAfter;
         this.focusAfter = null;
-        this.focusRow(key, control);
+        this.focusPlace(key, control);
       } else if (panel && !panel.contains(document.activeElement)) {
         panel.focus();
       }
@@ -596,14 +647,36 @@ export default defineComponent({
     /** leaves the question or the form of this row; the other rows keep theirs */
     cancel(key: string): void {
       if (this.removing !== key) {
-        delete this.drafts[key];
+        this.closeForm(key);
       } else {
+        this.forget(key);
         this.removing = '';
         if (this.typing()) {
           return;
         }
       }
       this.focusRow(key, 'change');
+    },
+    /** a target's form goes, and with it why its address was not saved */
+    closeForm(key: string): void {
+      delete this.drafts[key];
+      this.forget(key);
+    },
+    /** what was said there is old: another address is typed, or the form is left */
+    forget(key: string): void {
+      delete this.errors[key];
+    },
+    /**
+     * Something is saved anew, for these places: of the errors only those at an address that is
+     * still typed elsewhere stay
+     */
+    dropErrors(places: string[]): void {
+      Object.keys(this.errors).forEach((key) => {
+        const typed = key === 'add' ? this.adds() : !!this.drafts[key] && !!this.rowOf(key);
+        if (!typed || places.includes(key)) {
+          this.forget(key);
+        }
+      });
     },
     /** the row whose form Escape leaves: the one with the focus, else the one opened last */
     openForm(): string {
@@ -622,9 +695,25 @@ export default defineComponent({
       const { url } = this.drafts[target.targetKey];
       return url === '' ? '' : this.refusal(url, target.kind);
     },
+    /**
+     * the field holds a wrong address: as it is typed (wrong), or as "Done" or the server said. Not
+     * where its row says that something else did not work, or that a request failed
+     */
+    isWrong(key: string, wrong: string): boolean {
+      return wrong !== '' || !!this.errors[key]?.wrong;
+    },
     /** the id of the sentence under a target's field, or under that of the add row ('add') */
     errorId(key: string): string {
       return `${this.titleId}-${key}`;
+    },
+    /** the id of what the server said about it */
+    answerId(key: string): string {
+      return `${this.errorId(key)}-answer`;
+    },
+    /** the sentences a screen reader reads with the field; wrong: what is wrong as it is typed */
+    describedBy(key: string, wrong: string): string | undefined {
+      const ids = [wrong ? this.errorId(key) : '', this.errors[key] ? this.answerId(key) : ''];
+      return ids.filter((id) => id).join(' ') || undefined;
     },
     /** something is typed in the add row */
     adds(): boolean {
@@ -633,35 +722,45 @@ export default defineComponent({
     /**
      * "Done" never drops what was typed: a valid address in the add row or in the open forms is
      * saved first, an invalid one keeps the panel open with its message next to the field, and so
-     * does what is typed on while they are saved. A form nobody typed in saves nothing: its row
-     * may show another address by now.
+     * does what is typed on while they are saved. So one click tells everything that is wrong, here
+     * or for the server. A form nobody typed in saves nothing: its row may show another address by
+     * now.
      */
     done(): void {
       const typed = this.adds();
       // a website has one tracking proxy: one to add takes the place of the address in its form
       const added = (t: TargetRow) => typed && this.newKind === 'proxy' && t.kind === 'proxy';
       const changed = this.targets.filter((t) => this.isChanged(t) && !added(t));
-      const invalid = changed.find((t) => this.refusal(this.drafts[t.targetKey].url, t.kind));
-      if (invalid) {
-        // it may be out of sight
-        this.focusRow(invalid.targetKey, 'url');
-        return;
-      }
+      const wrong = changed.filter((t) => this.refusal(this.drafts[t.targetKey].url, t.kind))
+        .map((t) => t.targetKey);
+      // nothing is said at a field that was emptied, until now
+      wrong.filter((key) => !this.drafts[key].url).forEach((key) => {
+        this.errors[key] = {
+          text: translate('FeinwerkUptimeMonitor_ErrorUrl'), lost: false, wrong: true,
+        };
+      });
       if (typed && this.refusal(this.newUrl, this.newKind)) {
-        this.focusAdd();
-        return;
+        wrong.push('add');
       }
-      // each with where its message shows, the first one that fails
-      const saves = changed.map((t): [Change, string] => [this.urlChange(t), t.targetKey]);
-      if (typed && this.idSite > 0) {
+      // each with where its message shows
+      const saves = changed.filter((t) => !wrong.includes(t.targetKey))
+        .map((t): [Change, string] => [this.urlChange(t), t.targetKey]);
+      if (typed && this.idSite > 0 && !wrong.includes('add')) {
         saves.push([this.addition(this.newKind, this.newUrl.trim()), 'add']);
       }
+      // to the first one from the top that is not saved: it may be out of sight
+      const places = [...changed.map((t) => t.targetKey), 'add'];
+      const first = (left: string[]) => places.find((where) => left.includes(where)) || '';
       if (!saves.length) {
-        this.close();
+        if (wrong.length) {
+          this.focusPlace(first(wrong), 'url');
+        } else {
+          this.close();
+        }
         return;
       }
       this.busy = true;
-      this.error = '';
+      this.dropErrors(saves.map(([, where]) => where));
       const failures: { e: unknown; change: Change; where: string }[] = [];
       // every one is waited for, so the list asked for after a failure has the others
       this.saving = Promise.all(saves.map(([change, where]) => change.send().then(() => {
@@ -676,11 +775,14 @@ export default defineComponent({
             this.close();
           } else {
             this.changeSaved = true;
+            this.focusAfter = wrong.length ? [first(wrong), 'url'] : null;
             this.load();
           }
           return;
         }
-        this.showError(failures[0].e, failures[0].where);
+        failures.forEach(({ e, change, where }) => this.showError(e, where, change));
+        this.focusAfter = [first([...wrong, ...failures.map(({ where }) => where)]), 'url'];
+        this.$nextTick(() => this.restoreFocus());
         this.askWhetherSaved(failures.filter(({ e }) => e === NO_ANSWER));
       });
     },
@@ -711,7 +813,7 @@ export default defineComponent({
       failFocus: [string, string] | null = null,
     ): void {
       this.busy = true;
-      this.error = '';
+      this.dropErrors([where]);
       this.saving = change.send().then(() => {
         this.changed = true;
         this.changeSaved = true;
@@ -722,7 +824,7 @@ export default defineComponent({
         this.focusAfter = typedOn ? null : focus;
         this.load();
       }).catch((e: unknown) => {
-        this.showError(e, where);
+        this.showError(e, where, change);
         if (e === NO_ANSWER) {
           this.askWhetherSaved([{ change, where }]);
         }
@@ -734,11 +836,17 @@ export default defineComponent({
         this.busy = false;
       });
     },
-    showError(e: unknown, where: string): void {
+    showError(e: unknown, where: string, { address }: Change): void {
       // the API's message as text (errorText decodes its XML escaping)
-      this.error = errorText(e);
-      this.errorAt = where;
-      this.errorLost = e === NO_ANSWER;
+      const text = errorText(e);
+      // one address too many: nothing is wrong with the one in the field
+      const full = text.replace(/\d+/, '#')
+        === translate('FeinwerkUptimeMonitor_ErrorTargetLimit', '#');
+      this.errors[where] = {
+        text,
+        lost: e === NO_ANSWER,
+        wrong: !!address && apiMessage(e) !== '' && !full,
+      };
       this.changeSaved = false;
     },
     /**
@@ -753,8 +861,8 @@ export default defineComponent({
     },
     /**
      * The list has come: a change whose answer was lost and that it shows is saved and counts as
-     * every other one, with nothing left to try again. The sentence about it goes, to the first
-     * change that is not saved where there is one.
+     * every other one, with nothing left to try again. The sentence about it goes; it stays at
+     * every change that is not saved.
      */
     settleLost(): void {
       const saved = this.lost.filter(({ change }) => change.shown());
@@ -763,14 +871,24 @@ export default defineComponent({
       if (!saved.length) {
         return;
       }
-      saved.forEach(({ change }) => change.saved());
-      // not what the panel says about a refused one
-      if (this.errorLost && !missing.some(({ where }) => where === this.errorAt)) {
-        this.error = missing.length ? this.error : '';
-        this.errorAt = missing.length ? missing[0].where : '';
-      }
-      // a form or a question that goes with it may have had the focus
-      this.$nextTick(() => this.restoreFocus());
+      saved.forEach(({ change, where }) => {
+        change.saved();
+        // not what the panel says about a refused one, or another lost one at the same place
+        if (this.errors[where]?.lost && !missing.some((other) => other.where === where)) {
+          this.forget(where);
+        }
+      });
+      // a form or a question that goes with it may have had the focus: on to the first address from
+      // the top that is still not saved
+      this.$nextTick(() => {
+        const panel = this.$refs.panel as HTMLElement | undefined;
+        const next = [...this.targets.map((t) => t.targetKey), 'add']
+          .find((where) => this.errors[where]);
+        if (next && !this.focusAfter && panel && !panel.contains(document.activeElement)) {
+          this.focusAfter = [next, 'url'];
+        }
+        this.restoreFocus();
+      });
     },
     /**
      * the address the row stands for: right after a reset the stored one is the old one until the
@@ -788,27 +906,33 @@ export default defineComponent({
       return this.urlOf(target) || this.kindLabel(target.kind, target.targetKey);
     },
     toggle(target: TargetRow, event?: Event): void {
+      const on = !target.enabled;
       const box = event && event.target instanceof HTMLInputElement ? event.target : null;
       this.run({
-        send: () => api.updateTarget(this.idSite, target.targetKey, '', target.enabled ? '0' : '1')
+        send: () => api.updateTarget(this.idSite, target.targetKey, '', on ? '1' : '0')
           .catch((e: unknown) => {
             // not saved: the box shows the saved state again, like its On/Off
             if (box) {
-              box.checked = target.enabled;
+              box.checked = !on;
             }
             throw e;
           }),
-        saved: () => undefined,
-        shown: () => this.rowOf(target.targetKey)?.enabled === !target.enabled,
+        saved: () => {
+          // the panel may close before the list is back
+          const row = this.rowOf(target.targetKey);
+          if (row) {
+            row.enabled = on;
+          }
+        },
+        shown: () => this.rowOf(target.targetKey)?.enabled === on,
       }, [target.targetKey, 'toggle'], target.targetKey);
     },
     rowOf(key: string): TargetRow | undefined {
       return this.targets.find((t) => t.targetKey === key);
     },
     /** an address counts as changed: it is checked once the panel closes, and says so until then */
-    checkOnClose(key = ''): void {
-      this.addressChanged = true;
-      if (key && !this.changedKeys.includes(key)) {
+    checkOnClose(key: string): void {
+      if (!this.changedKeys.includes(key)) {
         this.changedKeys.push(key);
       }
     },
@@ -818,6 +942,7 @@ export default defineComponent({
       const draft = this.drafts[key];
       const url = draft.url.trim();
       return {
+        address: true,
         send: () => api.updateTarget(this.idSite, key, url, ''),
         saved: () => {
           this.checkOnClose(key);
@@ -826,7 +951,7 @@ export default defineComponent({
             return;
           }
           if (draft.url.trim() === url) {
-            delete this.drafts[key];
+            this.closeForm(key);
           } else {
             // typed on since: a change of the address that is saved now
             draft.from = url;
@@ -847,7 +972,7 @@ export default defineComponent({
         if (draft && draft.url !== typed && draft.url !== draft.from) {
           draft.from = url;
         } else {
-          delete this.drafts[key];
+          this.closeForm(key);
         }
       };
     },
@@ -856,21 +981,24 @@ export default defineComponent({
       // as the server compares: an address it has already stays as it is, switched on
       const plain = (value: string | null) => (value || '').trim().toLowerCase().replace(/\/+$/, '');
       const replace = this.replaceForm('proxy', url);
+      const shown = () => this.targets.some((t) => t.kind === kind && t.enabled
+        && plain(t.url) === plain(url));
       return {
+        address: true,
         send: () => api.addTarget(this.idSite, kind, url),
         saved: () => {
-          this.checkOnClose();
+          this.added.push({ shown, listed: false });
           // not what was typed since
           if (this.newUrl.trim() === url) {
             this.newUrl = '';
+            this.forget('add');
           }
           if (kind === 'proxy') {
             // a website has one
             replace();
           }
         },
-        shown: () => this.targets.some((t) => t.kind === kind && t.enabled
-          && plain(t.url) === plain(url)),
+        shown,
       };
     },
     /** a long address shows its end, where the cursor is: here its start changed, "https" */
@@ -924,16 +1052,29 @@ export default defineComponent({
     },
     /**
      * Why the API would refuse this address, said while somebody types it; '' for one it takes. As
-     * the API does: http or https with a host, no user name or password, and for what is checked
-     * without parameters (the tracker, the JavaScript tracker, a proxy, a container) no "?" or "#"
+     * the API does: http or https with a host, no spaces, no user name or password, a port that is
+     * one (the API reads "8o" as 8), not too long, and for what is checked without parameters (the
+     * tracker, the JavaScript tracker, a proxy, a container) no "?" or "#"
      */
     refusal(value: string, kind: string): string {
       const url = value.trim();
-      if (!/^https?:\/\/[^\s/?#]+/i.test(url)) {
+      const server = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1] || '';
+      // the last colon, never one inside the brackets of an IPv6 address
+      const [, host, port] = /^(.*?)(?::([^:\]]*))?$/.exec(server) || ['', '', ''];
+      if (!host) {
         return translate('FeinwerkUptimeMonitor_ErrorUrl');
       }
-      if (/^https?:\/\/[^/?#]*@/i.test(url)) {
+      if (/\s/.test(url)) {
+        return translate('FeinwerkUptimeMonitor_UiUrlNoSpaces');
+      }
+      if (server.includes('@')) {
         return translate('FeinwerkUptimeMonitor_UiUrlNoLogin');
+      }
+      if (port && !(/^\d{1,5}$/.test(port) && Number(port) <= 65535)) {
+        return translate('FeinwerkUptimeMonitor_UiUrlPort');
+      }
+      if (new TextEncoder().encode(url).length > LONGEST) {
+        return translate('FeinwerkUptimeMonitor_UiUrlTooLong');
       }
       return ['tracker', 'js', 'proxy', 'container'].includes(kind) && /[?#]/.test(url)
         ? translate('FeinwerkUptimeMonitor_UiUrlNoParameters') : '';
@@ -951,7 +1092,7 @@ export default defineComponent({
       this.run({
         send: () => api.updateTarget(0, suggestion.key, suggestion.url, ''),
         saved: () => {
-          this.checkOnClose();
+          this.checkOnClose(suggestion.key);
           replace();
         },
         shown: () => this.rowOf(suggestion.key)?.url === suggestion.url,
@@ -997,7 +1138,12 @@ export default defineComponent({
         return;
       }
       this.closed = true;
-      const outcome = (): PanelOutcome => [this.changed, this.addressChanged, this.changedKeys];
+      const outcome = (): PanelOutcome => {
+        // an address that is switched off is not checked, one that is gone neither
+        const checked = this.changedKeys.filter((key) => this.rowOf(key)?.enabled);
+        const added = this.added.some(({ shown, listed }) => !listed || shown());
+        return [this.changed, added || checked.length > 0, checked];
+      };
       const later = this.busy && this.saving ? this.saving.then(outcome) : null;
       this.$emit('close', outcome(), later);
       if (this.opener) {

@@ -46,6 +46,7 @@ final class ScreenProps
         $ownPage = $variant === 'page' && !$embedded && !$onDashboard;
         $sentinelActive = self::active('FeinwerkSentinel');
         $proUrl = $ownPage || $variant === 'admin' ? self::proUrl() : null;
+        $sources = ExternalResults::sources();
 
         return [
             'idSite' => $idSite,
@@ -75,7 +76,7 @@ final class ScreenProps
             'isAdmin' => $idSite > 0 && Piwik::isUserHasAdminAccess($idSite),
             // anonymous visitors of a public dashboard see the website only, not Matomo's own health
             'isAnonymous' => Piwik::isUserIsAnonymous(),
-            'language' => self::language(),
+            'language' => self::textLanguage(),
             'queuedTracking' => \Piwik\Plugins\FeinwerkUptimeMonitor\Tracker\QueueState::inThisMatomo(),
             // private addresses already allowed: no link "Allow private addresses", no sentence about it
             'allowPrivate' => !Piwik::isUserIsAnonymous() && self::allowPrivate(),
@@ -98,7 +99,10 @@ final class ScreenProps
                 ? 'index.php?' . SentinelVersion::instanceSettingsQuery(SentinelVersion::loaded(), self::anySite()) : null,
             'embedded' => $embedded,
             // results checked from outside (another plugin, through ExternalResults): null without such a plugin
-            'external' => self::external($idSite, $variant),
+            'external' => self::external($sources, $idSite, $variant),
+            // asking for the status may make that plugin fetch new results, so the page and the widgets ask for it first
+            // (vue/src/api.ts outsideFirst): for everyone, also while it delivers nothing; not before it ever did
+            'outsideFetches' => $variant !== 'admin' && array_filter(array_column($sources, 'reachedAt')) !== [],
             // the feedback row: under the uptime page only, never in dashboard widgets or Widgetize embeds
             // not for anonymous viewers of a public page: their vote would be refused
             'feedback' => $ownPage && !Piwik::isUserIsAnonymous() ? self::feedback() : null,
@@ -152,19 +156,21 @@ final class ScreenProps
      * settings. Null without such a plugin: the screens as before. The first active source wins, else the first one.
      * alerts: the active source sends alerts for outages itself (the admin page's alert row names it; false on the other
      * screens, which never read it). resultsAt: when its latest results arrived (null: none yet, or it does not say;
-     * the admin page only, like alerts). sidesMargin: how much newer (seconds) one side's result must be than the start
+     * the admin page only, like alerts). pausedUntil: until when somebody paused its alerts (null: nobody, or it does not
+     * say; the admin page only). sidesMargin: how much newer (seconds) one side's result must be than the start
      * of the other side's failure to count (Freshness::sidesMargin(), the same as getSitesOverview; vue/src/sides.ts).
      * firstAddresses: the outside service's first source addresses, which the note of a group whose addresses only its
      * second address reached names, with one copy button for all of them; only for admins of the website and super users
-     * while the source is active (the note goes out only to them), else empty.
+     * (the note goes out only to them), else empty. Also while the source is not active: the page's own requests may make
+     * it deliver again.
      *
+     * @param list<array{name: string, active: bool, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, firstAddresses: list<string>, pausedUntil: ?string}> $sources ExternalResults::sources()
      * @param string $variant page|matomo|site|admin
-     * @return array{active: bool, name: string, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, sidesMargin: int, firstAddresses: list<string>}|null
+     * @return array{active: bool, name: string, reachedAt: ?string, settingsUrl: ?string, alerts: bool, resultsAt: ?string, pausedUntil: ?string, sidesMargin: int, firstAddresses: list<string>}|null
      */
-    private static function external(int $idSite, string $variant): ?array
+    private static function external(array $sources, int $idSite, string $variant): ?array
     {
         try {
-            $sources = ExternalResults::sources();
             if ($sources === []) {
                 return null;
             }
@@ -182,9 +188,10 @@ final class ScreenProps
                 'reachedAt' => $source['reachedAt'],
                 'settingsUrl' => $admin ? $source['settingsUrl'] : null,
                 'alerts' => $variant === 'admin' && $active !== null && $active['alerts'],
-                'resultsAt' => $variant === 'admin' ? ($source['resultsAt'] ?? null) : null,
+                'resultsAt' => $source['resultsAt'] ?? null,
+                'pausedUntil' => $variant === 'admin' ? $source['pausedUntil'] : null,
                 'sidesMargin' => Freshness::sidesMargin(),
-                'firstAddresses' => $admin && $active !== null ? $active['firstAddresses'] : [],
+                'firstAddresses' => $admin ? $source['firstAddresses'] : [],
             ];
         } catch (\Throwable $e) {
             return null;
@@ -319,6 +326,17 @@ final class ScreenProps
         } catch (\Throwable $e) {
             return '';
         }
+    }
+
+    /**
+     * The language of the screens' own texts: without a file for Matomo's language they are English, and the dates and
+     * numbers beside them as well.
+     */
+    public static function textLanguage(): string
+    {
+        $language = self::language();
+
+        return $language === '' || is_file(dirname(__DIR__) . '/lang/' . basename($language) . '.json') ? $language : 'en';
     }
 
     /**

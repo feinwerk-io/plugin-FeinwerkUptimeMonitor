@@ -101,7 +101,10 @@ final class IncidentStore
      * Ends the open outages of targets that are no longer checked (retired, switched off, removed): their outage is
      * over for this plugin, not ongoing for ever. With $source only that source's outages (a changed address: the server
      * starts again, an outage from outside ends when its source reports the end). Never before an outage's start (a
-     * source whose clock is ahead of Matomo's): such an outage ends at its start.
+     * source whose clock is ahead of Matomo's): such an outage ends at its start. One from outside is marked as open at
+     * its end (open_at_end): its checks ended, nobody saw the outage end; upsert() takes the mark away with a reported end.
+     * It ends at the latest result from outside where that is older than $at: nothing is known after it. So call this before
+     * the states go (StateStore::forget()).
      *
      * @param int[] $idTargets
      * @param string $at Y-m-d H:i:s UTC
@@ -112,11 +115,14 @@ final class IncidentStore
         if ($idTargets === []) {
             return;
         }
+        $marked = Schema::hasOpenAtEnd();
         Db::query(
-            'UPDATE ' . self::table() . ' SET ended_at = GREATEST(started_at, CAST(? AS DATETIME))'
-            . ' WHERE ended_at IS NULL AND idtarget IN (' . Sql::placeholders($idTargets) . ')'
-            . ($source !== null ? ' AND source = ?' : ''),
-            array_merge([$at], $idTargets, $source !== null ? [$source] : [])
+            'UPDATE ' . self::table() . ' i LEFT JOIN ' . Schema::table(Schema::STATE) . ' s ON s.idtarget = i.idtarget AND s.source = i.source AND i.source = ?'
+            . ' SET i.ended_at = GREATEST(i.started_at, LEAST(CAST(? AS DATETIME), COALESCE(s.checked_at, CAST(? AS DATETIME))))'
+            . ($marked ? ', i.open_at_end = IF(i.source = ?, 1, i.open_at_end)' : '')
+            . ' WHERE i.ended_at IS NULL AND i.idtarget IN (' . Sql::placeholders($idTargets) . ')'
+            . ($source !== null ? ' AND i.source = ?' : ''),
+            array_merge([StateStore::EXTERNAL, $at, $at], $marked ? [StateStore::EXTERNAL] : [], $idTargets, $source !== null ? [$source] : [])
         );
     }
 
@@ -196,6 +202,35 @@ final class IncidentStore
     }
 
     /**
+     * The open outages one side saw of the given targets, with the website and the key of each target: one query, which
+     * the index open bounds to the open rows of these targets, however long their history is. One row per target (of two
+     * open outages the one that began first), the outage that began first at the top.
+     *
+     * @param int[] $idTargets
+     * @param string $source StateStore::LOCAL or EXTERNAL
+     * @return list<array{idtarget: string, idsite: string, target_key: string, started_at: string, cause: ?string}>
+     */
+    public function openWithTarget(array $idTargets, string $source): array
+    {
+        if ($idTargets === []) {
+            return [];
+        }
+        $rows = Db::fetchAll(
+            'SELECT i.idtarget, t.idsite, t.target_key, i.started_at, i.cause FROM ' . self::table() . ' i JOIN '
+            . Schema::table(Schema::TARGET) . ' t ON t.idtarget = i.idtarget'
+            . ' WHERE i.idtarget IN (' . Sql::placeholders($idTargets) . ') AND i.ended_at IS NULL AND i.kind = ? AND i.source = ?'
+            . ' ORDER BY i.started_at, i.idtarget',
+            array_merge(array_values($idTargets), [self::OUTAGE, $source])
+        );
+        $first = [];
+        foreach ($rows as $row) {
+            $first[(int) $row['idtarget']] ??= $row;
+        }
+
+        return array_values($first);
+    }
+
+    /**
      * The outages of the given targets that are open or ended at or after $endedSince, one query (index open): per
      * target and source the open one, else the one that ended last. The other side of a one-sided failure
      * (UptimeReport::overview()): an outage it closed after the failing side's latest failing check still counts.
@@ -246,7 +281,7 @@ final class IncidentStore
         }
         $targets = Schema::table(Schema::TARGET);
         $sql = 'SELECT i.idincident, i.idtarget, i.source, i.kind, i.started_at, i.ended_at, i.cause, i.detail, i.down_samples,'
-            . ' t.target_key, t.kind AS target_kind'
+            . (Schema::hasOpenAtEnd() ? ' i.open_at_end,' : ' 0 AS open_at_end,') . ' t.target_key, t.kind AS target_kind'
             . ' FROM ' . self::table() . ' i LEFT JOIN ' . $targets . ' t ON t.idtarget = i.idtarget'
             . ' WHERE i.idtarget IN (' . Sql::placeholders($ids) . ') AND (i.idtarget > 0 OR i.kind = ?)'
             . ' AND i.started_at < ? AND (i.ended_at IS NULL OR i.ended_at >= ?)';
@@ -324,6 +359,7 @@ final class IncidentStore
             $values,
             'ended_at = IF(ended_at IS NOT NULL AND VALUES(ended_at) IS NULL, ended_at, VALUES(ended_at)),'
             . ' cause = VALUES(cause), detail = VALUES(detail), down_samples = VALUES(down_samples)'
+            . (Schema::hasOpenAtEnd() ? ', open_at_end = IF(VALUES(ended_at) IS NULL, open_at_end, 0)' : '')
         );
     }
 }

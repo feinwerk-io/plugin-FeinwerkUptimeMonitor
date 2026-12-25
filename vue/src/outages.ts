@@ -5,7 +5,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-import type { Incident } from './types';
+import type { Incident, UptimeRow } from './types';
 
 /**
  * An incident with a part inside the period: seconds inside it, or an ended outage of no length:
@@ -19,39 +19,37 @@ function inPeriod(i: Incident): boolean {
 }
 
 /**
- * The outages of a period as the day's answer counts them: only their parts inside the period (API
- * startInPeriod, durationInPeriodSeconds), and outages of several addresses that overlap or touch
- * as one outage with the length of their union. Gaps and parts of no length (an outage that only
- * touches the period) do not count; an outage of no length inside it does (inPeriod).
+ * The incidents once the source of results from outside stopped (last: its last check, ms; 0: not
+ * known): an outage from outside that was open then is known up to that check only, so it ends
+ * there, "at least 19 min", and later days do not have it
  */
-export function outageTotals(incidents: Incident[]): { count: number; seconds: number } {
-  const parts = incidents
-    .filter((i) => i.type === 'outage' && inPeriod(i))
-    .map((i) => {
-      const start = new Date(i.startInPeriod).getTime() / 1000;
-      return [start, start + i.durationInPeriodSeconds];
-    })
-    .sort((a, b) => a[0] - b[0]);
-  let count = 0;
-  let seconds = 0;
-  let end = -Infinity;
-  let start = 0;
-  parts.forEach(([from, to]) => {
-    if (from > end) {
-      if (count > 0) {
-        seconds += end - start;
-      }
-      count += 1;
-      start = from;
-      end = to;
-    } else {
-      end = Math.max(end, to);
+export function knownUntil(incidents: Incident[], last: number): Incident[] {
+  return incidents.flatMap((i) => {
+    if (i.source !== 'external' || !i.open) {
+      return [i];
     }
+    const seconds = (from: string) => Math.max(0, Math.round((last - Date.parse(from)) / 1000));
+    const inside = Math.min(i.durationInPeriodSeconds, seconds(i.startInPeriod));
+    return inside > 0 ? [{
+      ...i,
+      open: false,
+      end: new Date(last).toISOString(),
+      openAtEnd: true,
+      durationSeconds: seconds(i.start),
+      durationInPeriodSeconds: inside,
+    }] : [];
   });
-  if (count > 0) {
-    seconds += end - start;
-  }
-  return { count, seconds: Math.round(seconds) };
+}
+
+/** The outages with a part inside the period (those that only touch it are left out: inPeriod). */
+export function outagesInPeriod(incidents: Incident[]): Incident[] {
+  return incidents.filter((i) => i.type === 'outage' && inPeriod(i));
+}
+
+/** nobody saw the end of its part inside the period (Incident openAtEnd): at least so long */
+function cutShort(i: Incident): boolean {
+  return !!i.openAtEnd && i.end !== null
+    && Date.parse(i.startInPeriod) + i.durationInPeriodSeconds * 1000 >= Date.parse(i.end) - 1000;
 }
 
 /** the parts of the outages inside the period as merged intervals (seconds), sorted */
@@ -73,6 +71,25 @@ function union(incidents: Incident[]): number[][] {
     }
   });
   return out;
+}
+
+/**
+ * The outages of a period as the day's answer counts them: only their parts inside the period (API
+ * startInPeriod, durationInPeriodSeconds), and outages of several addresses that overlap or touch
+ * as one outage with the length of their union. Gaps and parts of no length (an outage that only
+ * touches the period) do not count; an outage of no length inside it does (inPeriod). atLeast: they
+ * may have lasted longer: nobody saw the end of one of these unions (cutShort), as the list says.
+ */
+export function outageTotals(incidents: Incident[]):
+  { count: number; seconds: number; atLeast: boolean } {
+  const parts = union(incidents);
+  const ends = parts.map(([, to]) => to);
+  return {
+    count: parts.length,
+    seconds: Math.round(parts.reduce((sum, [from, to]) => sum + to - from, 0)),
+    atLeast: outagesInPeriod(incidents).some((i) => cutShort(i)
+      && ends.includes(Date.parse(i.startInPeriod) / 1000 + i.durationInPeriodSeconds)),
+  };
 }
 
 /** the parts of the intervals a that none of b covers (both merged and sorted, as union()) */
@@ -122,11 +139,6 @@ export function onlyFromOutside(incidents: Incident[]): number {
   return Math.round(seconds);
 }
 
-/** The outages with a part inside the period (those that only touch it are left out: inPeriod). */
-export function outagesInPeriod(incidents: Incident[]): Incident[] {
-  return incidents.filter((i) => i.type === 'outage' && inPeriod(i));
-}
-
 /** the order of the addresses on the screens: Matomo's, then the website's */
 export const KIND_ORDER = ['ui', 'tracker', 'js', 'web', 'proxy', 'container'];
 
@@ -139,6 +151,12 @@ export function groupOf(incident: Incident): string {
     return '';
   }
   return MATOMO_GROUP.includes(incident.kind || '') ? 'matomo' : 'site';
+}
+
+/** the outside measured an address in the period; group: one of that group (matomo or site) */
+export function measuredOutside(row: UptimeRow, group = ''): boolean {
+  return row.source === 'external' && row.uptimePercent !== null && row.coveragePercent > 0
+    && (!group || group === (MATOMO_GROUP.includes(row.kind) ? 'matomo' : 'site'));
 }
 
 /** One row of the outage list: overlapping outages of one group as one. */
@@ -155,6 +173,10 @@ export interface OutageRow {
   start: string;
   /** one of them is still open */
   open: boolean;
+  /** nobody saw its end (Incident openAtEnd): it lasted at least so long */
+  atLeast: boolean;
+  /** the same for its part inside the period, where that goes up to this end */
+  atLeastInPeriod: boolean;
   /** the whole length, from the earliest start to the latest end (now while open) */
   durationSeconds: number;
   /** the part inside the period */
@@ -213,6 +235,8 @@ export function outageRows(incidents: Incident[], past: boolean): OutageRow[] {
       incidents: members.map((m) => m.i),
       start: first.start,
       open: members.some((m) => m.i.open),
+      atLeast: members.some((m) => !!m.i.openAtEnd && m.to === end),
+      atLeastInPeriod: parts.some((m) => cutShort(m.i) && m.to === end),
       durationSeconds: Math.round((end - members[0].from) / 1000),
       durationInPeriodSeconds: Math.round((partEnd - partStart) / 1000),
       clearable: members.find((m) => m.i.clearable)?.i.idIncident || 0,

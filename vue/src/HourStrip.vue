@@ -104,7 +104,7 @@ import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { TimelineCell } from './types';
 import {
-  checkCount, dayOf, hourOf, percent, sharePercent, utcDay, zoneNameOf,
+  checkCount, dayOf, hourOf, joined, percent, sharePercent, utcDay, zoneNameOf,
 } from './format';
 import {
   awaitsCheck, elapsedSeconds, fewChecks, isDense, measuredVisible,
@@ -204,7 +204,7 @@ export default defineComponent({
           return dayOf(cell.time, this.language, this.zone);
         }
         const hour = hourOf(cell.time, this.language, this.zone);
-        return withDay ? `${dayOf(cell.time, this.language, this.zone)}, ${hour}` : hour;
+        return withDay ? joined(dayOf(cell.time, this.language, this.zone), hour) : hour;
       });
       // the hour a fall-back day has twice (Antarctica/Troll two hours, two cells apart): both with
       // the zone's short name (tooltip, screen readers, axis)
@@ -243,8 +243,8 @@ export default defineComponent({
           // with them where it matters (an address added meanwhile)
           const text = translate('FeinwerkUptimeMonitor_UiStripCellChecks', time,
             percent(uptime, this.language, 2), checkCount(checks, this.language));
-          return measuredVisible(share) ? `${text}, ${translate('FeinwerkUptimeMonitor_UiMeasured',
-            sharePercent(share, this.language))}` : text;
+          return measuredVisible(share) ? joined(text, translate('FeinwerkUptimeMonitor_UiMeasured',
+            sharePercent(share, this.language))) : text;
         }
         return translate('FeinwerkUptimeMonitor_UiStripCell', time,
           percent(uptime, this.language, 2), sharePercent(share, this.language));

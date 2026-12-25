@@ -12,9 +12,20 @@
     // an information, not a warning (Matomo's System Check keeps them apart)
     .is-info [class^="icon-"] { color: var(--fwum-muted, #616161); }
   }
+  // who sends which alerts: the names in one column, on a phone each above its own
+  .fwum-checks__senders {
+    margin: 0;
+    > div { display: flex; flex-wrap: wrap; gap: 0 16px; margin-bottom: 8px; }
+    dt { flex: 0 0 15em; margin: 0; font-weight: bold; }
+    dd { flex: 1 1 20em; min-width: 0; margin: 0; }
+    p { margin: 4px 0 0; padding: 0; }
+  }
   // the cron hint of Visitors > Uptime leads to this row and focuses it
   .fwum-checks__cron:focus { outline: none; }
   .fwum-checks__cron:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; }
+  // the line that names the folded websites takes it from a row that is folded away
+  .fwum-nc .fwum-note:focus { outline: none; }
+  .fwum-nc .fwum-note:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; }
   // a chip under its hint, apart from the sentence that may follow it
   .fwum-checks .fwum-chip { margin: 2px 0 6px; }
   // the line under the cron chip while nothing is sent

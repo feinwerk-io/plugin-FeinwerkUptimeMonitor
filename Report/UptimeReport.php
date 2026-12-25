@@ -60,8 +60,12 @@ final class UptimeReport
     private const COMBINED = [Outcome::DOWN, Outcome::UP, Outcome::NOT_CHECKABLE, self::STALE];
     private const STALE = 'stale';
 
-    /** whether results checked from outside count, read once per report (outsideActive()) */
-    private ?bool $outside = null;
+    /** @var array|false|null the plugin that delivers results checked from outside now, read once per report; false: not yet */
+    private array|false|null $outside = false;
+    /** @var list<array> every such plugin, also one that delivers none now (ExternalResults::sources()) */
+    private array $sources = [];
+    /** the latest check from outside that status() left out because its source stopped (UTC) */
+    private ?string $outsideLast = null;
 
     public function __construct(private ?\Closure $now = null)
     {
@@ -73,7 +77,44 @@ final class UptimeReport
      */
     public function outsideActive(): bool
     {
-        return $this->outside ??= ExternalResults::activeSource($this->now()) !== null;
+        return $this->outsideSource() !== null;
+    }
+
+    /**
+     * When the latest of those results arrived, as that plugin says (ISO 8601 UTC); null while none count, before the
+     * first ones, or when it does not say. Ask before the states are read: they are at least as new then, and an answer
+     * never says that it knows results which it does not have.
+     */
+    public function outsideResultsAt(): ?string
+    {
+        return $this->outsideSource()['resultsAt'] ?? null;
+    }
+
+    /**
+     * When one of the targets status() was asked for was last checked from outside, once those results count no longer
+     * (ISO 8601 UTC). A source that ended its checks of all addresses took their states with it (endOutages()): then
+     * when its latest results came. null while they count and when neither is known. Ask after status().
+     */
+    public function outsideLastAt(): ?string
+    {
+        if ($this->outsideActive()) {
+            return null;
+        }
+        $last = $this->outsideLast !== null ? (int) strtotime($this->outsideLast . ' UTC')
+            : max([0, ...array_map(static fn(array $source): int => (int) strtotime((string) $source['resultsAt']), $this->sources)]);
+
+        return $last > 0 ? self::iso($last) : null;
+    }
+
+    /** @return array{resultsAt: ?string, alerts: bool, pausedUntil: ?string}|null that plugin's entry of ExternalResults::sources(), null while none delivers */
+    private function outsideSource(): ?array
+    {
+        if ($this->outside === false) {
+            $this->sources = ExternalResults::sources();
+            $this->outside = ExternalResults::activeOf($this->sources, $this->now());
+        }
+
+        return $this->outside;
     }
 
     public function now(): int
@@ -92,8 +133,8 @@ final class UptimeReport
         // idSite 0 (Matomo itself) shown next to a website: that website's day
         $zoneSite = $idSite > 0 ? $idSite : $timezoneOf;
         $timezone = $zoneSite > 0 ? Site::getTimezoneFor($zoneSite) : 'UTC';
-        // "today" and "yesterday" in the website's timezone, like Matomo's own reports
-        $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
+        $today = gmdate('Y-m-d', Date::adjustForTimezone($this->now(), $timezone));
+        $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, self::absolute($period, $date, $today));
         // local midnight of the first day and of the day after the last one, as UTC instants
         $from = (int) strtotime($built->getDateStart()->setTimezone($timezone)->getDateStartUTC() . ' UTC');
         $to = (int) strtotime($built->getDateEnd()->setTimezone($timezone)->getDateEndUTC() . ' UTC') + 1;
@@ -103,6 +144,32 @@ final class UptimeReport
         $grain = $to - $from <= self::HOUR_ROWS_DAYS * 86400 + self::CLOCK_CHANGE ? 'hour' : 'day';
 
         return ['from' => $from, 'to' => max($from, $to), 'grain' => $grain];
+    }
+
+    /**
+     * The date with each relative word as the day it stands for, counted from the website's day now: today, now, yesterday, last
+     * week, month or year, alone or on either side of a comma, and for period range lastN and previousN. Matomo counts
+     * those of a range from the day of UTC moved into the timezone, so its last2 ends yesterday for a website west of UTC
+     * during most of the day, and east of UTC while the website's day is already the next one.
+     *
+     * @param string $today Y-m-d in the website's timezone
+     */
+    private static function absolute(string $period, string $date, string $today): string
+    {
+        $day = static fn(string $change): string => gmdate('Y-m-d', (int) strtotime($change, (int) strtotime($today . ' UTC')));
+        if ($period === 'range' && preg_match('/^(last|previous)(\d*)$/D', $date, $n) === 1) {
+            // previousN: the same number of days, up to yesterday
+            $end = $n[1] === 'last' ? 0 : 1;
+
+            return $day('-' . ($end + max(1, (int) $n[2]) - 1) . ' days') . ',' . $day("-$end days");
+        }
+
+        return implode(',', array_map(static fn(string $part): string => match (true) {
+            preg_match('/^(now|today)$/Di', $part) === 1 => $today,
+            preg_match('/^yesterday(SameTime)?$/Di', $part) === 1 => $day('-1 day'),
+            preg_match('/^last[ -]?(week|month|year)$/Di', $part, $unit) === 1 => $day('-1 ' . strtolower($unit[1])),
+            default => $part,
+        }, explode(',', $date)));
     }
 
     /**
@@ -562,6 +629,7 @@ final class UptimeReport
                 'startInPeriod' => self::iso($part['start']),
                 'durationInPeriodSeconds' => $part['seconds'],
                 'open' => $end === null,
+                'openAtEnd' => (bool) $row['open_at_end'],
                 'cause' => $row['cause'] !== null ? (string) $row['cause'] : null,
                 'detail' => $row['detail'] !== null ? (string) $row['detail'] : null,
                 'failedChecks' => (int) $row['down_samples'],
@@ -588,12 +656,17 @@ final class UptimeReport
         // results checked from outside come with the other plugin's pulls: current between two of them
         $staleBySource = [StateStore::EXTERNAL => max($staleAfter, ExternalResults::STALE_AFTER)];
         $outside = $this->outsideActive();
+        $this->outsideLast = null;
         $settings = self::settings();
         $guard = self::guard();
         $out = [];
         foreach ($targets as $target) {
             if ($target->kind === Kind::PROCESSING) {
                 continue;
+            }
+            $external = $states[$target->id][StateStore::EXTERNAL] ?? null;
+            if (!$outside && $external !== null && $external['outcome'] !== Outcome::NOT_CHECKABLE) {
+                $this->outsideLast = max($this->outsideLast, $external['checked_at']);
             }
             $bySource = [];
             $sides = self::sides($states[$target->id] ?? [], $outside);
@@ -696,10 +769,12 @@ final class UptimeReport
      * only the server finds down while the latest result from outside reaches them (amber on the screens),
      * and downFromOutsideOnly those that only the outside finds down, both by aloneDown(), which names the limit. Four
      * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down, one
-     * more while an outage of the interface can be counted as reachable (LoginHostOutage). The callers ask for super
-     * users only.
+     * more while an outage of the interface can be counted as reachable (LoginHostOutage). Matomo's row also says whether a
+     * plugin delivers results from outside now, when the latest arrived, whether it sends alerts and until when somebody
+     * paused them (outsideSource): it may
+     * fetch new ones as this is asked for, so a page made before it knows less. The callers ask for super users only.
      *
-     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int, trackerSetByHand: list<string>, suggestedLoginHost: ?string, loginHostPending: ?string, loginHostInUse: ?string, loginHostOutage: array{idIncident: int, start: string, end: string}|null}>
+     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int, trackerSetByHand: list<string>, suggestedLoginHost: ?string, loginHostPending: ?string, loginHostInUse: ?string, loginHostOutage: array{idIncident: int, start: string, end: string}|null, outsideSource: array{resultsAt: ?string, alerts: bool, pausedUntil: ?string}|null}>
      */
     public function overview(): array
     {
@@ -732,7 +807,8 @@ final class UptimeReport
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
                 'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => [],
-                'suggestedLoginHost' => null, 'loginHostPending' => null, 'loginHostInUse' => null, 'loginHostOutage' => null];
+                'suggestedLoginHost' => null, 'loginHostPending' => null, 'loginHostInUse' => null, 'loginHostOutage' => null,
+                'outsideSource' => null];
             // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion) and checked: the
             // setting "Tracker address" is not used for them
             if ($target->idSite === 0 && $target->enabled && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
@@ -819,6 +895,9 @@ final class UptimeReport
         }
         if (isset($rows[0])) {
             $rows[0]['loginHostOutage'] = LoginHostOutage::named($now);
+            $source = $this->outsideSource();
+            $rows[0]['outsideSource'] = $source === null ? null : ['resultsAt' => $source['resultsAt'],
+                'alerts' => $source['alerts'], 'pausedUntil' => $source['pausedUntil']];
         }
         ksort($rows);
         foreach ($rows as &$row) {

@@ -33,8 +33,10 @@ class Controller extends ControllerAdmin
 
         return $this->renderTemplate('admin', [
             'props' => ScreenProps::for(0, 'admin') + ['cronLine' => CronLine::line()],
-            // admin pages leave piwik.language and <html lang> unset; the app formats dates and numbers with it
+            // Matomo's page: admin pages leave piwik.language and <html lang> unset
             'language' => ScreenProps::language(),
+            // the plugin's own part of it
+            'textLanguage' => ScreenProps::textLanguage(),
         ]);
     }
 

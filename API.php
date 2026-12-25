@@ -112,6 +112,19 @@ class API extends \Piwik\Plugin\API
      *               disabled, with the same checks (https needs PHP's openssl functions there); none: no way, every
      *               target is not checkable with note php_disabled, see disabledPhpFunctions. Read from PHP now, also
      *               while internetFeaturesOff),
+     *               outsideActive: bool (true while a source of getExternalSources is active and reached its service
+     *               within 2 hours, so results checked from outside count; states then has external for each address
+     *               with such a result),
+     *               outsideResultsAt: ISO time|null (when the latest results from outside had arrived that this answer
+     *               knows, as their source says; null while outsideActive is false, before the first ones, or when the
+     *               source does not say. Asking for the status can make the source fetch new results: when two answers
+     *               differ here, what was asked meanwhile, such as getIncidents or getUptime, may not know the newer
+     *               ones yet, so ask again),
+     *               outsideLastAt: ISO time|null (while outsideActive is false: when an address of this website was last
+     *               checked from outside; what was measured until then stays in getUptime, getTimeline and getIncidents,
+     *               and nothing is known from there after it. Once the other plugin ended its checks, for example after its
+     *               license ended: when its latest results of any website had come, which can be later than the last
+     *               check. null while outsideActive is true, and when neither is known),
      *               internetFeaturesOff: bool (true while Matomo's [General] enable_internet_features = 0 and the opt-in
      *               [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 is not set: no check goes out, no lookup, no
      *               request, and each target's next result is not checkable with note internet_off),
@@ -180,6 +193,7 @@ class API extends \Piwik\Plugin\API
     {
         $idSite = $this->viewableSite($idSite);
         $report = new UptimeReport();
+        $outsideResultsAt = $report->outsideResultsAt(); // before the states are read
         $targets = $report->status($idSite, $idSite > 0 || Piwik::hasUserSuperUserAccess(), NoteAccess::forSite($idSite));
         // where Matomo's interface sends people to sign in: for super users only
         $ofMatomo = $idSite === 0 && Piwik::hasUserSuperUserAccess();
@@ -194,6 +208,9 @@ class API extends \Piwik\Plugin\API
             'transport' => Piwik::hasUserSuperUserAccess() ? CheckRunner::capabilities()->transportName() : null,
             // why every address reads not checkable: for every viewer
             'internetFeaturesOff' => !InternetAccess::checksAllowed(),
+            'outsideActive' => $report->outsideActive(),
+            'outsideResultsAt' => $outsideResultsAt,
+            'outsideLastAt' => $report->outsideLastAt(),
             // the server's cron: super users only (the same state as the cron hints of the screens)
             'cron' => Piwik::hasUserSuperUserAccess() ? $this->cron() : null,
             'suggestedLoginHost' => $loginHosts['suggested'],
@@ -399,8 +416,13 @@ class API extends \Piwik\Plugin\API
      * Matomo server that is open when its checks stop sending requests (Matomo's internet features off, PHP functions
      * disabled, a name that needs PHP intl: the notes internet_off, php_disabled and needs_intl of getStatus) ends at
      * its last failed check: a run that sends nothing never moves an outage's end. With one failed check it lasts 0
-     * seconds and comes for the periods that contain its start. Over HTTP Matomo cuts the list at 100 rows unless the
-     * request names filter_limit (-1 = all rows): for more than 100 outages send both limit and filter_limit=-1.
+     * seconds and comes for the periods that contain its start. An outage from outside that is open when its source stops
+     * delivering (outsideActive of getStatus is false) stays open here, though it is known only up to outsideLastAt of
+     * getStatus: Visitors > Uptime counts it up to that check. One that is open when only the checks of its address from
+     * outside end (switched off there or here, or the license of the other plugin ended) ends here at its latest check with
+     * openAtEnd true: nobody saw it end, so durationSeconds is what is known, and it may have gone on. Over HTTP Matomo
+     * cuts the list at 100 rows unless the request names filter_limit (-1 = all rows): for more than 100 outages send both
+     * limit and filter_limit=-1.
      * A row of type "cleared" was no outage: Matomo's interface sent visitors to its sign-in page on another host, which
      * the settings did not name yet, and a super user counted that time as reachable (clearLoginHostOutage). It keeps its
      * start and end and counts nowhere: leave it out when you count outages or add up downtime. While that call
@@ -421,7 +443,8 @@ class API extends \Piwik\Plugin\API
      *               durationSeconds: int (the whole outage, until now while open), startInPeriod: ISO time (the later
      *               of start and the period's start), durationInPeriodSeconds: int (the seconds from startInPeriod to
      *               the earliest of end, the period's end and now; 0 when the outage only touches the period or lasts
-     *               0 seconds), open: bool, cause: string|null
+     *               0 seconds), open: bool, openAtEnd: bool (true: from outside, and still open at end, when the checks
+     *               of its address from there ended, see above; always false while open), cause: string|null
      *               (the error of the first failed check; login_host for type cleared), detail: string|null (e.g.
      *               "HTTP 500"), failedChecks: int, clearable: bool (true for at most one outage, only for super users and
      *               only with idSite 0: every failed check of it ended on the host that the setting "Login host for
@@ -843,7 +866,11 @@ class API extends \Piwik\Plugin\API
      *               idSite 0 does), loginHostInUse: string|null (Matomo's row only: the login host of the settings while
      *               the interface is up through it, as in getStatus), loginHostOutage: {idIncident: int, start: ISO time,
      *               end: ISO time}|null (Matomo's row only: the outage that only the missing login host explains, while
-     *               clearLoginHostOutage can count it as reachable, as in getStatus)}
+     *               clearLoginHostOutage can count it as reachable, as in getStatus), outsideSource: {resultsAt:
+     *               ISO time|null, alerts: bool, pausedUntil: ISO time|null}|null (Matomo's row only: the active source
+     *               of getExternalSources, whose results from outside count here: when the latest arrived, null before its
+     *               first ones or when it does not say, whether it sends alerts for outages itself, and until when
+     *               somebody paused all of them, as in getExternalSources; null without an active source)}
      */
     public function getSitesOverview()
     {
@@ -898,8 +925,8 @@ class API extends \Piwik\Plugin\API
      * A source counts as delivering when active is true and reachedAt lies within the last 2 hours; only then do
      * getStatus, getCertificates and getSitesOverview include its results. Over HTTP Matomo cuts the list at 100 rows unless
      * the request names filter_limit (-1 = all rows). Users with admin access to a website (or super users) get every
-     * source; other users only the one that delivers, without settingsUrl, alerts, resultsAt and firstAddresses (null,
-     * false, null, []), as the screens show it; anonymous users none (an error).
+     * source; other users only the one that delivers, without settingsUrl, alerts, resultsAt, firstAddresses and
+     * pausedUntil (null, false, null, [], null), as the screens show it; anonymous users none (an error).
      *
      * @return array list of {name: string, active: bool (licensed and delivering), reachedAt: ISO time|null (when it
      *               last reached its service, also to send settings), settingsUrl: string|null (its settings page,
@@ -907,7 +934,10 @@ class API extends \Piwik\Plugin\API
      *               resultsAt: ISO time|null (when its latest results arrived; null before the first ones or when it
      *               does not say), firstAddresses: list of string (the IP addresses its service checks from first,
      *               IPv4 first, at most 4; a website that blocks them is reached only through the service's second
-     *               address, the note source_blocked of getStatus; empty when the source does not say)}
+     *               address, the note source_blocked of getStatus; empty when the source does not say), pausedUntil:
+     *               ISO time|null (until when somebody paused all of its alerts, e.g. for planned work; a time that is
+     *               over means no pause. alerts stays true meanwhile. null when they are not paused, only those of some
+     *               websites are, or the source does not say)}
      */
     public function getExternalSources()
     {
@@ -919,7 +949,7 @@ class API extends \Piwik\Plugin\API
         }
         $active = ExternalResults::activeOf($sources, time());
 
-        $hidden = ['settingsUrl' => null, 'alerts' => false, 'resultsAt' => null, 'firstAddresses' => []];
+        $hidden = ['settingsUrl' => null, 'alerts' => false, 'resultsAt' => null, 'firstAddresses' => [], 'pausedUntil' => null];
 
         return $active === null ? [] : [$hidden + $active];
     }

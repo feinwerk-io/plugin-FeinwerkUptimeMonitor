@@ -9,7 +9,7 @@
   its freshness, a row of key figures, the hour strips, one table with the groups Matomo and This
   website, the outages. The widgets: no inner title, the state first, compact figures, a small
   strip, and when something is down only the failing rows with a link to the page. All data through
-  the plugin's API. While another plugin adds results checked from outside (config.external active),
+  the plugin's API. While another plugin adds results checked from outside (outside),
   a group with any such result shows them with the server's (a group without any says so once, a
   screen without any is as without that plugin). The page has a thin lane from outside under the
   strip of each group the outside measured and one time axis; the table answers once and names the
@@ -241,18 +241,21 @@
                 v-else
               >{{ earlierToday.text }}</template><template
                 v-if="earlierToday.time || earlierToday.names"
-              >{{ ' ' }}<span class="fwum-keep">(<button
-                v-if="earlierToday.time"
+              >{{ ' ' }}<span class="fwum-keep">{{ marks.open }}<button
+                v-if="earlierToday.time && !earlierToday.loginHost"
                 type="button"
                 class="fwum-link-button"
                 @click="showOutage(earlierToday.key)"
               >{{ earlierToday.time }}</button><template
+                v-else
+              >{{ earlierToday.time }}</template><template
                 v-if="earlierToday.time && earlierToday.names"
-              >,</template></span><template
+              >{{ marks.comma.trim() }}</template></span><template
                 v-if="earlierToday.time && earlierToday.names"
-              >{{ ' ' }}</template>{{ earlierToday.names }})</template><template
+              >{{ ' ' }}</template>{{ earlierToday.names }}{{ marks.close }}</template><template
                 v-if="earlierToday.loginHost"
-              >. {{ translate('FeinwerkUptimeMonitor_UiLoginHostMissing') }}</template></span>
+              >{{ stopOf(earlierToday.text) }}
+                {{ translate('FeinwerkUptimeMonitor_UiLoginHostMissing') }}</template></span>
             </p>
             <span
               class="fwum-sr"
@@ -314,18 +317,18 @@
             >{{ figure.value }}</strong>{{ rowWords(figure).after }}<span
               v-if="figure.side"
               class="fwum-muted"
-            >, {{ figure.side }}</span><span
+            >{{ marks.comma }}{{ figure.side }}</span><span
               v-if="figure.sub && figure.key !== 'cert' && subSeen(figure)"
               class="fwum-muted"
               :title="figure.subTitle || undefined"
               :aria-hidden="figure.measured !== null ? 'true' : undefined"
-            >, {{ figure.sub }}</span><span
+            >{{ marks.comma }}{{ figure.sub }}</span><span
               v-if="figure.measured !== null"
               class="fwum-sr"
-            >, {{ figure.title }}</span><span
+            >{{ marks.comma }}{{ figure.title }}</span><span
               v-if="figure.note"
               class="fwum-muted"
-            >, {{ figure.note.before }}<a
+            >{{ marks.comma }}{{ figure.note.before }}<a
               v-if="serverConfigShown"
               class="fwum-limit-link"
               :href="settingsUrl"
@@ -438,7 +441,9 @@
                   <span
                     v-if="strip.vantage"
                     class="fwum-strips__vantage"
-                  >{{ strip.vantage }}</span>
+                  >{{ laneParts(strip.vantage)[0] }}<span
+                    class="fwum-strips__until"
+                  >{{ laneParts(strip.vantage)[1] }}</span></span>
                 </div>
                 <div
                   v-if="strip.uptime"
@@ -450,7 +455,7 @@
                   :title="strip.uptime.title"
                 >
                   <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiUptime') }}
-                    {{ strip.label }}:</span>
+                    {{ strip.label }}:</span>{{ ' ' }}
                   <!-- the muted figure is no strong, which Morpheus makes bold with !important -->
                   <span
                     v-if="strip.uptime.muted"
@@ -459,7 +464,7 @@
                   <strong
                     v-else
                     class="fwum-strips__figure"
-                  >{{ strip.uptime.value }}</strong>
+                  >{{ strip.uptime.value }}</strong>{{ ' ' }}
                   <span
                     v-if="ownMeasure(strip)"
                     class="fwum-strips__measured"
@@ -496,7 +501,9 @@
                   <span
                     v-if="strip.vantage"
                     class="fwum-strips__vantage"
-                  >{{ strip.vantage }}</span>
+                  >{{ laneParts(strip.vantage)[0] }}<span
+                    class="fwum-strips__until"
+                  >{{ laneParts(strip.vantage)[1] }}</span></span>
                 </div>
                 <HourStrip v-bind="stripProps(strip)" />
                 <!-- uptime ends the strip -->
@@ -510,7 +517,7 @@
                   :title="strip.uptime.title"
                 >
                   <span class="fwum-sr">{{ translate('FeinwerkUptimeMonitor_UiUptime') }}
-                    {{ strip.label }}:</span>
+                    {{ strip.label }}:</span>{{ ' ' }}
                   <span
                     v-if="strip.uptime.muted"
                     class="fwum-strips__figure"
@@ -518,7 +525,7 @@
                   <strong
                     v-else
                     class="fwum-strips__figure"
-                  >{{ strip.uptime.value }}</strong>
+                  >{{ strip.uptime.value }}</strong>{{ ' ' }}
                   <!-- one number; how it was measured says the line under the time axis, here only
                        what differs from it or was missed -->
                   <span
@@ -559,8 +566,8 @@
               :hrefs="dayLinks(trackerRow.timeline)"
             />
             <div class="fwum-strips__uptime fwum-strips__uptime--muted">
-              <span class="fwum-sr">{{ trackerLabel }}:</span>
-              <span class="fwum-strips__figure">{{ trackerMedian }}</span>
+              <span class="fwum-sr">{{ trackerLabel }}:</span>{{ ' ' }}
+              <span class="fwum-strips__figure">{{ trackerMedian }}</span>{{ ' ' }}
               <span class="fwum-strips__measured">{{ trackerMedianLabel }}</span>
               <!-- how long the tracker was above the limit, in the warning colour; the bars stay
                    neutral -->
@@ -950,7 +957,7 @@
           v-if="outsidePaused"
           class="fwum-note fwum-outside-note"
         >
-          {{ translate('FeinwerkUptimeMonitor_UiOutsidePaused') }}
+          {{ outsidePausedText }}
           <a
             v-if="config.external && config.external.settingsUrl"
             :href="config.external.settingsUrl"
@@ -1092,6 +1099,7 @@
         :notice="panelNotice"
         :edit="panelEdit"
         :found="firstFound"
+        :checks="canCheck"
         @close="onPanelClose"
       />
     </template>
@@ -1110,7 +1118,9 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { MatomoUrl, translate } from 'CoreHome';
-import { api, Period, RECENT_LIMIT } from './api';
+import {
+  api, Period, RECENT_LIMIT, resultsTime,
+} from './api';
 import {
   AddressRow, Certificate, Incident, LoginOutage, PanelOutcome, ScreenConfig, SeriesPoint,
   State as TargetState, Status, TargetStatus, Timeline, UptimeRow,
@@ -1118,9 +1128,11 @@ import {
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, checkCount, checkedJustNow, checksHourly,
   clockOrDate, dateTime, dayKey, duration,
-  errorText, hostOf, hourOf, keepBrackets, keepHyphens, keepUnits, listOf, milliseconds, percent,
-  sharePercent, shiftDay, sidedStatusOf, splitAfter, targetLabel, timeSpan,
+  errorText, hostOf, hourOf, joined, keepBrackets, keepHyphens, keepUnits, listOf, marks,
+  milliseconds, pausedText, percent, sharePercent, shiftDay, sidedStatusOf, splitAfter,
+  targetLabel, timeSpan, withNote,
 } from './format';
+import { stopOf, withStop } from './stops';
 import { awaitedOutage, awaitOutage, CRON_HASH } from './links';
 import {
   combineTimelines, fewChecks, hourlyChecks, measuredVisible, stripTotals,
@@ -1139,9 +1151,10 @@ import { INTERNET_LINE } from './configLines';
 import {
   askFirstCheck, firstCheckAsked, firstCheckRuns, LOOK_AGAIN, neverChecked, skipFirstCheck,
 } from './firstCheck';
-import { NO_ANSWER, withinLimit } from './timeLimit';
+import { NO_ANSWER, SHORT_LIMIT, withinLimit } from './timeLimit';
 import {
-  groupOf, KIND_ORDER, onlyFromOutside, OutageRow, outageRows, outagesInPeriod, outageTotals,
+  groupOf, KIND_ORDER, knownUntil, measuredOutside, onlyFromOutside, OutageRow, outageRows,
+  outagesInPeriod, outageTotals,
 } from './outages';
 import Sparkline from './Sparkline.vue';
 import OutageList from './OutageList.vue';
@@ -1449,8 +1462,8 @@ export default defineComponent({
       /** the newest load whose data are all there, and the one each answer comes from (taker) */
       shown: 0,
       taken: {} as Record<string, number>,
-      /** the outage that could be counted as reachable before Matomo's newest status (0: none) */
-      outageBefore: 0,
+      /** the outage that can be counted as reachable and the page told already (0: none) */
+      outageTold: 0,
       /** "Try again" was used: the focus goes on once the data are there */
       refocus: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
@@ -1508,6 +1521,10 @@ export default defineComponent({
        * reads as one-sided
        */
       openFailed: false,
+      /** the request that went first (api.ts outsideFirst) knew results from outside */
+      outsideCame: false,
+      /** the results from outside (ms, resultsTime) that whatever is asked from now on knows */
+      outsideKnown: Date.parse(this.config.external?.resultsAt || '') || 0,
       /** the period's outages as loaded, newest first (the list shows the first ones) */
       incidents: [] as Incident[],
       /** the outage counted as reachable on this date: its row stays in a folded list; 0: none */
@@ -1537,6 +1554,11 @@ export default defineComponent({
     };
   },
   computed: {
+    marks,
+    /** of the keys that name a start: a time on a day's page, else a date ("Day") */
+    sinceKey(): string {
+      return this.period.period === 'day' ? '' : 'Day';
+    },
     period(): Period {
       const parsed = MatomoUrl.parsed.value as Record<string, unknown>;
       return {
@@ -1547,13 +1569,25 @@ export default defineComponent({
     isPage(): boolean {
       return this.config.variant === 'page';
     },
-    /** another plugin delivers results checked from outside: shown next to the server's */
+    /**
+     * another plugin delivers results checked from outside: shown next to the server's. Asking for
+     * the status may have made it fetch them after the page was made, so its answer counts too
+     */
     outside(): boolean {
-      return !!this.config.external && this.config.external.active;
+      return !!this.config.external?.active || this.outsideCame
+        || !!this.matomo?.outsideActive || !!this.site?.outsideActive;
     },
-    /** the outages the screen lists: from outside too only while such results come in */
-    incidentSource(): 'local' | 'all' {
-      return this.outside ? 'all' : 'local';
+    /**
+     * The source of results from outside stopped: when it last checked an address of the screen
+     * (ms); 0 while it delivers, or when it never did. What it measured stays on its days.
+     */
+    outsideEnd(): number {
+      return this.outside ? 0 : Math.max(...[this.matomo, this.site]
+        .map((status) => Date.parse(status?.outsideLastAt || '') || 0));
+    },
+    /** the period's outages and gaps as they are known */
+    knownIncidents(): Incident[] {
+      return this.outside ? this.incidents : knownUntil(this.incidents, this.outsideEnd);
     },
     /** Matomo's group: its switched-on own addresses (interface first), then the containers */
     matomoTargets(): TargetStatus[] {
@@ -1588,8 +1622,11 @@ export default defineComponent({
     },
     /** a registered source that delivers none (not set up yet, or stopped): admins, the page */
     outsidePaused(): boolean {
-      return this.isPage && !this.config.embedded && !!this.config.external
-        && !this.config.external.active;
+      return this.isPage && !this.config.embedded && !!this.config.external && !this.outside;
+    },
+    /** ... and when its latest results arrived, where any did */
+    outsidePausedText(): string {
+      return pausedText(this.config.external?.resultsAt, this.config.language, this.tick);
     },
     showMatomo(): boolean {
       return this.config.variant !== 'site' && !this.config.isAnonymous;
@@ -1616,7 +1653,8 @@ export default defineComponent({
      * link to the admin page (%1$s ... %2$s). With gaps (an address of the screen without a recent
      * check from the Matomo server) it names the missing cron as the likely reason. Super users on
      * the page (the server sends cron there only), today only as the other current-state notes,
-     * never while Matomo's internet features are off (nothing is sent; that line explains).
+     * never while Matomo's internet features are off (nothing is sent; that line explains). While
+     * results from outside count it speaks of the checks from the Matomo server alone.
      */
     cronHint(): { before: string; link: string; after: string } | null {
       const { cron } = this.config;
@@ -1625,8 +1663,9 @@ export default defineComponent({
         return null;
       }
       const stale = this.groups.some((g) => g.rows.some((r) => r.serverOutcome === 'stale'));
-      const [before, rest = ''] = translate(stale ? 'FeinwerkUptimeMonitor_UiCronPageHintStale'
-        : 'FeinwerkUptimeMonitor_UiCronPageHint', '\u0001', '\u0002').split('\u0001');
+      const key = `UiCronPageHint${stale ? 'Stale' : ''}${this.outside ? 'Outside' : ''}`;
+      const [before, rest = ''] = translate(`FeinwerkUptimeMonitor_${key}`, '\u0001', '\u0002')
+        .split('\u0001');
       const [link, after = ''] = rest.split('\u0002');
       return { before, link, after };
     },
@@ -1812,32 +1851,27 @@ export default defineComponent({
         .sort((a, b) => SEVERITY.indexOf(a.state.outcome) - SEVERITY.indexOf(b.state.outcome))
         .map((g) => {
           const down = g.rows.filter((r) => r.outcome === 'down');
-          // a line that names a down address is red, also when the rest of its group answers, on
-          // the page and in the website widget beside it; a count ("2 of 4 addresses") and the
-          // Matomo widget's count stay amber. Down only from the Matomo server while the outside
-          // reaches it: amber, and it says so
+          // red from one address on; amber, and it says so, only while nothing but the Matomo
+          // server's own view fails (groupState). One is named, on the page and in the website
+          // widget beside it, more are counted ("2 of 4 addresses")
           const one = (this.isPage || this.config.variant === 'site') && down.length === 1;
-          const serverOnly = one && down[0].serverOnlyDown;
           const state = one
-            ? translate(serverOnly ? 'FeinwerkUptimeMonitor_UiAddressDownFromServer'
+            ? translate(down[0].serverOnlyDown ? 'FeinwerkUptimeMonitor_UiAddressDownFromServer'
               : 'FeinwerkUptimeMonitor_UiAddressDown', down[0].label) : g.state.text;
-          let { outcome } = g.state;
-          if (one) {
-            outcome = serverOnly ? 'partial' : 'down';
-          }
           return {
             key: g.key,
-            outcome,
+            outcome: g.state.outcome,
             text: this.isPage
               ? translate('FeinwerkUptimeMonitor_UiAnswerGroup', g.name, state)
               : state,
             // nothing of the group can be checked for one reason: it follows in a few words, where
             // an outage's cause goes
-            detail: this.namesReason(g) ? `(${g.reason})` : this.downDetail(g.rows),
+            detail: this.namesReason(g) ? withNote('', g.reason).trim()
+              : this.downDetail(g.rows),
           };
         });
-      // the worst line first by its own colour (a red line naming an address before an amber one),
-      // the groups' order on a tie; also without results from outside
+      // the worst line first by its own colour (a red one before an amber one), on a tie the
+      // groups' order
       return lines.sort((a, b) => SEVERITY.indexOf(a.outcome) - SEVERITY.indexOf(b.outcome));
     },
     /**
@@ -1852,17 +1886,16 @@ export default defineComponent({
       const { language } = this.config;
       const label = this.periodLabel;
       // only the parts inside the period, overlapping outages of several addresses as one
-      const outages = outagesInPeriod(this.incidents);
+      const outages = outagesInPeriod(this.knownIncidents);
       if (outages.length) {
-        const { count, seconds } = outageTotals(outages);
-        let text = translate('FeinwerkUptimeMonitor_UiPastOutageOne', label,
-          duration(seconds, language));
+        const { count, seconds, atLeast } = outageTotals(outages);
+        const length = this.outageLength(seconds, atLeast);
+        let text = translate('FeinwerkUptimeMonitor_UiPastOutageOne', label, length);
         if (this.incidentsMore) {
           // a cut list: the count is a minimum and the sum is unknown
           text = translate('FeinwerkUptimeMonitor_UiPastOutagesAtLeast', label, String(count));
         } else if (count > 1) {
-          text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label,
-            String(count), duration(seconds, language));
+          text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label, String(count), length);
         }
         // the part of that time only the outside saw (a cut list has no sum)
         const only = this.showOutside && !this.incidentsMore ? onlyFromOutside(outages) : 0;
@@ -1881,7 +1914,8 @@ export default defineComponent({
           // a finished outage is no alarm: the warning colour; a running one leads in red (lines)
           outcome: 'warn',
           text,
-          detail: names && causes.length === 1 && causes[0] ? `${names} (${causes[0]})` : names,
+          detail: names && causes.length === 1 && causes[0]
+            ? withNote(names, causes[0]) : names,
         };
       }
       const shares = this.measuredShares;
@@ -2007,19 +2041,11 @@ export default defineComponent({
       return this.groupState(rows, false).text;
     },
     /**
-     * The Now line's colour by today's rule: red when it names the one down address or a group does
-     * not answer at all ("This website: Not reachable" today); amber when every group with an
-     * outage is partly reachable, or the one it names is down only from the Matomo server
+     * The Now line's colour by today's rule: red, amber while everything that is down is so only
+     * from the Matomo server
      */
     nowOutcome(): string {
-      const down = this.groups.flatMap((g) => g.rows).filter((r) => r.outcome === 'down');
-      if (this.groups.some((g) => g.state.outcome === 'down')) {
-        return 'down';
-      }
-      if (down.length === 1) {
-        return down[0].serverOnlyDown ? 'partial' : 'down';
-      }
-      return 'partial';
+      return this.groups.some((g) => g.state.outcome === 'down') ? 'down' : 'partial';
     },
     /**
      * The answer as shown: today's lines; on a past day, when something is down now, the full
@@ -2035,12 +2061,11 @@ export default defineComponent({
       const { nowExtras } = this;
       // between the state and the freshness
       const between = nowExtras.map((extra, i) => ({
-        ...extra, after: fresh || i < nowExtras.length - 1 ? ', ' : '',
+        ...extra, after: fresh || i < nowExtras.length - 1 ? this.marks.comma : '',
       }));
       if (this.downNow) {
         const rows = this.groups.flatMap((g) => g.rows);
-        // one rule with today's lines: red when it names the down address or nothing answers, amber
-        // for a count of partly reachable addresses
+        // one rule with today's lines (nowOutcome)
         return [{
           key: 'now',
           outcome: this.nowOutcome,
@@ -2057,7 +2082,8 @@ export default defineComponent({
       const mark = '\u0001';
       const text = fresh
         ? translate('FeinwerkUptimeMonitor_UiNowChecked', this.nowQuiet, mark)
-        : translate('FeinwerkUptimeMonitor_UiNow', this.nowQuiet) + (nowExtras.length ? ', ' : '');
+        : translate('FeinwerkUptimeMonitor_UiNow', this.nowQuiet)
+          + (nowExtras.length ? this.marks.comma : '');
       const [before, after = ''] = text.split(mark);
       return [this.past, {
         key: 'now',
@@ -2083,7 +2109,7 @@ export default defineComponent({
       }
       if (count === rows.length) {
         const reason = this.reasonOf(rows);
-        return reason ? `${this.nowState} (${reason})` : this.nowState;
+        return reason ? withNote(this.nowState, reason) : this.nowState;
       }
       const shown = this.groups.filter((g) => g.rows.length);
       const up = shown.filter((g) => g.state.outcome === 'up');
@@ -2121,12 +2147,13 @@ export default defineComponent({
         ? outage : null;
     },
     /**
-     * That outage is new, and the list that tells whether it is today's only one is on its way:
-     * nothing about it yet, else the whole sentence would stand there first and the link alone a
-     * moment later. A list that takes long or fails is not waited for
+     * The page said nothing about that outage yet, and the list that tells whether it is today's
+     * only one is on its way: nothing about it until then, else the whole sentence would stand
+     * there first and the link alone a moment later. A list that takes long or fails is not waited
+     * for
      */
     loginOutageAwaited(): boolean {
-      return this.loading && !this.slow && this.loginOutage?.idIncident !== this.outageBefore
+      return this.loading && !this.slow && this.loginOutage?.idIncident !== this.outageTold
         && (this.taken.matomo || 0) > (this.taken.incidents || 0);
     },
     /** from when to when, and where to count it as reachable, around the link there */
@@ -2294,7 +2321,7 @@ export default defineComponent({
       const text = translate('FeinwerkUptimeMonitor_UiNowTracker', this.trackerTime);
       const { before, limit, after } = this.limitNote;
       return {
-        text: keepUnits(this.trackerSlow ? `${text}, ${before}${limit}${after}` : text),
+        text: keepUnits(this.trackerSlow ? joined(text, `${before}${limit}${after}`) : text),
         title: this.lastHour,
         slow: this.trackerSlow,
       };
@@ -2418,7 +2445,7 @@ export default defineComponent({
       const lists = new Map<Timeline, string[]>();
       const matomo = [this.matomoTimeline, this.matomoOutsideTimeline];
       const timezone = this.config.timezone || '';
-      const outages = outagesInPeriod(this.incidents).map((i) => ({
+      const outages = outagesInPeriod(this.knownIncidents).map((i) => ({
         group: groupOf(i),
         start: new Date(i.start).getTime(),
         end: i.end === null ? Infinity : new Date(i.end).getTime(),
@@ -2586,8 +2613,8 @@ export default defineComponent({
             '', false],
         ];
         if (this.showOutside && outside.strip) {
-          sides.push([`${key}-outside`, external, 'external', this.outsideVantage(rows),
-            this.outsideVantage(rows, true), true]);
+          sides.push([`${key}-outside`, external, 'external', this.outsideVantage(rows, external),
+            this.outsideVantage(rows, external, true), true]);
         }
         let first = true;
         const start = out.length;
@@ -2596,7 +2623,7 @@ export default defineComponent({
             out.push({
               key: id,
               name,
-              label: vantage ? `${name}, ${vantage}` : name,
+              label: joined(name, vantage),
               vantage: lane ? shown : '',
               first,
               timeline,
@@ -2668,13 +2695,14 @@ export default defineComponent({
           : checkCount(least, language, most);
       }
       const since = start
-        ? translate('FeinwerkUptimeMonitor_UiMeasuredSince', this.startText(start)) : '';
-      // one sentence, as a date may end with a full stop itself ("16. Nov."); the checks from
-      // outside are not counted here, so with them a second one names the side
+        ? translate(`FeinwerkUptimeMonitor_UiMeasuredSince${this.sinceKey}`,
+          this.startText(start)) : '';
+      // one sentence; the checks from outside are not counted here, so with them a second one names
+      // the side
       const parts = (this.showOutside
         ? [since, words && translate('FeinwerkUptimeMonitor_UiChecksOfServer', words)]
-        : [[since, words].filter((part) => part !== '').join(', ')])
-        .filter((part) => part !== '').map((part) => `${part}.`.replace(/\.\.$/, '.'));
+        : [joined(since, words)])
+        .filter((part) => part !== '').map(withStop);
       return { start, most, text: parts.join(' ') };
     },
     /** the strips by group, a group's strip and its lane from outside together */
@@ -2854,8 +2882,8 @@ export default defineComponent({
      * Today: the outages that ended earlier, "Earlier today: 1 outage, 12 min (3:20 AM,
      * www.example.com)", the time of a single one leading to its row, the count of several (lead,
      * link) to the outage list; loginHost: the only one is that of the missing login host, and all
-     * of it was today, so this line tells it instead of a second one; null without any, on a past
-     * day and in the widgets
+     * of it was today, so this line tells it instead of a second one (the link under it leads to
+     * the row, not the time too); null without any, on a past day and in the widgets
      */
     earlierToday(): {
       text: string; time: string; key: string; names: string; lead: string; link: string;
@@ -2871,14 +2899,13 @@ export default defineComponent({
       const { language } = this.config;
       const label = translate('FeinwerkUptimeMonitor_UiEarlierToday');
       const incidents = rows.flatMap((row) => row.incidents);
-      const { count, seconds } = outageTotals(incidents);
-      let text = translate('FeinwerkUptimeMonitor_UiPastOutageOne', label,
-        duration(seconds, language));
+      const { count, seconds, atLeast } = outageTotals(incidents);
+      const length = this.outageLength(seconds, atLeast);
+      let text = translate('FeinwerkUptimeMonitor_UiPastOutageOne', label, length);
       if (this.incidentsMore) {
         text = translate('FeinwerkUptimeMonitor_UiPastOutagesAtLeast', label, String(count));
       } else if (count > 1) {
-        text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label, String(count),
-          duration(seconds, language));
+        text = translate('FeinwerkUptimeMonitor_UiPastOutagesMany', label, String(count), length);
       }
       const single = rows.length === 1 && count === 1;
       const keys = incidents.map((i) => i.targetKey || '')
@@ -2902,7 +2929,7 @@ export default defineComponent({
     },
     /** the outage list's rows, overlapping outages of one group as one */
     outageList(): OutageRow[] {
-      return outageRows(this.incidents, !!this.past);
+      return outageRows(this.knownIncidents, !!this.past);
     },
     shownOutages(): OutageRow[] {
       // with a cut request, only the first `limit` of the merged list are surely the newest
@@ -2930,6 +2957,15 @@ export default defineComponent({
     },
   },
   watch: {
+    /**
+     * told once, that outage stays told while the data load anew; not while the page shows only
+     * that its data could not be loaded
+     */
+    loginOutageWords(words) {
+      if (words && this.loginOutage && !this.failed) {
+        this.outageTold = this.loginOutage.idIncident;
+      }
+    },
     period(now: Period, before: Period) {
       if (now.period === before.period && now.date === before.date) {
         // something else of the page's address, such as a popover: these data stay
@@ -2949,6 +2985,7 @@ export default defineComponent({
     },
   },
   mounted() {
+    api.screenMade(this.outsideKnown);
     this.start();
     // the page and the widgets follow their own width, not the screen's: Matomo's default dashboard
     // has three columns, about 370 px each (the big widget looked broken there)
@@ -3006,6 +3043,7 @@ export default defineComponent({
     breakParts,
     keepHyphens,
     sideWords,
+    stopOf,
     /**
      * Why the server sends nothing for an address, in a few words. The server's configuration for
      * super users only, never in an embed: everyone else reads that the checks are switched off,
@@ -3123,10 +3161,10 @@ export default defineComponent({
       const hourly = !matters && hourlyChecks(seconds, targets, checks);
       const count = hourly ? checksHourly(checks, language) : checkCount(checks, language);
       return {
-        sub: matters ? `${count}, ${missed}` : count,
+        sub: matters ? joined(count, missed) : count,
         shown: true,
         counted: true,
-        title: `${count}, ${words(whole)}`,
+        title: joined(count, words(whole)),
         missed,
         hourly,
         checks,
@@ -3141,8 +3179,7 @@ export default defineComponent({
     },
     /** "since 4:18 AM", "since Dec 20" (before a date some languages have an article) */
     sinceText(start: number): string {
-      return translate(`FeinwerkUptimeMonitor_UiSince${this.period.period === 'day' ? '' : 'Day'}`,
-        this.startText(start));
+      return translate(`FeinwerkUptimeMonitor_UiSince${this.sinceKey}`, this.startText(start));
     },
     /**
      * A strip that began at least an hour after the first one (on another day, where the line under
@@ -3179,7 +3216,7 @@ export default defineComponent({
       if (uptime.missed) {
         parts.push(uptime.missed);
       }
-      return parts.join(', ');
+      return joined(...parts);
     },
     /**
      * The question stands under the headline that says that the interface is down: Matomo's, or a
@@ -3199,6 +3236,124 @@ export default defineComponent({
         && r.certLevel === first.certLevel);
       return same ? { text: first.cert, level: first.certLevel } : null;
     },
+    /** all that a load (run) shows, asked for at once; resolves when it is there */
+    askAll(run: number, period: Period): Promise<unknown> {
+      const { idSite } = this.config;
+      const take = this.taker(run);
+      const requests: Promise<unknown>[] = [];
+      const open: Promise<Incident[]>[] = [];
+      // without the outages open now nothing reads as one-sided (fail closed)
+      let openFailed = false;
+      const noneOpen = () => {
+        openFailed = true;
+        return [] as Incident[];
+      };
+      // with results from outside also the outages ended since yesterday (the one-sided rule); a
+      // list cut at the limit is not known either. Without a source the request for the outages
+      // open now, as before
+      const current = (id: number, timezoneOf: number) => (this.outside
+        ? api.recentIncidents(id, timezoneOf).then((list) => {
+          if (list.length >= RECENT_LIMIT) {
+            openFailed = true;
+          }
+          return list;
+        })
+        : api.openIncidents(id, timezoneOf)).catch(noneOpen);
+      const uptimes: Promise<UptimeRow[]>[] = [];
+      const uptimeRows = (id: number, timezoneOf = 0) => {
+        const rows = api.uptime(id, period, timezoneOf);
+        uptimes.push(rows);
+        return rows;
+      };
+      // a group's strip from outside; none (null) where that was not measured
+      const lane = (group: 'matomo' | 'site', measured = true) => {
+        const strip: Promise<Timeline | null> = measured
+          ? api.timeline(idSite, period, group === 'site' ? 'website' : group, 'external')
+          : Promise.resolve(null);
+        return strip.catch(() => null).then(take(`${group}Outside`, (t) => {
+          this[group === 'site' ? 'siteOutsideTimeline' : 'matomoOutsideTimeline'] = t;
+        }));
+      };
+      if (this.showMatomo) {
+        requests.push(api.status(0).then(take('matomo', (s) => { this.matomo = s; })));
+        requests.push(uptimeRows(0, idSite)
+          .then(take('matomoUptime', (r) => { this.matomoUptimeRows = r; })));
+        requests.push(this.loadSeries(period, take));
+        // the strip is an addition: without it the page still answers
+        requests.push(api.timeline(idSite, period, 'matomo').catch(() => null)
+          .then(take('matomoTimeline', (t) => { this.matomoTimeline = t; })));
+        // the widgets too, for their strip and uptime from both sides
+        if (this.outside) {
+          requests.push(lane('matomo'));
+        }
+        open.push(current(0, idSite));
+      }
+      // the website's targets also for the Matomo widget: its containers belong to Matomo's group
+      if (this.showSite) {
+        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; })));
+        requests.push(uptimeRows(idSite)
+          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })));
+        open.push(current(idSite, 0));
+      } else if (this.showMatomo && idSite > 0) {
+        // the Matomo widget: the website's containers are an addition, a failure leaves the rest
+        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; }))
+          .catch(() => undefined));
+        requests.push(uptimeRows(idSite)
+          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })).catch(() => undefined));
+        open.push(current(idSite, 0));
+      }
+      if (this.showSite) {
+        requests.push(api.timeline(idSite, period, 'website').catch(() => null)
+          .then(take('siteTimeline', (t) => { this.siteTimeline = t; })));
+        if (this.outside) {
+          requests.push(lane('site'));
+        }
+      }
+      if (!this.outside) {
+        // no source now: what one measured in the period before it stopped, and nothing is asked
+        // for where none did
+        const groups = [...(this.showMatomo ? ['matomo' as const] : []),
+          ...(this.showSite ? ['site' as const] : [])];
+        requests.push(Promise.all(uptimes).catch(() => []).then((lists) => Promise.all(groups
+          .map((group) => lane(group, lists.some((rows) => rows
+            .some((r) => measuredOutside(r, group))))))));
+      }
+      requests.push(Promise.all(open).then(take('open', (lists) => {
+        this.openIncidents = ([] as Incident[]).concat(...lists);
+        this.openFailed = openFailed;
+      })));
+      if (this.isPage) {
+        requests.push(this.loadIncidents(take));
+      }
+      return Promise.all(requests);
+    },
+    /**
+     * askAll, and once more when results from outside arrived meanwhile, as another request fetched
+     * them (the cron, another tab): some of the answers may be from before them, others not. ask:
+     * one request after all the others tells whether any arrived; not while the one that went
+     * first still has no answer, which tells the same (later). Nothing of this without results
+     * from outside
+     */
+    askWhole(run: number, period: Period, ask: boolean): Promise<unknown> {
+      const { outside } = this;
+      return this.askAll(run, period)
+        .then(() => (ask && this.outside
+          ? api.outsideNow(this.config.idSite, this.outsideKnown) : 0))
+        .then((arrived) => {
+          const newest = Math.max(arrived, resultsTime(this.matomo), resultsTime(this.site));
+          if (run !== this.loads || !this.outside || (outside && newest <= this.outsideKnown)) {
+            return undefined;
+          }
+          this.outsideKnown = Math.max(newest, this.outsideKnown);
+          // they come in again since the page was made, so it did not ask which outages from
+          // outside are open: until these are there nothing reads as failing on one side alone
+          this.openFailed = this.openFailed || !outside;
+          // a request another widget sent before them may still run; a failure leaves what is
+          // there: the first round's answers, so nobody waits long and late ones still come in
+          api.askAnew();
+          return withinLimit(this.askAll(run, period), SHORT_LIMIT).catch(() => undefined);
+        });
+    },
     /**
      * Loads the screen's data; resolves with whether they came within a minute. Later ones count as
      * well, whenever they come; until then the screen says that it takes long (slow) and keeps what
@@ -3216,78 +3371,16 @@ export default defineComponent({
       this.slow = false;
       // a refused "Switch to https" says why until the screen loads again
       this.switchError = null;
-      const { idSite } = this.config;
       const { period } = this;
-      const take = this.taker(run);
-      const requests: Promise<unknown>[] = [];
-      const open: Promise<Incident[]>[] = [];
-      // without the outages open now nothing reads as one-sided (fail closed)
-      let openFailed = false;
-      const noneOpen = () => {
-        openFailed = true;
-        return [] as Incident[];
-      };
-      // outages from outside only while their source delivers: else the page as before
-      const source = this.incidentSource;
-      // with results from outside also the outages ended since yesterday (the one-sided rule); a
-      // list cut at the limit is not known either. Without a source the request for the outages
-      // open now, as before
-      const current = (id: number, timezoneOf: number) => (this.outside
-        ? api.recentIncidents(id, timezoneOf).then((list) => {
-          if (list.length >= RECENT_LIMIT) {
-            openFailed = true;
-          }
-          return list;
-        })
-        : api.openIncidents(id, timezoneOf, source)).catch(noneOpen);
-      if (this.showMatomo) {
-        requests.push(api.status(0).then(take('matomo', (s) => {
-          this.outageBefore = this.matomo?.loginHostOutage?.idIncident || 0;
-          this.matomo = s;
-        })));
-        requests.push(api.uptime(0, period, idSite)
-          .then(take('matomoUptime', (r) => { this.matomoUptimeRows = r; })));
-        requests.push(this.loadSeries(period, take));
-        // the strip is an addition: without it the page still answers
-        requests.push(api.timeline(idSite, period, 'matomo').catch(() => null)
-          .then(take('matomoTimeline', (t) => { this.matomoTimeline = t; })));
-        // the widgets too, for their strip and uptime from both sides
-        if (this.outside) {
-          requests.push(api.timeline(idSite, period, 'matomo', 'external').catch(() => null)
-            .then(take('matomoOutside', (t) => { this.matomoOutsideTimeline = t; })));
-        }
-        open.push(current(0, idSite));
-      }
-      // the website's targets also for the Matomo widget: its containers belong to Matomo's group
-      if (this.showSite) {
-        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; })));
-        requests.push(api.uptime(idSite, period)
-          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })));
-        open.push(current(idSite, 0));
-      } else if (this.showMatomo && idSite > 0) {
-        // the Matomo widget: the website's containers are an addition, a failure leaves the rest
-        requests.push(api.status(idSite).then(take('site', (s) => { this.site = s; }))
-          .catch(() => undefined));
-        requests.push(api.uptime(idSite, period)
-          .then(take('siteUptime', (r) => { this.siteUptimeRows = r; })).catch(() => undefined));
-        open.push(current(idSite, 0));
-      }
-      if (this.showSite) {
-        requests.push(api.timeline(idSite, period, 'website').catch(() => null)
-          .then(take('siteTimeline', (t) => { this.siteTimeline = t; })));
-        if (this.outside) {
-          requests.push(api.timeline(idSite, period, 'website', 'external').catch(() => null)
-            .then(take('siteOutside', (t) => { this.siteOutsideTimeline = t; })));
-        }
-      }
-      requests.push(Promise.all(open).then(take('open', (lists) => {
-        this.openIncidents = ([] as Incident[]).concat(...lists);
-        this.openFailed = openFailed;
-      })));
-      if (this.isPage) {
-        requests.push(this.loadIncidents(take));
-      }
-      const data = Promise.all(requests).then(() => {
+      // what may bring new results from outside goes first, so all of the screen knows them
+      const { first: fetched, later } = this.config.outsideFetches
+        ? api.outsideFirst(this.config.idSite) : { first: null, later: null };
+      const asked = fetched ? fetched.then((arrived) => {
+        this.outsideCame = !!arrived;
+        this.outsideKnown = Math.max(arrived || 0, this.outsideKnown);
+        return this.askWhole(run, period, arrived !== null);
+      }) : this.askWhole(run, period, !!this.config.outsideFetches);
+      const data = asked.then(() => {
         if (run < this.shown) {
           // the data of a newer load are there already
           return true;
@@ -3329,6 +3422,9 @@ export default defineComponent({
         }
         return false;
       });
+      if (later) {
+        data.then(() => later).then((arrived) => this.showNewer(run, arrived));
+      }
       return withinLimit(data).catch(() => {
         // not while the data of an older load are there meanwhile
         this.slow = this.loading && run === this.loads;
@@ -3350,6 +3446,17 @@ export default defineComponent({
           write(value);
         }
       };
+    },
+    /**
+     * New results from outside that arrived only after the data of a load (run) were there: they
+     * load once more, while the screen keeps what it shows; once for the same results
+     */
+    showNewer(run: number, arrived: number): void {
+      if (run === this.loads && this.loaded && !this.failed && arrived > this.outsideKnown) {
+        this.outsideKnown = arrived;
+        api.askAnew();
+        this.load();
+      }
     },
     /**
      * "Try again" after a load that failed, or while one takes long: that one still counts, but
@@ -3495,11 +3602,10 @@ export default defineComponent({
       const { idSite } = this.config;
       const { period } = this;
       const limit = this.incidentLimit;
-      const source = this.incidentSource;
       const matomoIncidents = this.showMatomo
-        ? api.incidents(0, period, idSite, limit, source)
+        ? api.incidents(0, period, idSite, limit)
         : Promise.resolve([] as Incident[]);
-      return Promise.all([api.incidents(idSite, period, 0, limit, source), matomoIncidents])
+      return Promise.all([api.incidents(idSite, period, 0, limit), matomoIncidents])
         .then(take('incidents', ([own, matomo]) => {
           this.incidentsMore = own.length >= limit || matomo.length >= limit;
           // a container is listed in Matomo's group: not shown to viewers without it (anonymous)
@@ -4029,7 +4135,9 @@ export default defineComponent({
       const notes = this.config.notes ? this.config.notes[MATOMO_KINDS.includes(target.kind)
         ? 'matomo' : 'site'] : true;
       const server = this.vantage(local, of('local'), twoSided, false, notes);
-      const outside = sides ? this.vantage(target.states.external, of('external'), true, true) : null;
+      // once its source stopped only what it measured in the period, no state
+      const fromOutside = this.outside ? target.states.external : undefined;
+      const outside = sides ? this.vantage(fromOutside, of('external'), true, true) : null;
       // an address the outside cannot check (a private address, a port it does not check) adds
       // nothing to the dot, the answer and the freshness; its cell still says so
       const counted = outside && outside.outcome !== 'not_checkable' ? outside : null;
@@ -4093,7 +4201,7 @@ export default defineComponent({
       // Matomo server's hint (it may ask for a change), and whether only the outside's second
       // address reached it (a marker; its group says the rest once)
       const hint = hintOf(local);
-      const blocked = sides ? blockedOf(target.states.external, instance) : '';
+      const blocked = sides ? blockedOf(fromOutside, instance) : '';
       const row: AddressRow = {
         key: target.targetKey,
         label: targetLabel(target),
@@ -4129,7 +4237,7 @@ export default defineComponent({
           loginHost: this.matomo?.loginHostInUse || '',
         } : {}),
         serverOutcome: server.outcome,
-        cause: this.causeOf(serverSide, counted ? outsideSide : null),
+        ...this.causeOf(serverSide, counted ? outsideSide : null),
         server: serverSide,
         outside: outsideSide,
       };
@@ -4244,6 +4352,11 @@ export default defineComponent({
         ? translate('FeinwerkUptimeMonitor_UiNotCheckableFromOutsideWhy', reason)
         : translate('FeinwerkUptimeMonitor_UiNotCheckableFromOutside');
     },
+    /** how long outages lasted; "at least" where nobody saw the end of one of them */
+    outageLength(seconds: number, atLeast: boolean): string {
+      const length = duration(seconds, this.config.language);
+      return atLeast ? translate('FeinwerkUptimeMonitor_UiOutageAtLeast', length) : length;
+    },
     /**
      * What a group has from outside (only while a source of such results is active): a strip when
      * the outside measured some of the period; its cells when it has any result for one of its
@@ -4251,24 +4364,20 @@ export default defineComponent({
      */
     outsideOf(targets: TargetStatus[], uptimeRows: UptimeRow[], timeline: Timeline | null):
       GroupOutside {
-      if (!this.outside) {
-        return { cells: false, strip: false };
-      }
       const strip = !!timeline && timeline.cells.some((c) => c.state !== 'future'
         && c.measuredSeconds > 0);
       const keys = targets.map((t) => t.targetKey);
-      const cells = strip || targets.some((t) => !!t.states.external)
-        || uptimeRows.some((r) => r.source === 'external' && keys.includes(r.targetKey)
-          && r.uptimePercent !== null && r.coveragePercent > 0);
+      const cells = strip || (this.outside && targets.some((t) => !!t.states.external))
+        || uptimeRows.some((r) => measuredOutside(r) && keys.includes(r.targetKey));
       return { cells, strip };
     },
     /**
      * "from outside", or "from outside, 1 of 4 addresses" when it covers less than the server;
      * short: the lane's label, "from outside (1 of 4)", its brackets kept together
      */
-    outsideVantage(rows: Row[], short = false): string {
+    outsideVantage(rows: Row[], timeline: Timeline | null, short = false): string {
       const outside = this.measurableCount(rows, 'external');
-      if (rows.length > 1 && outside < this.measurableCount(rows, 'local')) {
+      if (this.outside && rows.length > 1 && outside < this.measurableCount(rows, 'local')) {
         if (short) {
           return keepBrackets(translate('FeinwerkUptimeMonitor_UiFromOutsideShare', String(outside),
             String(rows.length)));
@@ -4276,24 +4385,84 @@ export default defineComponent({
         return translate('FeinwerkUptimeMonitor_UiFromOutsidePart', String(outside),
           String(rows.length));
       }
-      return translate('FeinwerkUptimeMonitor_UiFromOutside');
+      return this.outsideName(timeline);
     },
     /**
-     * What failed, for the answer line: the server's words; with results from outside, where it
-     * failed when one side alone finds the address down ("HTTP 502, from outside"; by sides.ts
-     * aloneDown, so no side is named while the other has not checked it since the failure began or
-     * still sees an outage of its own)
+     * A lane's label in two parts, "from outside " and "until Nov 26" or "(1 of 2)": the second one
+     * stays together. '' and all of it in a language that begins with the day.
      */
-    causeOf(server: Side, outside: Side | null): string {
+    laneParts(label: string): [string, string] {
+      const from = translate('FeinwerkUptimeMonitor_UiFromOutside');
+      return splitAfter(label, label.startsWith(from) ? from : from.split(' ')[0]);
+    },
+    /**
+     * "from outside"; in the period in which its source stopped "from outside until 6:09 PM"
+     * (timeline: the group's strip from outside)
+     */
+    outsideName(timeline: Timeline | null): string {
+      const until = this.outside || !timeline ? '' : this.outsideUntil(timeline);
+      return until ? translate(`FeinwerkUptimeMonitor_UiFromOutsideUntil${this.sinceKey}`, until)
+        : translate('FeinwerkUptimeMonitor_UiFromOutside');
+    },
+    /**
+     * Until when the outside measured, where it stopped inside the period, else ''. The strip
+     * tells: its last measured day, as the strip names it, or the end of its last measured hour.
+     * More exact inside it: the end of an outage that was open then, its day or time as the list of
+     * outages says it, or for an hour the time the API gives (the last check, or when the last
+     * results came, which can be hours after that check).
+     */
+    outsideUntil(timeline: Timeline): string {
+      const { cells, end, grain } = timeline;
+      const last = cells.map((c) => c.measuredSeconds > 0).lastIndexOf(true);
+      const stopped = last < cells.length - 1;
+      let from = Date.parse(cells[last]?.time || '');
+      let to = Date.parse(cells[last + 1]?.time || end || '');
+      if (grain === 'hour') {
+        // the hours are those of UTC: where the website's begin at half past, one lies in two cells
+        from = Math.floor(from / 3600000) * 3600000;
+        to = stopped ? from + 3600000 : to;
+      }
+      to = Math.min(this.tick, to);
+      const inside = (time: number) => time > from && time <= to;
+      // an outage that was open when the checks of its address ended; the others may have gone on
+      const outage = this.knownIncidents
+        .filter((i) => stopped && i.source === 'external' && i.openAtEnd)
+        .map((i) => Date.parse(i.end || ''))
+        .find(inside);
+      const exact = outage || (inside(this.outsideEnd) ? this.outsideEnd : 0);
+      // measured to the period's end; or a day's page with days only, which tell no time
+      if (last < 0 || (!exact && (!stopped || (grain === 'day' && !this.sinceKey)))) {
+        return '';
+      }
+      // days of UTC: that outage's end can be on the website's next day
+      return this.sinceKey && !outage ? calendarDay(
+        dayKey(cells[last].time, timeline.days === 'utc' ? 'UTC' : this.config.timezone || ''),
+        this.config.language,
+        this.todayDate.slice(0, 4),
+      ) : this.startText(Math.max(exact || to, Date.parse(cells[0].time)));
+    },
+    /**
+     * What failed, for the answer line, and where: the server's words, else the outside's; with
+     * results from outside the side that alone finds the address down (sides.ts aloneDown, so no
+     * side is named while the other has not checked it since the failure began or still sees an
+     * outage of its own)
+     */
+    causeOf(server: Side, outside: Side | null): { cause: string; causeSide: string } {
       if (!outside || server.outcome === 'down') {
-        return outside && aloneDown(server, outside)
-          ? `${server.text}, ${translate('FeinwerkUptimeMonitor_UiFromServer')}` : server.text;
+        return {
+          cause: server.text,
+          causeSide: this.outside && outside && aloneDown(server, outside)
+            ? translate('FeinwerkUptimeMonitor_UiFromServer') : '',
+        };
       }
       if (outside.outcome !== 'down') {
-        return server.text;
+        return { cause: server.text, causeSide: '' };
       }
-      return aloneDown(outside, server)
-        ? `${outside.text}, ${translate('FeinwerkUptimeMonitor_UiFromOutside')}` : outside.text;
+      return {
+        cause: outside.text,
+        causeSide: aloneDown(outside, server)
+          ? translate('FeinwerkUptimeMonitor_UiFromOutside') : '',
+      };
     },
     /**
      * The sides of a table row they disagree on, in order, for its sub-rows (sides.ts split, the
@@ -4304,8 +4473,8 @@ export default defineComponent({
     },
     /**
      * the marker of a row the sides disagree on belongs to the outside, which found it: under the
-     * sub-row "Outside", as the narrow list puts it after "from outside"; the server's hint (it may
-     * ask to change the address) stays under the address
+     * sub-row "From outside", as the narrow list puts it after those words; the server's hint (it
+     * may ask to change the address) stays under the address
      */
     markerUnderSide(row: Row): boolean {
       return !!row.blocked && !!this.splitOf(row);
@@ -4315,7 +4484,7 @@ export default defineComponent({
       return blockedNoteOf(rows.map((r) => r.blocked), this.config.external?.firstAddresses || [],
         this.config.language);
     },
-    /** a sub-row's name, "Matomo server" or "Outside" (the server's name whole) */
+    /** a sub-row's name, "Matomo server" or "From outside" (the server's name whole) */
     sideName(side: Side): string {
       return keepServer(translate(side.key === 'server' ? 'FeinwerkUptimeMonitor_UiSourceServer'
         : 'FeinwerkUptimeMonitor_UiSourceOutside'));
@@ -4465,7 +4634,10 @@ export default defineComponent({
       }
       return state;
     },
-    /** "since 10:42 (no connection)": the oldest open outage of the failing addresses */
+    /**
+     * "since 10:42 (no connection)": the oldest open outage of the failing addresses; what failed
+     * and where ("HTTP status 502, from outside") each only when it is the same for all of them
+     */
     downDetail(rows: Row[]): string {
       const down = rows.filter((r) => r.outcome === 'down');
       if (!down.length) {
@@ -4487,11 +4659,14 @@ export default defineComponent({
           && dayKey(starts[0], this.config.timezone || '') === this.todayDate;
         parts.push(translate(`FeinwerkUptimeMonitor_UiSince${clock ? '' : 'Day'}`, since));
       }
+      const shared = (of: (r: Row) => string) => (
+        down.every((r) => of(r) === of(down[0])) ? of(down[0]) : ''
+      );
       // when every one of them fails only from the Matomo server, the line before names the side
-      const cause = down.every((r) => r.serverOnlyDown) ? down[0].server.text
-        : (down[0].cause ?? down[0].text);
+      const side = down.every((r) => r.serverOnlyDown) ? '' : shared((r) => r.causeSide || '');
+      const cause = joined(shared((r) => r.cause ?? r.text), side);
       if (cause) {
-        parts.push(`(${cause})`);
+        parts.push(withNote('', cause).trim());
       }
       return parts.join(' ');
     },
@@ -4564,7 +4739,7 @@ export default defineComponent({
         ? this.uptimeOf(rows, uptimeRows, outside.strip ? timelines[1] : null, 'external') : null;
       if (other && (!server || other.uptime < server.uptime)) {
         return {
-          ...this.sinceStart(other), side: translate('FeinwerkUptimeMonitor_UiFromOutside'),
+          ...this.sinceStart(other), side: this.outsideName(timelines[1]),
         };
       }
       return server ? { ...this.sinceStart(server), side: '' } : null;
@@ -4580,9 +4755,9 @@ export default defineComponent({
       const since = this.sinceText(uptime.start);
       return {
         ...uptime,
-        sub: uptime.shown ? `${since}, ${uptime.sub}` : since,
+        sub: uptime.shown ? joined(since, uptime.sub) : since,
         shown: true,
-        title: `${uptime.title}, ${since}`,
+        title: joined(uptime.title, since),
       };
     },
     /** a figure's second line is seen: always, an uptime's only where it matters */
@@ -4725,8 +4900,7 @@ export default defineComponent({
       if (site.length) {
         parts.push(listOf(site, language));
       }
-      // French puts a (no-break) space before the semicolon
-      return parts.join(language.startsWith('fr') ? '\u00a0; ' : '; ');
+      return parts.join(this.marks.semicolon);
     },
   },
 });

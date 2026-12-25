@@ -60,7 +60,7 @@
             <span
               v-if="row.open"
               class="fwum-ongoing"
-            >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}, </span>
+            >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}{{ marks.comma }}</span>
             <span>{{ length(row) }}</span>
           </span>
         </span>
@@ -83,7 +83,7 @@
           <span
             v-if="hasExternal"
             class="fwum-muted"
-          ><span class="fwum-sr">, </span>{{ sidePhrase(row.source) }}</span>
+          ><span class="fwum-sr">, </span>{{ sidePhrase(row) }}</span>
         </span>
         <LoginHostOutage
           v-if="offersClear && row.clearable"
@@ -143,7 +143,7 @@
                 <span
                   v-if="row.open"
                   class="fwum-ongoing"
-                >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}, </span>
+                >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}{{ marks.comma }}</span>
                 <span>{{ length(row) }}</span>
               </span>
             </td>
@@ -151,7 +151,7 @@
               <span
                 v-if="row.open"
                 class="fwum-ongoing"
-              >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}, </span>
+              >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}{{ marks.comma }}</span>
               <span>{{ length(row) }}</span>
             </td>
             <td>{{ what(row) }}<ProLine
@@ -166,7 +166,7 @@
               <span
                 v-if="hasExternal"
                 class="fwum-muted fwum-outages__side"
-              ><span class="fwum-sr">, </span>{{ sidePhrase(row.source) }}</span>
+              ><span class="fwum-sr">, </span>{{ sidePhrase(row) }}</span>
               <LoginHostOutage
                 v-if="offersClear && row.clearable"
                 :key="row.clearable"
@@ -208,7 +208,7 @@
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import {
-  causeText, dateTime, duration, listOf,
+  causeText, dateTime, dayKey, duration, hourOf, listOf, marks,
 } from './format';
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
@@ -273,6 +273,7 @@ export default defineComponent({
    */
   emits: ['more', 'cleared', 'gone', 'left'],
   computed: {
+    marks,
     /** "20 of 57" above a cut list */
     countText(): string {
       if (this.outages.length === 0
@@ -299,15 +300,21 @@ export default defineComponent({
     when(iso: string): string {
       return dateTime(iso, this.language, this.timezone);
     },
-    /** the whole length; on a past day or longer period the part inside it, "30 min of 1 h" */
+    /**
+     * the whole length; on a past day or longer period the part inside it, "30 min of 1 h"; "at
+     * least 19 min" where the checks from outside ended before the outage, "1 h of at least 1 h
+     * 10 min" where that was after the period
+     */
     length(row: OutageRow): string {
+      const atLeast = (text: string) => translate('FeinwerkUptimeMonitor_UiOutageAtLeast', text);
       const whole = duration(row.durationSeconds, this.language);
-      if (!this.past) {
-        return whole;
+      const part = this.past ? duration(row.durationInPeriodSeconds, this.language) : whole;
+      if (part === whole) {
+        return row.atLeast ? atLeast(whole) : whole;
       }
-      const part = duration(row.durationInPeriodSeconds, this.language);
-      return part === whole ? part
-        : translate('FeinwerkUptimeMonitor_UiPartOfWhole', part, whole);
+      const text = translate('FeinwerkUptimeMonitor_UiPartOfWhole', part,
+        row.atLeast && !row.atLeastInPeriod ? atLeast(whole) : whole);
+      return row.atLeastInPeriod ? atLeast(text) : text;
     },
     /** "Matomo: Interface, Tracker endpoint and JavaScript tracker": the group named once */
     what(row: OutageRow): string {
@@ -347,10 +354,19 @@ export default defineComponent({
     },
     /**
      * the side after the cause, in the narrow list and the table: "from outside", "from the Matomo
-     * server", both; the server's name whole
+     * server", both; the server's name whole. Where the checks from outside ended before the
+     * outage, until when: "from outside until 6:09 PM, still open then"
      */
-    sidePhrase(source: string): string {
-      return keepServer(translate(SIDE_PHRASES[source] || SIDE_PHRASES.local));
+    sidePhrase(row: OutageRow): string {
+      if (row.atLeast && row.source === 'external') {
+        const end = new Date(Date.parse(row.start) + row.durationSeconds * 1000).toISOString();
+        const sameDay = dayKey(row.start, this.timezone) === dayKey(end, this.timezone);
+        return translate('FeinwerkUptimeMonitor_UiOutageOpenThen', sameDay
+          ? translate('FeinwerkUptimeMonitor_UiFromOutsideUntil',
+            hourOf(end, this.language, this.timezone))
+          : translate('FeinwerkUptimeMonitor_UiFromOutsideUntilDay', this.when(end)));
+      }
+      return keepServer(translate(SIDE_PHRASES[row.source] || SIDE_PHRASES.local));
     },
   },
 });

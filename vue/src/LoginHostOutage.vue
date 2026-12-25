@@ -7,19 +7,19 @@
   The outage of Matomo's interface that only the missing login host made, for super users: a short
   sentence and the button "Count as reachable", as long as the server accepts it. In the outage's
   row on Visitors > Uptime (getIncidents, clearable); on the admin page, which has no list, above
-  the websites (getSitesOverview, loginHostOutage), with from when to when. There is no way back, so
-  the button asks first, in the same place: how long, from when to when, Cancel and the same words
-  again. The focus goes to the question, not to one of its buttons, and those stand below the first
-  one's place: a second Enter, a key held down, a double click or a second tap on "Show more" counts
-  nothing. A question that no longer stands where it opened closes, whatever moved it (a row that
-  came in or went above it, a line at the top of the page): "Count as reachable" is never under a
-  finger that was tapping something else there. A click that only closed it so says that nothing was
-  changed (moved), until the next one. It all stands in a live region (in a row it is one itself):
-  why a click did not work is heard; the question is not, as the focus reads it. Where the server
-  no longer accepts that outage, a sentence takes the place of the question. A click whose answer is
-  lost may have counted it all the same: the screen asks for its data anew (afterLost), and only
-  where they show the outage as before does it say that the request did not go through. An answer
-  that comes after that counts as well.
+  the websites (getSitesOverview, loginHostOutage), with from when to when. There is no way back,
+  so the button asks first, in the same place: how long, in the list also from when to when,
+  Cancel and the same words again. The focus goes to the question, not to one of its buttons, and
+  those stand below the first one's place: a second Enter, a key held down, a double click or a
+  second tap on "Show more" counts nothing. A question that no longer stands where it opened
+  closes, whatever moved it (a row that came in or went above it, a line at the top of the page):
+  "Count as reachable" is never under a finger that was tapping something else there. A click that
+  only closed it so says that nothing was changed (moved), until the next one. It all stands in a
+  live region (in a row it is one itself): why a click did not work is heard; the question is not,
+  as the focus reads it. Where the server no longer accepts that outage, a sentence takes the
+  place of the question. A click whose answer is lost may have counted it all the same: the screen
+  asks for its data anew (afterLost), and only where they show the outage as before does it say
+  that the request did not go through. An answer that comes after that counts as well.
 -->
 <template>
   <p
@@ -59,6 +59,7 @@
     <span
       v-if="error"
       class="fwum-login-host__error"
+      :class="{ 'is-calm': calm }"
     >{{ error }}</span>
     <span
       v-if="moved"
@@ -118,6 +119,8 @@ export default defineComponent({
        */
       gone: false,
       error: '',
+      /** the error is only that another check is running */
+      calm: false,
       /** the last click on "Count as reachable" only closed the question, which had moved */
       moved: false,
       /** where the question stood when it opened (standsAt) */
@@ -138,13 +141,12 @@ export default defineComponent({
     span(): string {
       return timeSpan(this.start, this.end, this.language, this.timezone, this.zone);
     },
+    /** alone, the sentence right above it has the dates */
     question(): string {
       const seconds = (new Date(this.end).getTime() - new Date(this.start).getTime()) / 1000;
-      return translate(
-        'FeinwerkUptimeMonitor_UiLoginHostOutageQuestion',
-        duration(seconds, this.language),
-        this.span,
-      );
+      const long = duration(seconds, this.language);
+      return this.alone ? translate('FeinwerkUptimeMonitor_UiLoginHostOutageQuestionShort', long)
+        : translate('FeinwerkUptimeMonitor_UiLoginHostOutageQuestion', long, this.span);
     },
     questionId(): string {
       return `fwum-count-${this.idIncident}`;
@@ -245,10 +247,11 @@ export default defineComponent({
       const click = this.clicks;
       const request = api.clearLoginHostOutage(this.idIncident);
       withinLimit(request).then((answer) => {
-        if (answer.locked) {
-          throw new Error(translate('FeinwerkUptimeMonitor_UiCheckBusy'));
+        if (!answer.locked) {
+          this.counted(click);
+        } else if (click > this.told) {
+          this.failed(translate('FeinwerkUptimeMonitor_UiCheckBusy'), true);
         }
-        this.counted(click);
       }).catch((e: unknown) => {
         if (click <= this.told) {
           return undefined;
@@ -287,9 +290,10 @@ export default defineComponent({
       }
     },
     /** nothing was counted, or nobody knows: why, and the question with its buttons again */
-    failed(reason: string): void {
+    failed(reason: string, calm = false): void {
       this.busy = false;
       this.error = reason;
+      this.calm = calm;
       this.$nextTick(() => {
         // the reason makes the table's column wider, so the question's own words wrap anew
         this.place = this.standsAt();

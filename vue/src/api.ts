@@ -10,7 +10,7 @@ import {
   Incident, LoginOutage, SeriesPoint, SiteOverview, Status, Suggestion, TargetRow, Timeline,
   UptimeRow,
 } from './types';
-import { ANSWER_LIMIT, withinLimit } from './timeLimit';
+import { ANSWER_LIMIT, SHORT_LIMIT, withinLimit } from './timeLimit';
 
 const MODULE = 'FeinwerkUptimeMonitor';
 
@@ -30,7 +30,46 @@ export interface Period {
  * after which it aborts every request that runs, and after ANSWER_LIMIT (a lost connection)
  */
 const inFlight = new Map<string, Promise<unknown>>();
-Matomo.on('matomoPageChange', () => inFlight.clear());
+
+/**
+ * while the latest results from outside arrived not longer ago than this (ms), nothing new is
+ * fetched: the plugin that delivers them asks its service at most every five minutes, also after
+ * a try that brought none
+ */
+const NEW_ENOUGH = 240000;
+
+/** The request for the status that goes first (outsideFirst). */
+interface Fetching {
+  /** its answer, for those who wait before they ask */
+  first: Promise<number | null>;
+  /** when results arrived that the first answer did not know; 0: none did */
+  later: Promise<number>;
+  /** later is known */
+  over: boolean;
+  /** until then (browser's clock) nothing new is fetched; Infinity while first is on its way */
+  until: number;
+}
+let fetching: Fetching | null = null;
+
+/** the latest results from outside (ms, resultsTime) that a screen was made with */
+let newestMade = 0;
+
+Matomo.on('matomoPageChange', () => {
+  inFlight.clear();
+  if (fetching && !fetching.over) {
+    fetching = null;
+  }
+});
+
+/** When the latest results from outside had arrived that this answer knows (ms); 0: none count */
+export function resultsTime(status: Status | null): number {
+  return (status && Date.parse(status.outsideResultsAt || '')) || 0;
+}
+
+/** whether nothing newer is fetched yet; abs: a clock that runs behind the server's says nothing */
+function newEnough(arrived: number): boolean {
+  return Math.abs(Date.now() - arrived) < NEW_ENOUGH;
+}
 
 /** each caller gets its own copy: a screen may change what it got */
 function copy<T>(value: T): T {
@@ -71,14 +110,14 @@ function read<T>(
   return shared.then((value) => copy(value));
 }
 
-/** A failing read shows Matomo's toast. */
-function get<T>(method: string, params: Record<string, unknown>): Promise<T> {
-  return read<T>(method, params);
-}
-
 /** A failing read leaves the page as it is or shows its error in place: no toast. */
 function getQuietly<T>(method: string, params: Record<string, unknown>): Promise<T> {
   return read<T>(method, params, { createErrorNotification: false });
+}
+
+/** A failing read shows Matomo's toast. */
+function get<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return read<T>(method, params);
 }
 
 /** Changes report their error in place (panel, Check now): no second toast by Matomo. */
@@ -96,9 +135,75 @@ function post<T>(method: string, params: Record<string, unknown>): Promise<T> {
 }
 
 export const api = {
-  /** What is read from now on joins no request that runs already: those may have been aborted. */
+  /**
+   * Asking for the status makes the plugin that delivers results from outside fetch new ones, and
+   * whatever is asked beside it, by any screen of the browser page, is answered without them. So
+   * one request for the status goes first, for all of them. first: what to wait for before asking,
+   * null while the results are new enough; it gives when the latest had arrived (resultsTime), null
+   * without an answer within a few seconds. later: when newer ones arrived after all, because that
+   * answer took longer, or because it brought nothing new, as while another request fetches them
+   * (the cron, a widget in a frame of its own): then one more question a few seconds later. Neither
+   * ever resolves once Matomo aborted its request.
+   */
+  outsideFirst(idSite: number): { first: Promise<number | null> | null; later: Promise<number> } {
+    if (!fetching || Date.now() >= fetching.until) {
+      const ask = () => api.statusQuietly(idSite).then(resultsTime);
+      const answer = ask();
+      const mine: Fetching = {
+        first: Promise.resolve(null),
+        later: Promise.resolve(0),
+        over: false,
+        until: Infinity,
+      };
+      mine.first = new Promise((resolve) => {
+        const goOn = (arrived: number | null) => {
+          if (fetching === mine) {
+            mine.until = arrived && newEnough(arrived) ? arrived + NEW_ENOUGH
+              : Date.now() + NEW_ENOUGH;
+            resolve(arrived);
+          }
+        };
+        withinLimit(answer, SHORT_LIMIT).then(goOn, () => goOn(null));
+      });
+      mine.later = answer.then((arrived) => (newEnough(arrived) ? arrived
+        : new Promise<number>((resolve, reject) => {
+          window.setTimeout(() => {
+            if (fetching === mine) {
+              ask().then(resolve, reject);
+            }
+          }, SHORT_LIMIT);
+        }))).catch(() => 0).then((arrived) => {
+        mine.over = true;
+        return arrived;
+      });
+      fetching = mine;
+    }
+    return { first: fetching.over ? null : fetching.first, later: fetching.later };
+  },
+  /**
+   * When the latest results from outside arrived by now; not asked while known are new enough.
+   * known without an answer within a few seconds: a screen that has all its data waits for this
+   */
+  outsideNow(idSite: number, known: number): Promise<number> {
+    return newEnough(known) ? Promise.resolve(known)
+      : withinLimit(api.statusQuietly(idSite), SHORT_LIMIT).then(resultsTime).catch(() => known);
+  },
+  /**
+   * What is read from now on joins no request that runs already: those may have been aborted, or
+   * sent before new results from outside arrived
+   */
   askAnew(): void {
     inFlight.clear();
+  },
+  /**
+   * A new screen, made with the results from outside of this time: with newer ones than any screen
+   * before it (a widget loaded again by its icon), requests that still run may be from before them
+   */
+  screenMade(arrived: number): void {
+    if (arrived > newestMade) {
+      newestMade = arrived;
+      api.askAnew();
+    }
   },
   status(idSite: number): Promise<Status> {
     return get('getStatus', { idSite });
@@ -120,23 +225,18 @@ export const api = {
     });
   },
   /**
-   * limit: 1 to 1000 per request; the page asks for more with "Show more". source: local (checked
-   * from the Matomo server) or all (also from outside, while another plugin delivers such results)
+   * From both sides. limit: 1 to 1000 per request; the page asks for more with "Show more"
    */
-  incidents(
-    idSite: number,
-    period: Period,
-    timezoneOf = 0,
-    limit = 100,
-    source: 'local' | 'all' = 'local',
-  ): Promise<Incident[]> {
+  incidents(idSite: number, period: Period, timezoneOf = 0, limit = 100): Promise<Incident[]> {
     return get('getIncidents', {
-      idSite, ...period, limit, timezoneOf, source,
+      idSite, ...period, limit, timezoneOf, source: 'all',
     });
   },
-  /** the outages still open now ("since when" in the answer line), whatever period is viewed */
-  openIncidents(idSite: number, timezoneOf = 0, source: 'local' | 'all' = 'local'):
-    Promise<Incident[]> {
+  /**
+   * The outages still open now from the Matomo server ("since when" in the answer line), whatever
+   * period is viewed; with results from outside recentIncidents has them
+   */
+  openIncidents(idSite: number, timezoneOf = 0): Promise<Incident[]> {
     return getQuietly('getIncidents', {
       idSite,
       period: 'day',
@@ -144,7 +244,7 @@ export const api = {
       state: 'open',
       limit: 100,
       timezoneOf,
-      source,
+      source: 'local',
     });
   },
   /**
@@ -166,7 +266,7 @@ export const api = {
   },
   /**
    * The hour strip: one cell per hour (a day) or per day, checked from the Matomo server (source
-   * local) or from outside (external, while another plugin adds such results). group matomo:
+   * local) or from outside (external, where another plugin added such results). group matomo:
    * Matomo's addresses and the website's containers; website: the website without its
    * containers. A failing strip leaves the page as it is: no toast.
    */
@@ -208,8 +308,9 @@ export const api = {
     return post('deleteTarget', { idSite, targetKey });
   },
   /**
-   * getStatus without a toast: whether a check that runs has brought results by now. A request of
-   * its own each time: one whose connection was lost never answers, nor would a shared one
+   * getStatus without a toast: whether a check that runs has brought results by now, or whether
+   * results from outside came meanwhile. A request of its own each time: one whose connection was
+   * lost never answers, nor would a shared one
    */
   statusQuietly(idSite: number): Promise<Status> {
     return read('getStatus', { idSite }, { createErrorNotification: false }, false);
