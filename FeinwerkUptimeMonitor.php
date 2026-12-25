@@ -30,6 +30,7 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
             'Db.getTablesInstalled' => 'getTablesInstalled',
             'AssetManager.getStylesheetFiles' => 'getStylesheetFiles',
             'AssetManager.getJavaScriptFiles' => 'getJavaScriptFiles',
+            'Template.jsGlobalVariables' => 'nameVueBundle',
             'UsersManager.deleteUser' => 'deleteUserFeedback',
             'SitesManager.deleteSite.end' => 'onSiteDeleted',
             'Translate.getClientSideTranslationKeys' => 'getClientSideTranslationKeys',
@@ -184,12 +185,18 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
     }
 
     /**
-     * The screens' Vue bundle loads with the first screen that shows it (Visitors > Uptime, its widgets, the admin
-     * page), not with every Matomo page; they mount through vue-entry, which loads such a bundle by itself.
+     * The Vue bundle comes with Matomo's own scripts, and every page also names it for Matomo's loader of single plugins. That
+     * loader takes the bundle that is there and asks for nothing; it fetches the bundle only when Matomo's scripts came
+     * without it. They can: when the version before said "on demand", Matomo goes on with its scripts of that time while it
+     * does not know the new version yet, and a page opened during the update can make Matomo write them once more without the
+     * bundle, for good. Without the name here every screen of the plugin would stay empty then.
+     *
+     * The statement leaves the name in the list once, also when Matomo has put it there itself.
      */
-    public function shouldLoadUmdOnDemand()
+    public function nameVueBundle(&$out): void
     {
-        return true;
+        $out .= "\n    piwik.pluginsToLoadOnDemand = (piwik.pluginsToLoadOnDemand || [])"
+            . ".filter(function (name) { return name !== 'FeinwerkUptimeMonitor'; }).concat('FeinwerkUptimeMonitor');\n";
     }
 
     /** The kit's scripts: the tip line's hiding and one-per-page rule, the installer button's busy state. */

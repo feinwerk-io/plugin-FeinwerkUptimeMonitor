@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkUptimeMonitor\Sentinel;
 
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Kind;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Outcome;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Check\Target;
 use Piwik\Plugins\FeinwerkUptimeMonitor\External\ExternalResults;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Report\UptimeReport;
@@ -110,12 +111,34 @@ final class StateCache
     }
 
     /**
-     * Whether that source also sends alerts for outages itself (it says so in ExternalResults::sources()): only then do
-     * U01 and U02 stay silent, else nobody would be told about an outage.
+     * Whether that source also sends alerts for outages itself (it says so in ExternalResults::sources()). For which
+     * addresses, alertedFromOutside() tells.
      */
     public function proAlerts(): bool
     {
         return $this->data['proAlerts'] ?? false;
+    }
+
+    /**
+     * The latest outcome from outside (up or down) of an address that source alerts for, so that U01 and U02 open no
+     * alarm of their own for it; null: they alert for it, else nobody would. That source alerts for an address when it
+     * sends alerts and its latest result for the address says up or down and is recent. Not for one without a result (new,
+     * switched off there, beyond the number it checks), one it cannot check and one whose result is old. The one place
+     * that decides it.
+     * Uptime Monitor Pro asks by this method's name whether this plugin decides for each address, so the name stays.
+     *
+     * @param int $now Unix time of the Sentinel run
+     */
+    public function alertedFromOutside(int $idTarget, int $now): ?string
+    {
+        $outside = $this->proAlerts() ? $this->state($idTarget, StateStore::EXTERNAL) : null;
+        if ($outside === null || !in_array($outside['outcome'], [Outcome::UP, Outcome::DOWN], true)) {
+            return null;
+        }
+        // the time comes from the clock of the other side: one far ahead of Matomo's does not count as recent either
+        $recent = abs($now - (int) strtotime($outside['checked_at'] . ' UTC')) <= ExternalResults::STALE_AFTER;
+
+        return $recent ? $outside['outcome'] : null;
     }
 
     /**

@@ -1,5 +1,49 @@
 # Changelog
 
+## 5.20.0
+
+- On a slow server Visitors > Uptime, its dashboard widgets and the administration page no longer stay empty. And from
+  this version on a browser no longer goes on after an update with the scripts of the version before, which could last for up
+  to 100 days. Both could happen since 5.12.0.
+- With Feinwerk Sentinel and Uptime Monitor Pro: Sentinel alerts again when Matomo or a website is down at an address that
+  Pro does not check from outside, for example one switched off in Pro or one beyond the number of addresses it checks, as
+  far as the Matomo server can check it. So far nobody alerted for them while Pro sent alerts. An outage of an address
+  that Pro checks is still announced once, by Pro. For a new address in its first hour, and when no results have come from
+  outside for more than two hours, both may alert.
+- An alarm that Sentinel has open for an address when Pro begins to check it no longer ends without an all-clear: it stays
+  open until the address can be reached again from the Matomo server and from outside.
+- Administration > Diagnostic > Uptime Monitor: while Uptime Monitor Pro and Feinwerk Sentinel both send alerts, it says
+  which of them sends the outage alerts for which addresses.
+- Single sign-on: Administration > Diagnostic > Uptime Monitor leads through a login host entered in the settings as
+  Visitors > Uptime does: Matomo's row says that the next check uses it, with a button that checks at once, and as long as
+  an outage can be counted as reachable, a line above the websites names it and has the button, also after the page is
+  loaded again. API: `loginHostPending` and `loginHostOutage` in Matomo's row of `getSitesOverview`.
+- Single sign-on: when the only outage of today is the one the missing login host made, Visitors > Uptime tells it in one
+  line, "Earlier today", with the link to its row under it, instead of telling it twice.
+- Single sign-on: when the server takes more than a minute to answer "This is our login" or "Count as reachable", its answer
+  still counts: the result takes the place of the message that the request did not go through.
+- Check targets: an address that was found and that you have adopted is no longer offered again.
+- Check targets: when an answer of the server is lost, the message stands at the address that was not saved, also after "Done"
+  with several changes and after "Try again". An address that was saved is checked as usual.
+- Check targets: a tracking proxy that you adopt or add is no longer replaced by another one still typed in the form above.
+- Check targets: closing the panel while a change is being saved shows the new state on the page as soon as it is saved.
+- Check targets: an address with a user name and password, and for the tracker, matomo.js and a tracking proxy one with "?" or
+  "#", is refused with the reason while you type it, no longer only after saving and partly in English.
+- Check targets: a screen reader hears at the field why the address in it is wrong, and "Done" goes to that field in the row to
+  add an address as well.
+- Check targets: what you type on in a field while "Done" is saving is no longer lost: the panel stays open with it.
+- Check targets: Enter in an address field while another change is being saved no longer sends a second change beside it, after
+  which the older address could stay. What you typed stays in the field.
+- Check targets: "Try again" no longer moves the cursor out of a field, and a screen reader hears which address a field
+  belongs to.
+- "Check now" on Visitors > Uptime: when the new data take more than a minute, the time of an older check is no longer given
+  as the result; the result comes with the data.
+- "Check now" with three or more Tag Manager containers says how many were checked instead of naming each one.
+- Keyboard and screen reader: the focus is no longer lost when "Check now" at the login host is answered late on Visitors >
+  Uptime, or when the data of Administration > Diagnostic > Uptime Monitor cannot be loaded: it goes to the headline or to
+  "Try again".
+- In a very narrow dashboard column a long word in the card of a paid plugin breaks instead of being cut off at the edge.
+
 ## 5.19.0
 
 - Requires Matomo 5.12 or later (Matomo 5 and Matomo 6). On an older Matomo the installed version goes on working; updates

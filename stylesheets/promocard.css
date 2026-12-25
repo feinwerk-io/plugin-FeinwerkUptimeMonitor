@@ -179,7 +179,25 @@
     margin-left: 0;
 }
 
-/* very narrow (below 200 px, e.g. four dashboard columns): the sentence needs up to five lines of a few words */
+/* very narrow (below 200 px, e.g. four dashboard columns): a word longer than the line breaks, where the browser knows
+   the language long words get a hyphen (never the plugin's name), and the sentence has up to five lines */
+.fwpromo-card.fwpromo-card--tiny[data-fwpromo-ready] {
+    overflow-wrap: anywhere;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+    hyphenate-limit-chars: 12;
+}
+
+.fwpromo-card.fwpromo-card--tiny[data-fwpromo-ready] .fwpromo-card__body strong {
+    -webkit-hyphens: manual;
+    hyphens: manual;
+}
+
+/* the line of the trial stands under the ×, so it needs no room for it */
+.fwpromo-card.fwpromo-card--tiny[data-fwpromo-ready] .fwpromo-card__trial {
+    margin-right: -22px;
+}
+
 .fwpromo-card.fwpromo-card--tiny[data-fwpromo-ready] .fwpromo-card__body span {
     -webkit-line-clamp: 5;
 }

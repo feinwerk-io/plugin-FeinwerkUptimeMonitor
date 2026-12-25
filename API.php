@@ -475,8 +475,9 @@ class API extends \Piwik\Plugin\API
 
     /**
      * The check targets of a website (idSite 0: Matomo's interface, tracker endpoint and JavaScript tracker) and the
-     * addresses found on the website that were only suggested, not adopted. For Matomo's own addresses also what a reset
-     * (deleteTarget) would check from the next run on, so a client can say it before the reset.
+     * addresses found on the website that were only suggested, not adopted: none that one of these targets has by now,
+     * switched on or off. For Matomo's own addresses also what a reset (deleteTarget) would check from the next run on, so
+     * a client can say it before the reset.
      *
      * @param int $idSite website ID, or 0 for the Matomo instance (URLs of idSite 0 only for super users)
      * @return array {targets: list of {targetKey: string, kind: string, url: string|null, urlSource:
@@ -495,15 +496,16 @@ class API extends \Piwik\Plugin\API
         $idSite = $this->viewableSite($idSite);
         $withUrls = $idSite > 0 || Piwik::hasUserSuperUserAccess();
         $reset = $idSite === 0 && $withUrls ? self::resetUrls() : [];
+        $listed = (new TargetStore())->forSite($idSite);
         $targets = [];
-        foreach ((new TargetStore())->forSite($idSite) as $target) {
+        foreach ($listed as $target) {
             $to = $idSite === 0 ? ($reset[$target->kind] ?? null) : null;
             $targets[] = self::targetRow($target, $withUrls)
                 + ['resetUrl' => $to['url'] ?? null, 'resetFrom' => $to['from'] ?? null];
         }
 
         // Matomo's own addresses, also found ones, only for super users
-        return ['targets' => $targets, 'suggestions' => $withUrls ? self::suggestionsFor($idSite) : []];
+        return ['targets' => $targets, 'suggestions' => $withUrls ? self::suggestionsFor($idSite, $listed) : []];
     }
 
     /**
@@ -836,8 +838,12 @@ class API extends \Piwik\Plugin\API
      *               trackerBaseUrl is not used for them; removing that target with deleteTarget brings the setting's
      *               address back with the next run; empty in the other rows), suggestedLoginHost: string|null (Matomo's
      *               row only, null in the others: the host the latest check of Matomo's interface ended on, probably
-     *               its single sign-on, as in getStatus; setLoginHost confirms it), loginHostInUse: string|null (Matomo's
-     *               row only: the login host of the settings while the interface is up through it, as in getStatus)}
+     *               its single sign-on, as in getStatus; setLoginHost confirms it), loginHostPending: string|null (Matomo's
+     *               row only: the login host of the settings while no check has used it yet, as in getStatus; checkNow with
+     *               idSite 0 does), loginHostInUse: string|null (Matomo's row only: the login host of the settings while
+     *               the interface is up through it, as in getStatus), loginHostOutage: {idIncident: int, start: ISO time,
+     *               end: ISO time}|null (Matomo's row only: the outage that only the missing login host explains, while
+     *               clearLoginHostOutage can count it as reachable, as in getStatus)}
      */
     public function getSitesOverview()
     {
@@ -1154,9 +1160,11 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Suggestions found on websites: a website's own (idSite > 0), or Matomo's from every website (idSite 0, super
-     * users), without duplicates.
+     * users), without duplicates and without the addresses that its targets have already.
+     *
+     * @param Target[] $listed the targets of $idSite
      */
-    private static function suggestionsFor(int $idSite): array
+    private static function suggestionsFor(int $idSite, array $listed): array
     {
         $out = [];
         $suggestions = DetectionJob::suggestions();
@@ -1170,6 +1178,12 @@ class API extends \Piwik\Plugin\API
                 $for = (int) ($suggestion['idSite'] ?? -1);
                 if ($for !== $idSite || ($idSite > 0 && (int) $fromSite !== $idSite)) {
                     continue;
+                }
+                // adopted or typed in since it was found: the next search leaves it out, until then this does
+                foreach ($listed as $target) {
+                    if ($target->kind === $suggestion['kind'] && TargetStore::sameAddress($target->url, (string) $suggestion['url'])) {
+                        continue 2;
+                    }
                 }
                 $out[$suggestion['key'] . '|' . $suggestion['url']] = [
                     'idSite' => $for, 'key' => (string) $suggestion['key'], 'kind' => (string) $suggestion['kind'], 'url' => (string) $suggestion['url'],

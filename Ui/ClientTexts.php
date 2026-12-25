@@ -45,7 +45,7 @@ final class ClientTexts
         'UiChange', 'UiCheckBusy', 'UiCheckCountMany', 'UiCheckCountOne', 'UiCheckCountPart', 'UiCheckLater',
         'UiCheckNow', 'UiCheckTarget', 'UiChecksHourly', 'UiChecksOfServer', 'UiChecked', 'UiCheckedFromOutsideValue', 'UiCheckedFromServerValue',
         'UiChecking', 'UiClose', 'UiContainerDownMany', 'UiContainerDownManyFromServer', 'UiContainerDownOne',
-        'UiContainerDownOneFromServer', 'UiCopied', 'UiCopy', 'UiCopyLine', 'UiCountRange', 'UiCronPageHint', 'UiCronPageHintStale',
+        'UiContainerDownOneFromServer', 'UiContainersCount', 'UiCopied', 'UiCopy', 'UiCopyLine', 'UiCountRange', 'UiCronPageHint', 'UiCronPageHintStale',
         'UiDateSpan', 'UiDays', 'UiDelete', 'UiDone', 'UiDuration', 'UiEarlierToday', 'UiEditTargets', 'UiEndpointTime',
         'UiEndpointTimeDays', 'UiEndpointTimeFigure', 'UiFirstCheck', 'UiFirstCheckLooking', 'UiFirstCheckRunning', 'UiFromBoth', 'UiFromOutside',
         'UiFromOutsidePart', 'UiFromOutsideShare', 'UiFromServer', 'UiGap', 'UiGroupReachable', 'UiHintAddress',
@@ -57,7 +57,7 @@ final class ClientTexts
         'UiHoursGone', 'UiHoursMinutes', 'UiInThisPeriod', 'UiInternetOff', 'UiInternetOffNeutral', 'UiKind_container',
         'UiKind_js', 'UiKind_proxy', 'UiKind_tracker', 'UiKind_ui', 'UiKind_web', 'UiLegendLimit', 'UiLegendP95',
         'UiLegendTracker', 'UiLoadFailed', 'UiLoadSlow', 'UiLoading', 'UiLoginHostConfirm', 'UiLoginHostElse', 'UiLoginHostFixed', 'UiLoginHostInUse', 'UiLoginHostMissing', 'UiLoginHostMissingOf', 'UiLoginHostOutage', 'UiLoginHostOutageClear',
-        'UiLoginHostOutageCleared', 'UiLoginHostOutageClearing', 'UiLoginHostOutageGone', 'UiLoginHostOutageMoved', 'UiLoginHostOutageQuestion', 'UiLoginHostOutageSpan', 'UiLoginHostPending', 'UiLoginHostQuestion', 'UiLoginHostSaved', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured', 'UiMeasuredSince',
+        'UiLoginHostOutageCleared', 'UiLoginHostOutageClearing', 'UiLoginHostOutageGone', 'UiLoginHostOutageInList', 'UiLoginHostOutageMoved', 'UiLoginHostOutageQuestion', 'UiLoginHostOutageSpan', 'UiLoginHostPending', 'UiLoginHostQuestion', 'UiLoginHostSaved', 'UiMatomo', 'UiMatomoTarget', 'UiMeasured', 'UiMeasuredSince',
         'UiMedianDaysMeasured', 'UiMedianDaysShown', 'UiMedianHoursMeasured', 'UiMedianHoursShown', 'UiMedianLastHour',
         'UiMinutes', 'UiNoAddress', 'UiNoAddressAdd', 'UiNoAddressState', 'UiNoOutages', 'UiNoRecentCheck', 'UiNoRecentCheckShort', 'UiNoWayBack',
         'UiNotCheckable', 'UiNotCheckableCause',
@@ -88,13 +88,13 @@ final class ClientTexts
         'UiTargetsLoadFailed', 'UiTargetsRefreshFailed', 'UiTargetsTitle', 'UiTargetsTitleOf', 'UiThisWebsite',
         'UiTimeSpan', 'UiTooLargeToCheck', 'UiTrackerCell', 'UiTrackerCellBeside', 'UiTrackerCellDown',
         'UiTrackerCellNone', 'UiTrackerProcessing', 'UiTrackerRow', 'UiTrackerRowChecks', 'UiTrackerRowProcessing',
-        'UiUptime', 'UiUptimeMatomo', 'UiUptimeWebsite', 'UiUrl', 'UiUtcDay', 'UiValueFromOutside', 'UiValueFromServer',
+        'UiUptime', 'UiUptimeMatomo', 'UiUptimeWebsite', 'UiUrl', 'UiUrlNoLogin', 'UiUrlNoParameters', 'UiUtcDay', 'UiValueFromOutside', 'UiValueFromServer',
         'UiWhat', 'UiWhy',
     ];
 
     /** keys only the administration page uses (AdminPage, AdminStatus) */
     public const ADMIN = [
-        'MenuTitle', 'UiAdminContainersDown', 'UiAdminContainersDownMany', 'UiAdminContainersDownSeveral',
+        'MenuTitle', 'SentinelSentBy', 'UiAdminContainersDown', 'UiAdminContainersDownMany', 'UiAdminContainersDownSeveral',
         'UiAdminFirstCheckRest', 'UiAdminHttpsRedirect', 'UiAdminHttpsRedirectHint', 'UiAdminHttpsTrackerAddress', 'UiAdminIntro',
         'UiAdminIntroOutside', 'UiAdminSetByHand', 'UiAdminNotCheckableHelp', 'UiAdminTransportCurlExec',
         'UiAdminTransportStreams',

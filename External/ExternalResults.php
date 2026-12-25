@@ -300,8 +300,8 @@ final class ExternalResults
 
     /**
      * Whether a source of sources() delivers results now: active, and it reached its service within ACTIVE_WITHIN
-     * seconds, at most CLOCK_AHEAD seconds ahead of now (the same rule silences this plugin's Sentinel checks U01 and
-     * U02).
+     * seconds, at most CLOCK_AHEAD seconds ahead of now. This plugin's Sentinel checks U01 and U02 leave an address to a
+     * source only while this holds, it sends alerts, and it has a recent result for that address (up or down).
      *
      * @param array{active?: bool, reachedAt?: ?string} $source an entry of sources()
      * @param int $now Unix time

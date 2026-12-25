@@ -54,10 +54,11 @@ abstract class UptimeCheck implements Check
     }
 
     /**
-     * Who sends the alarms of a check that stays silent while a source from outside sends its own (StateCache::proAlerts()),
-     * for Feinwerk Sentinel's page of the checks: a finished sentence in the user's language and the page of that source's
-     * settings, for users who may open it (admin access to at least one website). null: Sentinel sends them. Display only.
-     * Asks the source itself, not the data of a check run: the page of the checks needs nothing else of it.
+     * Who sends the alarms of U01 and U02 while a source from outside sends its own: that source for the addresses it
+     * checks (StateCache::alertedFromOutside()), Sentinel for all others. For Feinwerk Sentinel's page of the checks: a
+     * finished sentence in the user's language and the page of that source's settings, for users who may open it (admin
+     * access to at least one website). null: Sentinel sends them all. Display only.
+     * Asks the source itself, not the data of a check run: the sentence is true for any number of addresses.
      *
      * @return array{text: string, url: ?string, label: ?string}|null url: a page of this Matomo ("index.php?...")
      */
@@ -90,10 +91,20 @@ abstract class UptimeCheck implements Check
      * Firing, normal or unknown for one target from its latest local state. Unknown when the state is older than two
      * check intervals (the checks stalled) or the target cannot be checked from this server: never the old state.
      *
+     * While a source from outside alerts for the target (StateCache::alertedFromOutside()), down on either side is
+     * unknown: Sentinel opens no second alarm, and one it has open (from before the source took the address over) stays
+     * open until both sides reach the target again, with the all-clear. Up here alone is not enough for that: the source's
+     * own outage goes on. Leaving the target out would end that alarm at once, and open and announce a new one each time
+     * the source loses the address. Only a target this server can no longer check is left out once it is up from outside
+     * (null): no result of this server would ever end its alarm, and Sentinel ends what is no longer reported without an
+     * all-clear.
+     *
      * @param array $messageParams placeholders after "since" and "cause"
+     * @return CheckResult|null null: no result for this target in this run
      */
-    protected function reachability(CheckContext $context, StateCache $cache, Target $target, string $messageKey, array $messageParams): CheckResult
+    protected function reachability(CheckContext $context, StateCache $cache, Target $target, string $messageKey, array $messageParams): ?CheckResult
     {
+        $outside = $cache->alertedFromOutside($target->id, $context->now()->getTimestamp());
         $state = $cache->state($target->id);
         if ($state === null) {
             return CheckResult::unknown($target->key, 'not checked yet');
@@ -103,10 +114,13 @@ abstract class UptimeCheck implements Check
             return CheckResult::unknown($target->key, 'no recent check');
         }
         if ($state['outcome'] === Outcome::NOT_CHECKABLE) {
-            return CheckResult::unknown($target->key, 'not checkable from this server');
+            return $outside === Outcome::UP ? null : CheckResult::unknown($target->key, 'not checkable from this server');
         }
         if ($state['outcome'] === Outcome::UP) {
-            return CheckResult::normal($target->key);
+            return $outside === Outcome::DOWN ? CheckResult::unknown($target->key, 'down from outside') : CheckResult::normal($target->key);
+        }
+        if ($outside !== null) {
+            return CheckResult::unknown($target->key, 'down, the alerts come from the checks from outside');
         }
 
         $since = new \DateTimeImmutable($cache->openSince($target->id) ?? $state['checked_at'], new \DateTimeZone('UTC'));

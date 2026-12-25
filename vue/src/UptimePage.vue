@@ -229,6 +229,7 @@
             <p
               v-if="earlierToday"
               class="fwum-answer__now fwum-answer__earlier"
+              :class="{ 'is-told': earlierToday.loginHost }"
             >
               <span class="fwum-muted"><template v-if="earlierToday.link">{{
                 earlierToday.lead }}<button
@@ -249,7 +250,9 @@
                 v-if="earlierToday.time && earlierToday.names"
               >,</template></span><template
                 v-if="earlierToday.time && earlierToday.names"
-              >{{ ' ' }}</template>{{ earlierToday.names }})</template></span>
+              >{{ ' ' }}</template>{{ earlierToday.names }})</template><template
+                v-if="earlierToday.loginHost"
+              >. {{ translate('FeinwerkUptimeMonitor_UiLoginHostMissing') }}</template></span>
             </p>
             <span
               class="fwum-sr"
@@ -259,14 +262,16 @@
         </div>
         <div role="status">
           <p
-            v-if="checkNote"
+            v-if="checkNote && !earlierToday?.loginHost"
             class="fwum-note fwum-answer__note"
           >{{ checkNote }}</p>
           <!-- while the outage that only the missing login host made can be counted as reachable:
-               its row in the list has the button, on a date without it the way is to its day -->
+               its row in the list has the button, on a date without it the way is to its day. The
+               link alone where the line above tells that outage: nothing comes between them -->
           <p
             v-if="loginOutage && loginOutageWords"
             class="fwum-note fwum-answer__note fwum-login-host fwum-login-outage"
+            :class="{ 'is-alone': earlierToday?.loginHost }"
           >
             <span>{{ loginOutageWords.before }}<a
               class="fwum-day-link"
@@ -275,6 +280,10 @@
               @click="showLoginOutage"
             ><span>{{ loginOutageWords.link }}</span></a>{{ loginOutageWords.after }}</span>
           </p>
+          <p
+            v-if="checkNote && earlierToday?.loginHost"
+            class="fwum-note fwum-answer__note"
+          >{{ checkNote }}</p>
         </div>
         <!-- cron hints: super users on the page, today, while no system cron runs the checks;
              the admin page has the cron line to copy -->
@@ -1103,8 +1112,8 @@ import { defineComponent, PropType } from 'vue';
 import { MatomoUrl, translate } from 'CoreHome';
 import { api, Period, RECENT_LIMIT } from './api';
 import {
-  AddressRow, Certificate, Incident, LoginOutage, ScreenConfig, SeriesPoint, State as TargetState,
-  Status, TargetStatus, Timeline, UptimeRow,
+  AddressRow, Certificate, Incident, LoginOutage, PanelOutcome, ScreenConfig, SeriesPoint,
+  State as TargetState, Status, TargetStatus, Timeline, UptimeRow,
 } from './types';
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, checkCount, checkedJustNow, checksHourly,
@@ -1440,6 +1449,8 @@ export default defineComponent({
       /** the newest load whose data are all there, and the one each answer comes from (taker) */
       shown: 0,
       taken: {} as Record<string, number>,
+      /** the outage that could be counted as reachable before Matomo's newest status (0: none) */
+      outageBefore: 0,
       /** "Try again" was used: the focus goes on once the data are there */
       refocus: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
@@ -1464,6 +1475,10 @@ export default defineComponent({
       firstRuns: 0,
       /** how many checks were asked for: a late answer takes away the reason of its own one only */
       checkRuns: 0,
+      /** the check (its run) whose result is said once the data of that load are there */
+      checkTold: null as {
+        from: number, run: number, ids: number[], quiet: boolean, atHost: boolean,
+      } | null,
       /** how many automatic first checks brought their results: the open check targets follow */
       firstFound: 0,
       // addresses just changed: "Checking" and no uptime until their check has run
@@ -2105,10 +2120,24 @@ export default defineComponent({
       return outage && ![this.clearedOutage, this.goneOutage].includes(outage.idIncident)
         ? outage : null;
     },
+    /**
+     * That outage is new, and the list that tells whether it is today's only one is on its way:
+     * nothing about it yet, else the whole sentence would stand there first and the link alone a
+     * moment later. A list that takes long or fails is not waited for
+     */
+    loginOutageAwaited(): boolean {
+      return this.loading && !this.slow && this.loginOutage?.idIncident !== this.outageBefore
+        && (this.taken.matomo || 0) > (this.taken.incidents || 0);
+    },
     /** from when to when, and where to count it as reachable, around the link there */
     loginOutageWords(): { before: string; link: string; after: string } | null {
-      if (!this.loginOutage) {
+      if (!this.loginOutage || this.loginOutageAwaited) {
         return null;
+      }
+      if (this.earlierToday?.loginHost) {
+        // the line above says the rest
+        const link = translate('FeinwerkUptimeMonitor_UiLoginHostOutageInList');
+        return { before: '', link, after: '' };
       }
       const { start, end } = this.loginOutage;
       const { language, timezone } = this.config;
@@ -2824,10 +2853,13 @@ export default defineComponent({
     /**
      * Today: the outages that ended earlier, "Earlier today: 1 outage, 12 min (3:20 AM,
      * www.example.com)", the time of a single one leading to its row, the count of several (lead,
-     * link) to the outage list; null without any, on a past day and in the widgets
+     * link) to the outage list; loginHost: the only one is that of the missing login host, and all
+     * of it was today, so this line tells it instead of a second one; null without any, on a past
+     * day and in the widgets
      */
     earlierToday(): {
       text: string; time: string; key: string; names: string; lead: string; link: string;
+      loginHost: boolean;
     } | null {
       if (!this.isPage || !this.todaySelected) {
         return null;
@@ -2854,7 +2886,11 @@ export default defineComponent({
       // several: the words after "Earlier today:" lead to today's newest of them in the list (the
       // label and colon stay text)
       const [lead, link] = single ? ['', ''] : splitAfter(text, label);
+      const [first] = incidents;
       return {
+        loginHost: incidents.length === 1 && !this.incidentsMore
+          && first.idIncident === this.loginOutage?.idIncident
+          && first.startInPeriod === first.start,
         text,
         lead,
         link,
@@ -3205,7 +3241,10 @@ export default defineComponent({
         })
         : api.openIncidents(id, timezoneOf, source)).catch(noneOpen);
       if (this.showMatomo) {
-        requests.push(api.status(0).then(take('matomo', (s) => { this.matomo = s; })));
+        requests.push(api.status(0).then(take('matomo', (s) => {
+          this.outageBefore = this.matomo?.loginHostOutage?.idIncident || 0;
+          this.matomo = s;
+        })));
         requests.push(api.uptime(0, period, idSite)
           .then(take('matomoUptime', (r) => { this.matomoUptimeRows = r; })));
         requests.push(this.loadSeries(period, take));
@@ -3262,6 +3301,9 @@ export default defineComponent({
         // the running strip cell and the measured share count up to the time of these data
         this.tick = Date.now();
         this.dataAt = this.tick;
+        if (this.checkTold && run >= this.checkTold.from) {
+          this.tellChecked(this.checkTold);
+        }
         const { refocus } = this;
         this.refocus = false;
         // a page that Matomo took away meanwhile leaves it to the next one
@@ -3544,11 +3586,14 @@ export default defineComponent({
         at: rows.map((r) => r.server.checkedAt || '').sort().pop() || '',
         outside: !!group?.outside,
       });
+      // three names and more make a long line
+      const called = containers.length > 2
+        ? translate('FeinwerkUptimeMonitor_UiContainersCount', String(containers.length))
+        : listOf(containers.map((r) => this.names[r.key]), this.config.language);
       const parts = [
         part(site?.name || '', website ? site?.rows || [] : [], site),
         part(matomo?.name || '', own, matomo),
-        part(listOf(containers.map((r) => this.names[r.key]), this.config.language), containers,
-          matomo),
+        part(called, containers, matomo),
       ];
       return parts.find(({ at }) => at !== '') || parts[0];
     },
@@ -3596,10 +3641,40 @@ export default defineComponent({
       }
       return idSite > 0 && this.containers.some((t) => t.enabled) ? [0, idSite] : [0];
     },
+    /**
+     * The data anew after a check of these websites. What it brought is said once they are there,
+     * whenever that is; until then nothing, as the old ones name the time of an older check
+     */
+    loadChecked(run: number, ids: number[], quiet: boolean, atHost: boolean): Promise<void> {
+      const loaded = this.load();
+      const from = this.loads;
+      this.checkTold = {
+        from, run, ids, quiet, atHost,
+      };
+      return loaded.then((there) => {
+        if (!there && this.checkTold?.from === from) {
+          this.announce = '';
+        }
+      });
+    },
+    tellChecked({
+      run, ids, quiet, atHost,
+    }: { run: number, ids: number[], quiet: boolean, atHost: boolean }): void {
+      this.checkTold = null;
+      // a newer one that still runs says it itself
+      if (run === this.checkRuns || !this.checking) {
+        this.sayChecked(ids, quiet);
+      }
+      if (atHost && !this.checking) {
+        // late: the button at the login host went only now
+        this.$nextTick(() => this.focusAnswer(true));
+      }
+    },
     /** what the last click brought is old with the next one */
     clearNotes(): void {
       this.checkNote = '';
       this.hostNote = '';
+      this.checkTold = null;
     },
     /** the button at the login host: its line goes with the result, the focus to the headline */
     checkLoginHost(): void {
@@ -3647,14 +3722,17 @@ export default defineComponent({
           lost = e === NO_ANSWER;
           if (lost) {
             // a slow one after all: its result counts whenever it comes
-            check.then(({ locked }) => (locked ? undefined : this.lateCheck(id, quiet, run)),
-              () => undefined);
+            check.then(({ locked }) => {
+              if (!locked) {
+                this.lateCheck(id, quiet, run, atHost);
+              }
+            }, () => undefined);
           }
         });
       };
       const sites = this.checkedSites(quiet);
       return sites.reduce((before, id) => before.then(() => each(id)), Promise.resolve())
-        .then(() => (checked.length ? this.load() : false))
+        .then(() => (checked.length ? this.loadChecked(run, checked, quiet, atHost) : undefined))
         .then(() => {
           // said next to the button, the first reason. With another one checked, what was checked
           // within the last minute is as new; only a login host that still waits for the next
@@ -3666,10 +3744,9 @@ export default defineComponent({
           } else if (said) {
             this.checkNote = quiet ? translate('FeinwerkUptimeMonitor_UiCheckLater') : said.why;
           }
-          if (checked.length) {
-            this.sayChecked(checked, quiet);
-          } else {
-            // no longer "Checking", the note says why; the line about the check before is still so
+          if (!checked.length || this.announce === this.checkLabel) {
+            // no longer "Checking": the note says why, and the line about the check before is still
+            // so; or another click came before the new data, which then say nothing of the check
             this.announce = '';
           }
         })
@@ -3678,21 +3755,27 @@ export default defineComponent({
         });
     },
     /** a check answered after the screen no longer waited for it: its result, not the reason */
-    lateCheck(id: number, quiet: boolean, run: number): void {
+    lateCheck(id: number, quiet: boolean, run: number, atHost: boolean): void {
       // the sentence of a newer one stays
       if (run === this.checkRuns) {
         this.clearNotes();
       }
-      this.load().then(() => {
-        // a newer one that still runs says it itself
-        if (!this.checking) {
-          this.sayChecked([id], quiet);
-        }
-      });
+      this.loadChecked(run, [id], quiet, atHost);
+    },
+    /**
+     * later: closed while a change was being saved, so the page waits for its answer; the panel may
+     * be open again by then
+     */
+    onPanelClose(outcome: PanelOutcome, later: Promise<PanelOutcome> | null): void {
+      this.panelOpen = false;
+      if (later) {
+        later.then(this.afterPanel);
+      } else {
+        this.afterPanel(outcome);
+      }
     },
     /** an address changed in the panel is checked at once, where the user may check */
-    onPanelClose(changed: boolean, addressChanged = false, keys: string[] = []): void {
-      this.panelOpen = false;
+    afterPanel([changed, addressChanged, keys]: PanelOutcome): void {
       if (changed) {
         const checking = addressChanged && this.canCheck ? keys : [];
         this.startChecking(checking);

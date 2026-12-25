@@ -27,6 +27,7 @@ use Piwik\Plugins\FeinwerkUptimeMonitor\Store\RollupStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\StateStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Store\TargetStore;
 use Piwik\Plugins\FeinwerkUptimeMonitor\SystemSettings;
+use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostOutage;
 use Piwik\Plugins\FeinwerkUptimeMonitor\Targets\LoginHostSuggestion;
 use Piwik\Site;
 
@@ -638,18 +639,28 @@ final class UptimeReport
         $hosts = ['suggested' => null, 'pending' => null, 'inUse' => null];
         foreach ($rows as $row) {
             $state = $row['kind'] === Kind::UI && $row['enabled'] ? ($row['states'][StateStore::LOCAL] ?? null) : null;
-            if ($state === null || $state['stale']) {
-                continue;
-            }
-            if ($state['outcome'] === Outcome::DOWN && $state['error'] === Outcome::CONTENT) {
-                $hosts['suggested'] = LoginHostSuggestion::current();
-                $hosts['pending'] = LoginHostSuggestion::inUse();
-            } elseif ($state['outcome'] === Outcome::UP) {
-                $hosts['inUse'] = LoginHostSuggestion::inUse();
+            if ($state !== null && !$state['stale']) {
+                $hosts = self::loginHostsBy($state['outcome'], $state['error']);
             }
         }
 
         return $hosts;
+    }
+
+    /**
+     * loginHosts() by the interface's current result from the Matomo server.
+     *
+     * @return array{suggested: ?string, pending: ?string, inUse: ?string}
+     */
+    private static function loginHostsBy(?string $outcome, ?string $error): array
+    {
+        $elsewhere = $outcome === Outcome::DOWN && $error === Outcome::CONTENT;
+
+        return [
+            'suggested' => $elsewhere ? LoginHostSuggestion::current() : null,
+            'pending' => $elsewhere ? LoginHostSuggestion::inUse() : null,
+            'inUse' => $outcome === Outcome::UP ? LoginHostSuggestion::inUse() : null,
+        ];
     }
 
     /**
@@ -684,9 +695,11 @@ final class UptimeReport
      * notCheckable whose current result from outside is not checkable too; downFromServerOnly the targets of down that
      * only the server finds down while the latest result from outside reaches them (amber on the screens),
      * and downFromOutsideOnly those that only the outside finds down, both by aloneDown(), which names the limit. Four
-     * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down.
+     * queries for all websites, a fifth for the outages, open or recently ended, of the targets one side finds down, one
+     * more while an outage of the interface can be counted as reachable (LoginHostOutage). The callers ask for super
+     * users only.
      *
-     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int, trackerSetByHand: list<string>, suggestedLoginHost: ?string, loginHostInUse: ?string}>
+     * @return list<array{idSite: int, name: string, timezone: string, targets: int, off: int, up: int, down: int, notCheckable: int, stale: int, lastCheckedAt: ?string, certificateDaysLeft: ?int, certificateLevel: ?string, containersDown: list<array{idSite: int, name: string}>, notCheckableOutside: int, downFromServerOnly: int, downFromOutsideOnly: int, hints: int, trackerSetByHand: list<string>, suggestedLoginHost: ?string, loginHostPending: ?string, loginHostInUse: ?string, loginHostOutage: array{idIncident: int, start: string, end: string}|null}>
      */
     public function overview(): array
     {
@@ -719,7 +732,7 @@ final class UptimeReport
                 'off' => 0, 'up' => 0, 'down' => 0, 'notCheckable' => 0, 'stale' => 0, 'lastCheckedAt' => null,
                 'certificateDaysLeft' => null, 'certificateLevel' => null, 'containersDown' => [], 'notCheckableOutside' => 0,
                 'downFromServerOnly' => 0, 'downFromOutsideOnly' => 0, 'hints' => 0, 'trackerSetByHand' => [],
-                'suggestedLoginHost' => null, 'loginHostInUse' => null];
+                'suggestedLoginHost' => null, 'loginHostPending' => null, 'loginHostInUse' => null, 'loginHostOutage' => null];
             // the tracker and the JavaScript tracker set by hand (or adopted from a suggestion) and checked: the
             // setting "Tracker address" is not used for them
             if ($target->idSite === 0 && $target->enabled && in_array($target->kind, [Kind::TRACKER, Kind::JS], true)
@@ -741,10 +754,9 @@ final class UptimeReport
                 // the server never checks this address: not checkable from the moment it is set, with no check time
                 $local = Outcome::NOT_CHECKABLE;
             }
-            if ($target->kind === Kind::UI && $local === Outcome::DOWN && $sides[StateStore::LOCAL]['error'] === Outcome::CONTENT) {
-                $row['suggestedLoginHost'] = LoginHostSuggestion::current();
-            } elseif ($target->kind === Kind::UI && $local === Outcome::UP) {
-                $row['loginHostInUse'] = LoginHostSuggestion::inUse();
+            if ($target->kind === Kind::UI) {
+                ['suggested' => $row['suggestedLoginHost'], 'pending' => $row['loginHostPending'], 'inUse' => $row['loginHostInUse']]
+                    = self::loginHostsBy($local, $sides[StateStore::LOCAL]['error'] ?? null);
             }
             if ($local !== null || $sides !== []) {
                 $external = self::outcomeOf($sides[StateStore::EXTERNAL] ?? null, $staleOutside, $now);
@@ -804,6 +816,9 @@ final class UptimeReport
                     && self::aloneDown($server, $fromOutside, $margin) ? 1 : 0;
                 $rows[$idRow]['downFromOutsideOnly'] += self::aloneDown($fromOutside, $server, $margin) ? 1 : 0;
             }
+        }
+        if (isset($rows[0])) {
+            $rows[0]['loginHostOutage'] = LoginHostOutage::named($now);
         }
         ksort($rows);
         foreach ($rows as &$row) {

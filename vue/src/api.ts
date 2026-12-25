@@ -214,15 +214,21 @@ export const api = {
   statusQuietly(idSite: number): Promise<Status> {
     return read('getStatus', { idSite }, { createErrorNotification: false }, false);
   },
-  /** the login host of single sign-on: saved, and Matomo's own addresses checked at once */
+  /**
+   * the login host of single sign-on: saved, and Matomo's own addresses checked at once. Without
+   * the limit, as checkNow: who waits for it sets one, and an answer after that counts as well
+   */
   setLoginHost(host: string): Promise<{
     loginHost: string; locked: boolean; outage: LoginOutage | null;
   }> {
-    return post('setLoginHost', { host });
+    return send('setLoginHost', { host });
   },
-  /** counts the outage setLoginHost named as reachable; locked: another run goes, no change */
+  /**
+   * counts the outage setLoginHost named as reachable; locked: another run goes, no change. Without
+   * the limit, as setLoginHost
+   */
   clearLoginHostOutage(idIncident: number): Promise<{ cleared: boolean; locked: boolean }> {
-    return post('clearLoginHostOutage', { idIncident });
+    return send('clearLoginHostOutage', { idIncident });
   },
   /** without the limit: a check may take longer, so who waits for it sets one (withinLimit) */
   checkNow(idSite: number): Promise<{ locked: boolean }> {

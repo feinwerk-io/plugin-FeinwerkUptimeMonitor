@@ -109,6 +109,9 @@
   .fwum-answer__note { padding-left: 18px; }
   // the way to the outage's row: 24 px high for a finger, the line itself no higher and the link's ring at its letters
   .fwum-login-outage .fwum-day-link > span { padding: 6px 0; }
+  // where the line above tells that outage, the link stands right under it (the answer has 8 px below its last line)
+  .fwum-answer .fwum-answer__text > .fwum-answer__earlier.is-told { margin-bottom: 0; padding-bottom: 0; }
+  .fwum-note.fwum-login-outage.is-alone { margin-top: -4px; }
   // check now and edit check targets: quiet icons after "checked 3 minutes ago"; the freshness and the icons wrap as
   // one unit, never the icons alone
   .fwum-fresh { display: inline-block; white-space: nowrap; }
@@ -820,6 +823,8 @@
   .fwum-admin__byhand { display: block; white-space: normal; font-weight: normal; margin-top: 2px; font-size: 0.9em; }
   // its button follows the sentence after a space; on a line of its own it starts at the line's start
   .fwum-admin__byhand .fwum-link-button { margin: 0; }
+  // a real button (check now at the login host) on a line of its own, never inside the sentence
+  .fwum-admin__byhand .btn { display: block; margin: 6px 0 2px; &[aria-disabled="true"] { cursor: default; opacity: 0.6; } }
   // phones, stacked rows: the name with its pencil, the status, then certificate and last check (muted)
   .fwum-admin__list {
     list-style: none; margin: 8px 0 0; padding: 0;
@@ -835,6 +840,8 @@
       position: relative;
       &::after { content: ''; position: absolute; top: -6px; right: 0; bottom: -6px; left: 0; }
     }
+    // a button at the login host: what follows stands apart from it
+    .fwum-admin__byhand .btn { margin-bottom: 8px; }
     // the link in the line above it keeps all of its own height
     .fwum-admin__byhand a { position: relative; z-index: 1; }
     .fwum-admin__meta { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 0.9em; }

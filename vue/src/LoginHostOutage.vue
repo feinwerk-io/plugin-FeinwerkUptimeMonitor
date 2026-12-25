@@ -5,12 +5,12 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   The outage of Matomo's interface that only the missing login host made, for super users: a short
-  sentence and the button "Count as reachable". In the outage's row on Visitors > Uptime as long as
-  the server accepts it (getIncidents, clearable); on the admin page, which has no list, right after
-  the login host was named (LoginHostLine.vue), with since when. There is no way back, so the button
-  asks first, in the same place: how long, from when to when, Cancel and the same words again. The
-  focus goes to the question, not to one of its buttons, and those stand below the first one's
-  place: a second Enter, a key held down, a double click or a second tap on "Show more" counts
+  sentence and the button "Count as reachable", as long as the server accepts it. In the outage's
+  row on Visitors > Uptime (getIncidents, clearable); on the admin page, which has no list, above
+  the websites (getSitesOverview, loginHostOutage), with from when to when. There is no way back, so
+  the button asks first, in the same place: how long, from when to when, Cancel and the same words
+  again. The focus goes to the question, not to one of its buttons, and those stand below the first
+  one's place: a second Enter, a key held down, a double click or a second tap on "Show more" counts
   nothing. A question that no longer stands where it opened closes, whatever moved it (a row that
   came in or went above it, a line at the top of the page): "Count as reachable" is never under a
   finger that was tapping something else there. A click that only closed it so says that nothing was
@@ -18,7 +18,8 @@
   why a click did not work is heard; the question is not, as the focus reads it. Where the server
   no longer accepts that outage, a sentence takes the place of the question. A click whose answer is
   lost may have counted it all the same: the screen asks for its data anew (afterLost), and only
-  where they show the outage as before does it say that the request did not go through.
+  where they show the outage as before does it say that the request did not go through. An answer
+  that comes after that counts as well.
 -->
 <template>
   <p
@@ -73,7 +74,7 @@ import { api } from './api';
 import {
   apiMessage, duration, errorText, lostText, timeSpan,
 } from './format';
-import { NO_ANSWER } from './timeLimit';
+import { NO_ANSWER, withinLimit } from './timeLimit';
 
 export default defineComponent({
   props: {
@@ -81,8 +82,8 @@ export default defineComponent({
     /** the outage's own start and end, whatever part of it the row shows */
     start: { type: String, required: true },
     end: { type: String, required: true },
-    /** its start as this screen writes times; '' in its row, which names it */
-    since: { type: String, default: '' },
+    /** outside its row, which names its time: the sentence does */
+    alone: { type: Boolean, default: false },
     /** its address, where the row has others too (they keep their outage); '' where it has none */
     address: { type: String, default: '' },
     language: { type: String, default: '' },
@@ -108,6 +109,9 @@ export default defineComponent({
     return {
       asking: false,
       busy: false,
+      /** how often "Count as reachable" was clicked, and up to which click the screen knows it */
+      clicks: 0,
+      told: 0,
       /**
        * the server takes this outage no more: more than 24 hours later, another such outage ended
        * since, or the setting changed
@@ -124,18 +128,22 @@ export default defineComponent({
   },
   computed: {
     sentence(): string {
-      if (this.since) {
-        return translate('FeinwerkUptimeMonitor_UiLoginHostOutage', this.since);
+      if (this.alone) {
+        return translate('FeinwerkUptimeMonitor_UiLoginHostOutage', this.span);
       }
       return this.address ? translate('FeinwerkUptimeMonitor_UiLoginHostMissingOf', this.address)
         : translate('FeinwerkUptimeMonitor_UiLoginHostMissing');
+    },
+    /** from when to when */
+    span(): string {
+      return timeSpan(this.start, this.end, this.language, this.timezone, this.zone);
     },
     question(): string {
       const seconds = (new Date(this.end).getTime() - new Date(this.start).getTime()) / 1000;
       return translate(
         'FeinwerkUptimeMonitor_UiLoginHostOutageQuestion',
         duration(seconds, this.language),
-        timeSpan(this.start, this.end, this.language, this.timezone, this.zone),
+        this.span,
       );
     },
     questionId(): string {
@@ -233,16 +241,30 @@ export default defineComponent({
       }
       this.busy = true;
       this.error = '';
-      api.clearLoginHostOutage(this.idIncident).then((answer) => {
+      this.clicks += 1;
+      const click = this.clicks;
+      const request = api.clearLoginHostOutage(this.idIncident);
+      withinLimit(request).then((answer) => {
         if (answer.locked) {
           throw new Error(translate('FeinwerkUptimeMonitor_UiCheckBusy'));
         }
-        this.$emit('cleared');
+        this.counted(click);
       }).catch((e: unknown) => {
+        if (click <= this.told) {
+          return undefined;
+        }
         if (e === NO_ANSWER) {
+          // a slow one after all: it counts whenever its answer comes
+          request.then(({ locked }) => (locked ? undefined : this.counted(click)),
+            () => undefined);
           // still busy until the data tell
-          return this.afterLost(this.idIncident).then((done) => (done ? undefined
-            : this.failed(lostText(done))));
+          return this.afterLost(this.idIncident).then((done) => {
+            if (done) {
+              this.told = this.clicks;
+            } else if (click > this.told) {
+              this.failed(lostText(done));
+            }
+          });
         }
         // the API names the parameter it refuses, in every language; any other error may pass
         if (apiMessage(e).includes('idIncident')) {
@@ -254,6 +276,15 @@ export default defineComponent({
         }
         return this.failed(errorText(e));
       });
+    },
+    /** counted: the screen hears it once, from the click whose answer is there first */
+    counted(click: number): void {
+      if (click > this.told) {
+        this.told = this.clicks;
+        this.busy = true;
+        this.error = '';
+        this.$emit('cleared');
+      }
     },
     /** nothing was counted, or nobody knows: why, and the question with its buttons again */
     failed(reason: string): void {

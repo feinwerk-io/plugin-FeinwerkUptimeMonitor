@@ -214,14 +214,17 @@ export default defineComponent({
       return choice === 'up' ? this.tr('FeedbackYes') : this.tr('FeedbackNo');
     },
     /**
-     * Matomo's tooltip closes when the pointer or the focus leaves its element. A thumb that a
-     * finger has just tapped goes without either, and its tooltip would stay over the page.
+     * Matomo's tooltip (jQuery UI) closes when the pointer or the focus leaves its element. A thumb
+     * that is gone after the vote reports neither, and its tooltip would stay over the page. Told
+     * to the thumb alone: for the dashboard widget around it the pointer is still inside.
      */
     closeTooltips(): void {
-      const left = { bubbles: true, relatedTarget: document.body };
+      if (!window.$) {
+        return;
+      }
       (this.$refs.thumbs as HTMLElement[]).forEach((thumb) => {
-        thumb.dispatchEvent(new MouseEvent('mouseout', left));
-        thumb.dispatchEvent(new FocusEvent('focusout', left));
+        window.$(thumb).triggerHandler('mouseleave');
+        window.$(thumb).triggerHandler('focusout');
       });
     },
     send(vote: Vote, event: MouseEvent) {

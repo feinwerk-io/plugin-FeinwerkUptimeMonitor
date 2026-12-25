@@ -165,16 +165,16 @@ Under **Administration > System > General settings > Feinwerk Uptime Monitor**:
 - **Login host for single sign-on:** only if Matomo sends visitors who are not logged in to another host. When the check
   of Matomo's interface ends on another host, Visitors > Uptime (right under its headline, on every date) and the admin
   page name it to super users and ask whether it is Matomo's login: one click saves it here and checks the interface at
-  once. When you enter it here yourself, Visitors > Uptime says that the next check uses it, with a button that checks at
-  once. If the interface seemed to be down only because this setting was missing (every failed check of that outage
+  once. When you enter it here yourself, both pages say that the next check uses it, with a button that checks at once.
+  If the interface seemed to be down only because this setting was missing (every failed check of that outage
   ended on this host), "Count as reachable" counts that time as reachable. It asks first and names how long and from when
   to when, because there is no way back; the outage then stays in the list as a muted row that says so. Visitors > Uptime
   offers it to super users in the outage's row, on every date that shows the outage, for 24 hours after the check that
   ended it, or until a second such outage ends, which takes its place: also when the host was typed in here or is fixed
   in `config/config.ini.php`. As long as it is offered, a line under the headline says from when to when the interface
-  counted as not reachable, and leads to that row. The admin page has no list of outages and offers it only right after
-  "This is our login", until you leave the page. It is not offered in dashboard widgets, nor while Uptime Monitor Pro
-  checks from outside.
+  counted as not reachable, and leads to that row (when it is today's only earlier outage, the line "Earlier today" tells
+  it instead). The admin page has no list of outages: there a line above the websites says so and has the button itself.
+  It is not offered in dashboard widgets, nor while Uptime Monitor Pro checks from outside.
   The host is never saved by itself: a foreign page can answer there too, for example when a domain has expired. While
   the interface counts as reachable through this host, both screens name it to super users.
 - **Allow private addresses:** off by default, so that nobody can use the checks to look into your internal network.
@@ -304,6 +304,17 @@ began; with the cron line above, up to one hour.
 - Alarms about Matomo itself go to the super users chosen in Sentinel's settings (from Sentinel 5.4.0 on its own page,
   tab "Whole instance", linked on the admin page), its e-mail addresses for the instance
   and its instance webhook. If none of these is set, they reach nobody.
+- While Uptime Monitor Pro checks from outside and sends alerts, U01 and U02 leave the addresses it checks to it, so an
+  outage is announced once. That counts for each address, as long as its latest result from outside says up or down and is
+  at most two and a quarter hours old. When only the Matomo server cannot reach such an address, nobody is alerted;
+  Visitors > Uptime shows it. For every other address, as far as the Matomo server can check it, Sentinel alerts as without
+  Pro: one that cannot be checked from outside, one that is switched off in Pro and one beyond the number of addresses Pro
+  checks. A new address can be announced by both in its first hour, until its first result from outside.
+- A pause of the alerts in Pro holds back only Pro's alerts. For the addresses Pro does not check, Sentinel goes on
+  alerting: for planned work on them, pause its alarms too.
+- An alarm that Sentinel has open for an address when Pro begins to check it stays open until the address can be reached
+  again from the Matomo server and from outside. When that server can no longer check the address, the alarm ends without
+  an all-clear as soon as the address is up from outside.
 - When Sentinel reports no visits or a drop in visits for a website that is down, the alarm says so.
 - A completely stopped Matomo cannot report itself; those hours show as not measured.
 
@@ -346,12 +357,13 @@ that ends the outage which the missing setting explains (every failed check of i
 the setting was saved: here, in the settings or in the config file. For 24 hours from then on, or until a second such
 outage ends (only the latest one can be cleared), `getIncidents` gives it `clearable: true` for super users (`false` for
 everyone else and every other outage), `getStatus` with `idSite=0` (`loginHostOutage`, for super users, `null` for
-everyone else) and the answer of `setLoginHost` (`outage`) name it with its start and end, and `clearLoginHostOutage`
+everyone else), Matomo's row of `getSitesOverview` (`loginHostOutage`) and the answer of `setLoginHost` (`outage`) name it with its start and end, and `clearLoginHostOutage`
 counts it as reachable, while the setting still names that host and no results from outside are active. Afterwards it
 counts neither as an outage nor as downtime, and `getIncidents` gives it the type `cleared`. This cannot be undone.
 `loginHostPending` names the setting's host for super users (`null` for everyone else) while the interface still reads
 down only because its latest check ran before the setting was saved: the next check uses it, `checkNow` with `idSite=0`
-at once. `loginHostInUse` names that host while the interface counts as up through it. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+at once. `loginHostInUse` names that host while the interface counts as up through it. Matomo's row of `getSitesOverview`
+has both too. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 `detectTargets` names why the website's main page could not be read (`readError`).
 `getResponseTimes` answers with the values Visitors > Uptime shows hour by hour or day by day when called with

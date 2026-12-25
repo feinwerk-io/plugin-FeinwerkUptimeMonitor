@@ -313,6 +313,12 @@ export interface Suggestion {
   url: string;
 }
 
+/**
+ * What the panel "Check targets" leaves to the screen behind it: whether anything was saved,
+ * whether an address was changed or added, so that it is checked at once, and the keys of those
+ */
+export type PanelOutcome = [boolean, boolean, string[]];
+
 export interface SiteOverview {
   idSite: number;
   name: string;
@@ -336,7 +342,12 @@ export interface SiteOverview {
   trackerSetByHand?: string[];
   /** Matomo's row: the other host the check of the interface ended on (getStatus) */
   suggestedLoginHost?: string | null;
+  /** Matomo's row, as getStatus names them: the setting's host that no check has used yet, ... */
+  loginHostPending?: string | null;
+  /** ... the one the interface is up through, */
   loginHostInUse?: string | null;
+  /** ... and the outage only the missing host made, while it can be counted as reachable */
+  loginHostOutage?: LoginOutage | null;
   /** how many of notCheckable cannot be checked from outside either */
   notCheckableOutside?: number;
   /** how many of down only the Matomo server finds down while the outside reaches them */

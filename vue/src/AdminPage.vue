@@ -135,14 +135,14 @@
         >{{ translate('FeinwerkUptimeMonitor_UiAdminFirstCheckRest', String(firstLimit)) }}</p>
         <!-- heard, not seen: the rows show it -->
         <p
-          v-if="firstDone"
+          v-if="heard || firstDone"
           class="fwum-sr"
-        >{{ firstDone }}</p>
+        >{{ heard || firstDone }}</p>
         <p
           v-if="note"
           class="fwum-note"
         >{{ note }}</p>
-        <!-- the login host was just named: the outage that only the missing host made -->
+        <!-- the outage that only the missing login host made, wherever the host was named -->
         <LoginHostOutage
           v-if="loginOutage"
           :key="loginOutage.idIncident"
@@ -150,13 +150,14 @@
           :id-incident="loginOutage.idIncident"
           :start="loginOutage.start"
           :end="loginOutage.end"
-          :since="when(loginOutage.start, 'UTC')"
+          alone
           :language="config.language"
           timezone="UTC"
           zone="UTC"
           :after-lost="afterLostClear"
-          @cleared="onLoginOutageCleared"
+          @cleared="onLoginOutageCleared(loginOutage.idIncident)"
           @gone="$nextTick(() => focusPencil(0))"
+          @left="$nextTick(() => focusPencil(0, true))"
         />
       </div>
       <!-- a slow overview: said after a minute, and Try again; what the page shows stays, and the
@@ -196,6 +197,7 @@
           class="fwum-note"
         >{{ failedText }}</p>
         <button
+          ref="retry"
           type="button"
           class="btn btn-outline"
           @click="retry"
@@ -256,17 +258,22 @@
                 :aria-label="useAgainLabel(kind)"
                 @click="openReset(row, kind)"
               >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
-              <!-- the interface's check ended on another host, probably Matomo's single sign-on -->
+              <!-- the interface's check ended on another host, probably Matomo's single sign-on;
+                   once the settings name that host, that the next check uses it -->
               <LoginHostLine
-                v-if="loginHostOf(row)"
-                :key="loginHostOf(row)"
+                v-if="row.idSite === 0 && loginHost"
+                :key="pendingHost ? `pending ${pendingHost}` : loginHost"
                 class="fwum-admin__byhand fwum-muted"
-                :host="loginHostOf(row)"
-                :in-use="!row.suggestedLoginHost"
+                :host="loginHost"
+                :in-use="!askedHost && !pendingHost"
+                :pending="!!pendingHost"
+                :checking="checkingHost"
+                :note="hostNote"
                 :fixed="!!config.loginHostFixed"
                 :settings-url="settingsUrl"
                 :after-lost="afterLostHost"
                 @saved="onLoginHostSaved"
+                @check="checkLoginHost"
               />
             </span>
             <span
@@ -349,15 +356,19 @@
                   @click="openReset(row, kind)"
                 >{{ translate('FeinwerkUptimeMonitor_UiUseSettingAgain') }}</button></span>
                 <LoginHostLine
-                  v-if="loginHostOf(row)"
-                  :key="loginHostOf(row)"
+                  v-if="row.idSite === 0 && loginHost"
+                  :key="pendingHost ? `pending ${pendingHost}` : loginHost"
                   class="fwum-admin__byhand fwum-muted"
-                  :host="loginHostOf(row)"
-                  :in-use="!row.suggestedLoginHost"
+                  :host="loginHost"
+                  :in-use="!askedHost && !pendingHost"
+                  :pending="!!pendingHost"
+                  :checking="checkingHost"
+                  :note="hostNote"
                   :fixed="!!config.loginHostFixed"
                   :settings-url="settingsUrl"
                   :after-lost="afterLostHost"
                   @saved="onLoginHostSaved"
+                  @check="checkLoginHost"
                 />
               </td>
               <!-- the warning and critical colours of the uptime page and the widgets -->
@@ -552,16 +563,19 @@
 import { defineComponent, PropType } from 'vue';
 import { ContentBlock, MatomoUrl, translate } from 'CoreHome';
 import { api } from './api';
-import { LoginOutage, ScreenConfig, SiteOverview } from './types';
 import {
-  ago, apiMessage, dateTime, duration, keepUnits, listOf, sidedStatusOf, zoneOf,
+  LoginOutage, PanelOutcome, ScreenConfig, SiteOverview,
+} from './types';
+import {
+  ago, apiMessage, dateTime, duration, errorText, keepUnits, listOf, lostText, sidedStatusOf,
+  zoneOf,
 } from './format';
 import { observeNarrow } from './narrow';
 import {
   CRON_HASH, CRON_ROW, resetKindOf, uptimePageToday,
 } from './links';
 import { INTERNET_LINE } from './configLines';
-import { withinLimit } from './timeLimit';
+import { NO_ANSWER, withinLimit } from './timeLimit';
 import {
   askFirstCheck, FIRST_WEBSITES, firstCheckAsked, overviewNeverChecked, rowNeverChecked,
 } from './firstCheck';
@@ -624,8 +638,16 @@ export default defineComponent({
       firstLimit: FIRST_WEBSITES,
       /** what became of the login host just named, or of the outage it explains */
       note: '',
-      /** the outage the login host just named explains (LoginHostOutage.vue); null: none */
-      loginOutage: null as LoginOutage | null,
+      /** the same for screen readers alone, where Matomo's row shows it */
+      heard: '',
+      /** the check asked for at the login host's line runs, how many there were, why one did not */
+      checkingHost: false,
+      hostChecks: 0,
+      hostNote: '',
+      /** why that check checked nothing ('': it did), said once the overview of that load came */
+      hostTold: null as { from: number, why: string } | null,
+      /** the outage counted as reachable here (its idIncident; 0: none) */
+      clearedOutage: 0,
       left: false,
     };
   },
@@ -650,9 +672,39 @@ export default defineComponent({
     },
     /** for screen readers: the first check is done, "checked this minute" */
     firstDone(): string {
-      const matomo = this.rows.find((row) => row.idSite === 0);
-      return this.firstState === 'done' && matomo && matomo.lastCheckedAt
-        ? translate('FeinwerkUptimeMonitor_UiChecked', this.since(matomo.lastCheckedAt)) : '';
+      return this.firstState === 'done' ? this.matomoChecked : '';
+    },
+    matomo(): SiteOverview | undefined {
+      return this.rows.find((row) => row.idSite === 0);
+    },
+    matomoChecked(): string {
+      return this.matomo?.lastCheckedAt
+        ? translate('FeinwerkUptimeMonitor_UiChecked', this.since(this.matomo.lastCheckedAt)) : '';
+    },
+    /**
+     * The host the interface's check ended on, for the question in Matomo's row: only once the
+     * first checks are through, as one run goes at a time (saved in between, the interface would
+     * stay unchecked, or the queue would end)
+     */
+    askedHost(): string {
+      return (this.firstState !== 'running' && this.matomo?.suggestedLoginHost) || '';
+    },
+    /**
+     * The host the settings name by now, while the interface is down only because its last check
+     * did not use it yet; the button there checks, so not while a check would send nothing
+     */
+    pendingHost(): string {
+      return (this.firstState !== 'running' && !this.config.internetOff
+        && this.matomo?.loginHostPending) || '';
+    },
+    /** the host of the line in Matomo's row (LoginHostLine), else ''; else the one in use */
+    loginHost(): string {
+      return this.askedHost || this.pendingHost || this.matomo?.loginHostInUse || '';
+    },
+    /** the outage only the missing login host made, unless it was counted as reachable here */
+    loginOutage(): LoginOutage | null {
+      const outage = this.matomo?.loginHostOutage || null;
+      return outage && outage.idIncident !== this.clearedOutage ? outage : null;
     },
     /** websites (never Matomo) this server cannot check: one line below the table */
     foldedRows(): SiteOverview[] {
@@ -733,8 +785,14 @@ export default defineComponent({
     alertsOk(): boolean {
       return this.config.sentinel === 'active' || this.outsideAlerts;
     },
-    /** "<its own name> sends alerts for outages" */
+    /**
+     * "<its own name> sends alerts for outages"; while Sentinel sends alerts too, who sends those
+     * for which addresses (the sentence Sentinel shows at its checks for outages as well)
+     */
     outsideAlertsText(): string {
+      if (this.config.sentinel === 'active') {
+        return translate('FeinwerkUptimeMonitor_SentinelSentBy');
+      }
       return translate('FeinwerkUptimeMonitor_UiOutsideAlerts', this.config.external?.name || '');
     },
     /** a system cron runs the checks (IntervalTracker on the server) */
@@ -969,6 +1027,9 @@ export default defineComponent({
         this.slow = false;
         this.loading = false;
         this.tick = Date.now();
+        if (this.hostTold && run >= this.hostTold.from) {
+          this.showHostChecked(this.hostTold.why);
+        }
         if (then) {
           this.$nextTick(then);
         }
@@ -976,12 +1037,16 @@ export default defineComponent({
       }, (e: unknown) => {
         // nothing over the overview of a newer load, or of an older one that came meanwhile
         if (run === this.loads && this.loading) {
+          const inPage = (this.$el as HTMLElement).contains(document.activeElement);
           this.failed = true;
           this.failedText = apiMessage(e);
           this.slow = false;
           this.loading = false;
           if (then) {
             this.$nextTick(then);
+          }
+          if (inPage) {
+            this.$nextTick(this.focusRetry);
           }
         }
         return false;
@@ -992,6 +1057,13 @@ export default defineComponent({
         return false;
       });
     },
+    /** the list has gone with the button that had the focus: on to "Try again" in its place */
+    focusRetry(): void {
+      const button = this.$refs.retry as HTMLElement | undefined;
+      if (button && (!document.activeElement || document.activeElement === document.body)) {
+        button.focus();
+      }
+    },
     /** in the row's timezone (Matomo itself: UTC), named; a fixed offset names itself */
     when(iso: string, timezone: string): string {
       const text = dateTime(iso, this.config.language, timezone || '');
@@ -1001,7 +1073,7 @@ export default defineComponent({
       return ago(iso, this.config.language, this.tick);
     },
     openPanel(row: SiteOverview): void {
-      this.note = '';
+      this.clearNotes();
       this.panelName = row.name;
       this.panelRemove = '';
       this.panelSite = row.idSite;
@@ -1072,14 +1144,29 @@ export default defineComponent({
     },
     pageUrl: uptimePageToday,
     /**
-     * A changed or added address is checked at once, as on Visitors > Uptime; a refusal (once a
-     * minute, another run going) leaves it to the next run without a word
+     * later: closed while a change was being saved, so the page waits for its answer; the panel may
+     * be open again by then
      */
-    onPanelClose(changed: boolean, addressChanged = false): void {
+    onPanelClose(outcome: PanelOutcome, later: Promise<PanelOutcome> | null): void {
       const idSite = this.panelSite;
       const reset = this.panelRemove !== '';
       this.panelSite = null;
       this.panelRemove = '';
+      if (later) {
+        later.then((after) => this.afterPanel(idSite, reset, after));
+      } else {
+        this.afterPanel(idSite, reset, outcome);
+      }
+    },
+    /**
+     * A changed or added address is checked at once, as on Visitors > Uptime; a refusal (once a
+     * minute, another run going) leaves it to the next run without a word
+     */
+    afterPanel(
+      idSite: number | null,
+      reset: boolean,
+      [changed, addressChanged]: PanelOutcome,
+    ): void {
       // opened at a reset question: the overview again in any case (another tab may have
       // reset it)
       if (!changed && !reset) {
@@ -1095,44 +1182,112 @@ export default defineComponent({
         return check;
       }).then((ran) => (ran ? this.load() : undefined));
     },
-    /**
-     * The host of the line under Matomo's row (LoginHostLine), else '': the one asked about, only
-     * once the first checks are through, as one run goes at a time (saved in between, the interface
-     * would stay unchecked, or the queue would end); else the one in use
-     */
-    loginHostOf(row: SiteOverview): string {
-      return (this.firstState !== 'running' && row.suggestedLoginHost) || row.loginHostInUse || '';
+    /** what the last click brought is old with the next one */
+    clearNotes(): void {
+      this.note = '';
+      this.heard = '';
+      this.hostNote = '';
+      this.hostTold = null;
     },
     /**
-     * The login host was saved and the interface checked at once, or by the next run while another
-     * one was going: the overview anew; the question is gone, its focus goes to Matomo's pencil
+     * The login host was saved and the interface checked at once: the overview anew; the question
+     * is gone, its focus goes to Matomo's pencil. While another run was going the next one checks
+     * it: the line in Matomo's row says so (pendingHost), else a note
      */
-    onLoginHostSaved(locked: boolean, outage: LoginOutage | null): void {
-      this.note = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
-      this.loginOutage = null;
+    onLoginHostSaved(locked: boolean): void {
+      this.clearNotes();
       this.load().then(() => {
-        // with the new state of Matomo's row, not beside the old one
-        this.loginOutage = outage;
+        const saved = locked ? translate('FeinwerkUptimeMonitor_UiLoginHostSaved') : '';
+        this.note = this.pendingHost ? '' : saved;
+        this.heard = this.pendingHost ? saved : '';
         return this.$nextTick();
       }).then(() => this.focusPencil(0));
     },
     /**
+     * "Check now" at the login host the settings name: Matomo's own addresses, then the overview
+     * anew, whatever the answer was: another run may have used the host meanwhile. Only while the
+     * line is still there does it say why nothing was checked; else its focus goes to the pencil
+     */
+    checkLoginHost(): void {
+      // aria-disabled keeps the focus on the button
+      if (this.checkingHost) {
+        return;
+      }
+      this.clearNotes();
+      this.checkingHost = true;
+      this.heard = translate('FeinwerkUptimeMonitor_UiChecking');
+      this.hostChecks += 1;
+      const run = this.hostChecks;
+      const check = api.checkNow(0);
+      let why = '';
+      let lost = false;
+      withinLimit(check).then((answer) => {
+        why = answer.locked ? translate('FeinwerkUptimeMonitor_UiCheckBusy') : '';
+      }, (e: unknown) => {
+        why = errorText(e);
+        lost = e === NO_ANSWER;
+        if (lost) {
+          // a slow one after all: its result counts whenever it comes
+          check.then(({ locked }) => (locked ? undefined : this.lateCheck(run)), () => undefined);
+        }
+      }).then(() => this.loadHostChecked(why, lost)).then(() => {
+        this.checkingHost = false;
+      });
+    },
+    /** answered after the screen no longer waited for it: its result, not the reason */
+    lateCheck(run: number): void {
+      if (run === this.hostChecks) {
+        this.hostNote = '';
+        this.loadHostChecked('', false);
+      } else {
+        // a newer one says it itself
+        this.load();
+      }
+    },
+    /**
+     * The overview after that check, which says what it brought (showHostChecked), whenever it
+     * comes. Until then the old one stands there: nothing about its time, only why nothing was
+     * checked; without it nobody knows whether a check whose answer was lost ran
+     */
+    loadHostChecked(why: string, lost: boolean): Promise<void> {
+      const loaded = this.load();
+      const told = { from: this.loads, why };
+      this.hostTold = told;
+      return loaded.then((there) => {
+        if (!there && this.hostTold?.from === told.from) {
+          this.hostNote = lost ? lostText(null) : why;
+          this.heard = '';
+        }
+      });
+    },
+    /** why: nothing was checked, as far as the screen knows; '' or without the line: it was */
+    showHostChecked(why: string): void {
+      this.hostTold = null;
+      this.hostNote = this.pendingHost ? why : '';
+      this.heard = this.hostNote ? '' : this.matomoChecked;
+      this.$nextTick(() => this.focusPencil(0, true));
+    },
+    /**
      * The answer to that click was lost: Matomo's own status tells whether the host was saved all
-     * the same, whether the next check uses it, and the outage it explains
+     * the same, and whether the next check uses it
      */
     afterLostHost(host: string): Promise<boolean | null> {
       return withinLimit(api.statusQuietly(0)).then((status) => {
         if (status.suggestedLoginHost === host) {
           return false;
         }
-        this.onLoginHostSaved(!!status.loginHostPending, status.loginHostOutage || null);
+        this.onLoginHostSaved(!!status.loginHostPending);
         return true;
       }, () => null);
     },
-    /** that outage counts as reachable now (Visitors > Uptime shows it); its button is gone */
-    onLoginOutageCleared(): void {
+    /**
+     * that outage counts as reachable now (Visitors > Uptime shows it); its button is gone. A late
+     * answer and the outages asked for meanwhile may both say so, the second one without the line
+     */
+    onLoginOutageCleared(idIncident: number): void {
+      this.clearNotes();
       this.note = translate('FeinwerkUptimeMonitor_UiLoginHostOutageCleared');
-      this.loginOutage = null;
+      this.clearedOutage = idIncident;
       this.$nextTick(() => this.focusPencil(0));
     },
     /** the answer to that click was lost: the outages of the last two days tell */
@@ -1140,7 +1295,7 @@ export default defineComponent({
       return withinLimit(api.recentIncidents(0)).then((outages) => {
         const counted = outages.some((i) => i.idIncident === idIncident && i.type === 'cleared');
         if (counted) {
-          this.onLoginOutageCleared();
+          this.onLoginOutageCleared(idIncident);
         }
         return counted;
       }, () => null);

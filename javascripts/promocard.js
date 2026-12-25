@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    var VERSION = 6;
+    var VERSION = 7;
     if ((window.fwpromoCardKit || 0) >= VERSION) {
         return;
     }
@@ -92,12 +92,13 @@
             });
         })
         : null;
-    // measured once shown and whenever its width changes; also a card an older copy showed first (data-fwpromo-fit)
+    // measured once shown and whenever its width changes; also a card an older copy showed first. data-fwpromo-fit holds
+    // the version that measures it: an older one (it wrote 1) may know no fwpromo-card--tiny, so this copy measures it too
     function watch(card) {
-        if (card.hasAttribute('data-fwpromo-fit')) {
+        if (parseInt(card.getAttribute('data-fwpromo-fit') || '0', 10) >= VERSION) {
             return;
         }
-        card.setAttribute('data-fwpromo-fit', '1');
+        card.setAttribute('data-fwpromo-fit', String(VERSION));
         fit(card);
         if (resizeObserver) {
             resizeObserver.observe(card);
@@ -323,7 +324,7 @@
         Array.prototype.forEach.call(document.querySelectorAll(PAUSABLE), openPausable);
         Array.prototype.forEach.call(document.querySelectorAll(GROUP + ':not([data-fwpromo-started])'), startGroup);
         Array.prototype.forEach.call(document.querySelectorAll('.fwpromo-card:not([data-fwpromo-ready])'), startCard);
-        Array.prototype.forEach.call(document.querySelectorAll('.fwpromo-card[data-fwpromo-ready]:not([data-fwpromo-fit])'), watch);
+        Array.prototype.forEach.call(document.querySelectorAll('.fwpromo-card[data-fwpromo-ready]'), watch);
         // an item an older copy showed first
         Array.prototype.forEach.call(document.querySelectorAll('[data-fwpromo-ready]'), watchTexts);
         // demo: an older copy that came first knows no session hiding and may have shown a card hidden this session
@@ -338,10 +339,16 @@
     document.addEventListener('click', function (event) {
         var button = event.target && event.target.closest ? event.target.closest(CLOSE) : null;
         var item = button ? button.closest(ITEM) : null;
-        // an older copy (version 3 also listens in the capture phase) may have removed the item already
-        if (!item || !document.documentElement.contains(item)
-            || !(item.closest(GROUP) || item.classList.contains('fwpromo-card'))
-        ) {
+        if (!item) {
+            return;
+        }
+        // an older copy (from version 3 on they listen in the capture phase, too) may have removed the item already and shown
+        // the next one, but knows no short text (up to version 5) and no very narrow card
+        if (!document.documentElement.contains(item)) {
+            prepare();
+            return;
+        }
+        if (!(item.closest(GROUP) || item.classList.contains('fwpromo-card'))) {
             return;
         }
         event.preventDefault();
