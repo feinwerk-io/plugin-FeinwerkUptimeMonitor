@@ -101,8 +101,10 @@ final class ScreenProps
             // results checked from outside (another plugin, through ExternalResults): null without such a plugin
             'external' => self::external($sources, $idSite, $variant),
             // asking for the status may make that plugin fetch new results, so the page and the widgets ask for it first
-            // (vue/src/api.ts outsideFirst): for everyone, also while it delivers nothing; not before it ever did
-            'outsideFetches' => $variant !== 'admin' && array_filter(array_column($sources, 'reachedAt')) !== [],
+            // (vue/src/api.ts outsideFirst): for everyone, also while it delivers nothing; not before it ever reached its
+            // service, which named its addresses then (when that was is not known after this Matomo's clock was ahead)
+            'outsideFetches' => $variant !== 'admin' && array_filter($sources, static fn(array $source): bool =>
+                $source['reachedAt'] !== null || $source['firstAddresses'] !== []) !== [],
             // the feedback row: under the uptime page only, never in dashboard widgets or Widgetize embeds
             // not for anonymous viewers of a public page: their vote would be refused
             'feedback' => $ownPage && !Piwik::isUserIsAnonymous() ? self::feedback() : null,

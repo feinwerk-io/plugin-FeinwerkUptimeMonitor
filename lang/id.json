@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Pasang Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Aktifkan Feinwerk Connector",
         "ConnectorInstallerOpen": "Buka Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Seperti pada setiap pemasangan pengaya, Matomo meminta kata sandi Anda terlebih dahulu jika Anda belum memasukkannya baru-baru ini.",
+        "ConnectorInstallerPasswordNote": "Matomo meminta kata sandi Anda terlebih dahulu jika Anda belum memasukkannya baru-baru ini.",
         "ConnectorInstallerPhp": "Feinwerk Connector memerlukan PHP %s atau yang lebih baru. Setelah server Anda menggunakan versi tersebut, Anda dapat memasang konektor di sini.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

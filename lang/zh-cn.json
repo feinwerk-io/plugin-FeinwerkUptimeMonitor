@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "安装 Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "启用 Feinwerk Connector",
         "ConnectorInstallerOpen": "打开 Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "与安装其他插件时一样，如果最近没有输入过密码，Matomo 会先要求您输入。",
+        "ConnectorInstallerPasswordNote": "如果最近没有输入过密码，Matomo 会先要求您输入。",
         "ConnectorInstallerPhp": "Feinwerk Connector 需要 PHP %s 或更高版本。服务器满足此要求后，您即可在此处安装。",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

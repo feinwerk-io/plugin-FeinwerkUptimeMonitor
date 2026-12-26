@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Feinwerk Connector telepítése",
         "ConnectorInstallerMenuActivate": "Feinwerk Connector bekapcsolása",
         "ConnectorInstallerOpen": "Feinwerk Connector megnyitása",
-        "ConnectorInstallerPasswordNote": "Mint minden bővítmény telepítésekor, a Matomo előbb elkéri az Ön jelszavát, ha a közelmúltban nem adta meg.",
+        "ConnectorInstallerPasswordNote": "A Matomo előbb elkéri az Ön jelszavát, ha a közelmúltban nem adta meg.",
         "ConnectorInstallerPhp": "A Feinwerk Connector működéséhez PHP %s vagy újabb verzió szükséges. Amint a szerverén ilyen verzió fut, itt telepítheti a bővítményt.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

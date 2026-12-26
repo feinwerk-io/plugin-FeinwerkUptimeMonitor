@@ -9,9 +9,9 @@
 export const NARROW_PX = 600;
 
 /**
- * below this width (px) the "Uptime: Matomo" widget shows its key figures as rows, like Matomo's
- * sparkline rows (a dashboard column of a third or a quarter), so its strip and addresses show
- * without scrolling
+ * below this width (px) the widgets "Uptime: Matomo" and "Uptime: Website" show their key figures
+ * as rows (a dashboard column of a third or a quarter), so their strip and addresses show without
+ * scrolling
  */
 export const ROWS_PX = 400;
 

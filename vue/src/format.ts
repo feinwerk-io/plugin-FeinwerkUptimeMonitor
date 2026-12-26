@@ -118,7 +118,8 @@ export function percent(value: number | null, language: string, digits = 2): str
  * measured period never looks unmeasured.
  */
 export function sharePercent(value: number, language: string): string {
-  return value > 0 && value < 0.5 ? `< ${percent(1, language, 0)}` : percent(value, language, 0);
+  return value > 0 && value < 0.5 ? `<\u00a0${percent(1, language, 0)}`
+    : percent(value, language, 0);
 }
 
 function wholeNumber(value: number, language: string): string {
@@ -131,23 +132,24 @@ function countOf(count: number, most: number, language: string): string {
     wholeNumber(count, language), wholeNumber(most, language)) : wholeNumber(count, language);
 }
 
-/** "1 check", "1,440 checks", "24 to 25 checks" */
-export function checkCount(count: number, language: string, most = count): string {
-  return most === 1 && count === 1 ? translate('FeinwerkUptimeMonitor_UiCheckCountOne')
-    : translate('FeinwerkUptimeMonitor_UiCheckCountMany', countOf(count, most, language));
-}
-
-/** "24 checks, about one per hour" */
-export function checksHourly(count: number, language: string, most = count): string {
-  return translate('FeinwerkUptimeMonitor_UiChecksHourly', countOf(count, most, language));
-}
-
 /**
  * A number stays with its unit: a no-break space after a digit ("30 min", "1 h 30 min" breaks only
  * between the units, "4 MB")
  */
 export function keepUnits(text: string): string {
   return text.replace(/(\d) (?=\S)/g, '$1\u00a0');
+}
+
+/** "1 check", "1,440 checks", "24 to 25 checks", each number on one line with its word */
+export function checkCount(count: number, language: string, most = count): string {
+  return keepUnits(most === 1 && count === 1 ? translate('FeinwerkUptimeMonitor_UiCheckCountOne')
+    : translate('FeinwerkUptimeMonitor_UiCheckCountMany', countOf(count, most, language)));
+}
+
+/** "24 checks, about one per hour" */
+export function checksHourly(count: number, language: string, most = count): string {
+  return keepUnits(translate('FeinwerkUptimeMonitor_UiChecksHourly',
+    countOf(count, most, language)));
 }
 
 /**

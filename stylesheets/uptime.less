@@ -172,13 +172,13 @@
     dd.is-warning { color: var(--fwum-warn); }
     dd.is-critical, dd.is-expired { color: var(--fwum-down); }
   }
-  // the "Uptime: Matomo" widget in a narrow column (below 400 px of its own width, vue/src/narrow.ts ROWS_PX): one row
-  // per figure like Matomo's sparkline rows: the value with its words flowing after and under it, at one left edge, and
-  // the tracker's sparkline at the right end of its row
+  // the widgets with two uptimes, or in a narrow column (below 400 px of their own width, vue/src/narrow.ts ROWS_PX): one
+  // row per figure: the value with its words flowing after and under it, at one left edge, and the tracker's sparkline
+  // right after its words, in a narrow column at the right end of its row
   .fwum-figrows {
     list-style: none; margin: 2px 0 8px; padding: 0; line-height: 1.35;
     li { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 2px; }
-    .fwum-figrows__text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .fwum-figrows__text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
     .fwum-figrows__value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .fwum-figrows__value.is-warning { color: var(--fwum-warn); }
     .fwum-figrows__value.is-critical, .fwum-figrows__value.is-expired { color: var(--fwum-down); }
@@ -277,6 +277,7 @@
     .fwum-strips__name { flex: none; padding-top: 0; }
     // phones: the figures in a fixed grid of two columns, not one under the other
     .fwum-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(8em, 1fr)); gap: 8px 16px; }
+    .fwum-figrows .fwum-figrows__text { flex-grow: 1; }
     // phones: name and uptime on one line above the strip
     .fwum-strips--page { display: block; }
     .fwum-strips--page .fwum-strips__row--page {
@@ -668,6 +669,8 @@
     // beside the start while it fits, else under it, where a long one wraps
     .fwum-outages__length { margin-left: auto; color: @fwum-text-light; }
     .fwum-outages__what, .fwum-outages__cause { display: block; overflow-wrap: break-word; }
+    // one of several addresses: on a line of its own where it does not fit beside the one before
+    .fwum-outages__address { display: inline-block; max-width: 100%; }
     .fwum-outages__cause { color: @fwum-text-light; > span + span { margin-left: 8px; } }
   }
 

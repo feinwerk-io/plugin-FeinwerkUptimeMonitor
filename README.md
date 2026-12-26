@@ -126,7 +126,9 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   Enter in a field save one address alone and keep the panel open, so you can add several in a row.
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
   first and, when something is down, only what failed, with a link to the uptime page. In a narrow dashboard column
-  (below about 400 pixels) "Uptime: Matomo" shows its key figures as short rows, like Matomo's sparkline rows.
+  (below about 400 pixels), and wherever there are two uptimes (once checks from outside have stopped), they show one
+  row per value. The certificate is the one that runs out first; where the addresses have different ones, the row names
+  its address.
 - **Administration > Diagnostic > Uptime Monitor** (super users): all websites in one list (on phones one block per
   website), Matomo first, the soonest certificate in the warning or critical colour as on the uptime page, and checks
   and alerts as status rows: whether a system cron runs the checks (else the cron line to copy) and whether alerts go
@@ -382,8 +384,9 @@ plugin that delivers them sends alerts itself (`alerts`) and until when somebody
 without a pause), `null` while none delivers them. `outsideActive` of `getStatus`
 says for everyone whether such results count now, and `outsideResultsAt` when the latest of them had arrived that this
 answer knows (`null` while none count); while none count, `outsideLastAt` names when an address of the website was last
-checked from outside, or when the latest results came, once the plugin that delivers them ended its checks. Asking for the status can make that plugin fetch new results: when two answers
-differ there, ask again for what was read meanwhile. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
+checked from outside, or when the latest results came, once the plugin that delivers them ended its checks (once that plugin
+is gone, the end of the latest hour measured from outside). Asking for the status can make that plugin fetch new results: when
+two answers differ there, ask again for what was read meanwhile. An outage that is open when the checks stop sending (notes `internet_off`, `php_disabled` or
 `needs_intl`) ends at its last failed check in `getIncidents`, not at the time of a check that sent nothing.
 An outage from outside that is still open when the checks of its address from there end has `openAtEnd`: it ends at the
 latest of them in `getIncidents`, but nobody saw it end, so it lasted at least `durationSeconds`.

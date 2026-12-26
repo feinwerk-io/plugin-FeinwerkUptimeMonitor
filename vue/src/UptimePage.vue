@@ -299,9 +299,9 @@
           :href="cronUrl"
         >{{ cronHint.link }}</a>{{ cronHint.after }}</p>
 
-        <!-- the "Uptime: Matomo" widget in a narrow column: one row per figure, like Matomo's
-             sparkline rows: the value in bold with its words flowing after and under it, all at
-             one left edge; the tracker's sparkline at the right end of its row -->
+        <!-- the widgets with two uptimes, or in a narrow column: one row per figure: the value in
+             bold with its words flowing after and under it, all at one left edge; the tracker's
+             sparkline right after its words, in a narrow column at the right end of its row -->
         <ul
           v-if="figures.length && figureRows"
           class="fwum-figrows"
@@ -323,11 +323,14 @@
               v-if="sideParts(figure.side)[1]"
               class="fwum-strips__until"
             >{{ sideParts(figure.side)[1] }}</span></span><span
-              v-if="figure.sub && figure.key !== 'cert' && subSeen(figure)"
+              v-if="rowSub(figure).length"
               class="fwum-muted"
               :title="figure.subTitle || undefined"
               :aria-hidden="figure.measured !== null ? 'true' : undefined"
-            >{{ marks.comma }}{{ figure.sub }}</span><span
+            >{{ marks.comma }}<template
+              v-for="(part, p) in rowSub(figure)"
+              :key="p"
+            >{{ part }}<wbr></template></span><span
               v-if="figure.measured !== null"
               class="fwum-sr"
             >{{ marks.comma }}{{ figure.title }}</span><span
@@ -366,8 +369,7 @@
               :class="figure.level ? `is-${figure.level}` : undefined"
               :title="figure.measured !== null ? figure.title : undefined"
             >{{ figure.value }}</dd>
-            <!-- the widgets' uptime is the lower side's; from outside, it says so; both, each with
-                 its side, once the checks from outside have stopped -->
+            <!-- the widgets' uptime is the lower side's; from outside, it says so -->
             <dd
               v-if="figure.side"
               class="fwum-figures__sub fwum-figures__side"
@@ -1266,18 +1268,24 @@ interface Figure {
   note?: LimitNote | null;
   /** the time sub stands for, as its tooltip ("7:33 PM to 8:33 PM") */
   subTitle?: string;
+  /** an uptime figure's sub in a row: without "about one per hour", which its tooltip has */
+  brief?: string;
+  /** the certificate is that of all addresses: a row leaves its host out */
+  shared?: boolean;
 }
 
 /**
  * an uptime figure: its text and the number behind it. sub: "measured 97% of the time"; with few
  * checks (counted) "24 checks, about one per hour", with the share only where it matters. shown:
- * sub is seen, else only heard; title: the tooltip, always with that share, and since when where
- * the measuring began inside the period. missed: the share where it matters, else ''. start: that
- * beginning (ms), else 0; sided: the side's name says it already ("from outside, Nov 24 to 26")
+ * sub is seen, else only heard; brief: sub in a widget's row, without the rhythm; title: the
+ * tooltip, always with that share, and since when where the measuring began inside the period.
+ * missed: the share where it matters, else ''. start: that beginning (ms), else 0; sided: the
+ * side's name says it already ("from outside, Nov 24 to 26")
  */
 interface Uptime {
   value: string;
   sub: string;
+  brief: string;
   shown: boolean;
   counted: boolean;
   title: string;
@@ -1484,7 +1492,7 @@ export default defineComponent({
       refocus: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
       narrow: false,
-      /** narrower than ROWS_PX: the Matomo widget's figures as rows */
+      /** narrower than ROWS_PX: a widget's figures as rows */
       slim: false,
       /** narrower than TIGHT_PX: each side's values under its name (is-tight) */
       tight: false,
@@ -2311,17 +2319,11 @@ export default defineComponent({
           key: 'cert',
           label: translate('FeinwerkUptimeMonitor_UiCertificate'),
           value: soonest.cert,
-          sub: this.certFigureSub(withCert, soonest),
+          ...this.certFigureSub(withCert, soonest),
           level: soonest.certLevel,
           measured: null,
           side: '',
         });
-      }
-      // two uptimes, the tracker and a certificate beside each other in a widget: its short name
-      // stays on one line, so all four values do
-      if (!this.isPage && out.length > 3) {
-        return out.map((figure) => (figure.key === 'tracker' && figure.value
-          ? { ...figure, label: translate('FeinwerkUptimeMonitor_UiTrackerRow') } : figure));
       }
       return out;
     },
@@ -2520,15 +2522,19 @@ export default defineComponent({
     trackerLimitText(): string {
       return milliseconds(this.trackerLimit, this.config.language);
     },
-    /** the Matomo widget in a column narrower than ROWS_PX shows its figures as rows */
+    /**
+     * a widget shows its figures as rows: in a column narrower than ROWS_PX, and at every width
+     * once there are two uptimes, whose words do not fit side by side
+     */
     figureRows(): boolean {
-      return this.config.variant === 'matomo' && this.slim;
+      return !this.isPage
+        && (this.slim || this.figures.some((figure) => figure.key.endsWith('-outside')));
     },
     /** the rows' order: the uptime, the tracker, the certificate */
     rowFigures(): Figure[] {
       return this.figures;
     },
-    /** the tracker row has its sparkline, at the right end */
+    /** the tracker row has its sparkline */
     rowSpark(): boolean {
       return this.figures.some((f) => f.key === 'tracker') && this.sparkValues.length > 1;
     },
@@ -3167,7 +3173,7 @@ export default defineComponent({
      * before the period
      */
     measuredWords(measured: number, since = '', seconds = 0, checks = 0, targets = 1):
-      Pick<Uptime, 'sub' | 'shown' | 'counted' | 'title' | 'missed' | 'hourly' | 'checks'> {
+      Pick<Uptime, 'sub' | 'brief' | 'shown' | 'counted' | 'title' | 'missed' | 'hourly' | 'checks'> {
       const { language } = this.config;
       const words = (share: number) => translate('FeinwerkUptimeMonitor_UiMeasured',
         sharePercent(share, language));
@@ -3176,6 +3182,7 @@ export default defineComponent({
       if (!fewChecks(seconds, targets, checks)) {
         return {
           sub: words(measured),
+          brief: words(measured),
           shown: matters,
           counted: false,
           title: joined(words(measured), since),
@@ -3185,9 +3192,11 @@ export default defineComponent({
         };
       }
       const hourly = !matters && hourlyChecks(seconds, targets, checks);
-      const count = hourly ? checksHourly(checks, language) : checkCount(checks, language);
+      const number = checkCount(checks, language);
+      const count = hourly ? checksHourly(checks, language) : number;
       return {
         sub: matters ? joined(count, missed) : count,
+        brief: matters ? joined(number, missed) : number,
         shown: true,
         counted: true,
         title: joined(count, words(measured), since),
@@ -4616,6 +4625,17 @@ export default defineComponent({
           : figure.label}`,
       };
     },
+    /**
+     * What a row says after its value besides the side, in pieces that may wrap. The soonest
+     * certificate names its address where the others have another one: the list below may show
+     * only what is down
+     */
+    rowSub(figure: Figure): string[] {
+      if (!figure.sub || !this.subSeen(figure) || figure.shared) {
+        return [];
+      }
+      return figure.key === 'cert' ? breakParts(figure.sub) : [figure.brief ?? figure.sub];
+    },
     /** one strip's HourStrip (a row, or a pair's strip on a narrow page) */
     stripProps(strip: Strip): StripProps {
       return {
@@ -4668,13 +4688,15 @@ export default defineComponent({
      * and every one of them has that host (viewers get Matomo's addresses without their URLs, so no
      * host names them all), else the address whose certificate expires first
      */
-    certFigureSub(withCert: Row[], soonest: Row): string {
+    certFigureSub(withCert: Row[], soonest: Row): { sub: string; shared: boolean } {
       const shared = withCert.every((r) => r.certDays === soonest.certDays
         && r.certLevel === soonest.certLevel);
       if (shared) {
-        return withCert.every((r) => r.host === soonest.host) ? soonest.host : '';
+        return { sub: withCert.every((r) => r.host === soonest.host) ? soonest.host : '', shared };
       }
-      return this.isPage ? (this.labels[soonest.key] || soonest.label) : soonest.label;
+      return {
+        sub: this.isPage ? (this.labels[soonest.key] || soonest.label) : soonest.label, shared,
+      };
     },
     /**
      * A group's answer: not reachable only when nothing answered; a partial failure is counted
@@ -4852,6 +4874,7 @@ export default defineComponent({
       return {
         ...uptime,
         sub: uptime.shown ? joined(since, uptime.sub) : since,
+        brief: uptime.shown ? joined(since, uptime.brief) : since,
         shown: true,
       };
     },

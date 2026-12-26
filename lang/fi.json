@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Asenna Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Ota Feinwerk Connector käyttöön",
         "ConnectorInstallerOpen": "Avaa Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Matomo kysyy ensin salasanaasi kuten aina lisäosia asennettaessa, ellet ole antanut sitä äskettäin.",
+        "ConnectorInstallerPasswordNote": "Matomo kysyy ensin salasanaasi, ellet ole antanut sitä äskettäin.",
         "ConnectorInstallerPhp": "Feinwerk Connector vaatii PHP-version %s tai uudemman. Kun palvelimellasi on sopiva versio, voit asentaa Feinwerk Connectorin tällä sivulla.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

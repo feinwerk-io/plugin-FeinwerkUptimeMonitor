@@ -194,6 +194,14 @@ export function stripTotals(
     coveredSince += Math.min(cell.measuredSeconds, after * count);
     since += after * count;
   });
+  // where the website's hours begin at half past, an hour of UTC lies in two cells, each with its
+  // part of what was measured, also of the time before the start or after now: only the sum tells,
+  // of each cell at most its whole length (more addresses than count do not fill another cell)
+  if (timeline.cells.some((cell) => new Date(cell.time).getTime() % 3600000 !== 0)) {
+    const whole = elapsedSeconds(timeline.cells, timeline.grain, Infinity, timeline.end || '');
+    coveredSince = Math.min(since, timeline.cells.reduce((sum, cell, i) => sum
+      + Math.min(cell.measuredSeconds, whole[i] * count), 0));
+  }
   const share = (part: number, all: number) => (all > 0 ? Math.min(100, (100 * part) / all) : 0);
   // right after the first check a few minutes are most of the time: the next check still to come, a
   // browser whose clock is not the server's

@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Nainstalovat Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Aktivovat Feinwerk Connector",
         "ConnectorInstallerOpen": "Otevřít Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Stejně jako při každé instalaci pluginu se Matomo nejprve zeptá na vaše heslo, pokud jste ho v poslední době nezadali.",
+        "ConnectorInstallerPasswordNote": "Matomo se nejprve zeptá na vaše heslo, pokud jste ho v poslední době nezadali.",
         "ConnectorInstallerPhp": "Feinwerk Connector vyžaduje PHP ve verzi %s nebo novější. Jakmile ji bude váš server používat, můžete Feinwerk Connector nainstalovat zde.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

@@ -124,7 +124,10 @@ class API extends \Piwik\Plugin\API
      *               checked from outside; what was measured until then stays in getUptime, getTimeline and getIncidents,
      *               and nothing is known from there after it. Once the other plugin ended its checks, for example after its
      *               license ended: when its latest results of any website had come, which can be later than the last
-     *               check. null while outsideActive is true, and when neither is known),
+     *               check. Once that plugin is gone too: the end of the latest hour in which an address of this website was
+     *               measured from outside, as far as it was measured (where the checks from outside began in that very
+     *               hour: its end, or now while it runs). null while outsideActive is true, and when none of these is
+     *               known),
      *               internetFeaturesOff: bool (true while Matomo's [General] enable_internet_features = 0 and the opt-in
      *               [FeinwerkUptimeMonitor] checkWithInternetFeaturesOff = 1 is not set: no check goes out, no lookup, no
      *               request, and each target's next result is not checkable with note internet_off),

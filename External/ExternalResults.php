@@ -180,7 +180,8 @@ final class ExternalResults
      * Ends the open outages from outside of targets the source no longer checks (it stopped checking them: their
      * address cannot be checked from outside, they were switched off there, or its checks stopped): the source reports
      * no end for them. They end at $endedAt, or at the target's latest result (setLatest(); without one, as after a
-     * changed address, the end of its last measured hour, writeHours()) where that is older: nothing is known after it.
+     * changed address, the end of its last measured hour, writeHours(), and without such an hour the outage's start)
+     * where that is older: nothing is known after it.
      * Their latest state from outside goes too, so they no longer read down (or reachable) from outside; a not_checkable
      * state stays (the source's note that it cannot check the address, written before this call). Nobody saw these
      * outages end: they are marked as still open at their end (openAtEnd of getIncidents), the screens say "at least".

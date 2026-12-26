@@ -66,9 +66,12 @@
         </span>
         <span class="fwum-outages__what"><span class="fwum-sr">{{
           translate('FeinwerkUptimeMonitor_UiWhat') }}: </span><template
-          v-for="(part, p) in breakParts(what(row))"
+          v-for="(piece, n) in pieces(row)"
+          :key="n"
+        ><span class="fwum-outages__address">{{ piece.before }}<template
+          v-for="(part, p) in breakParts(piece.text)"
           :key="p"
-        >{{ part }}<wbr></template></span>
+        >{{ part }}<wbr></template></span>{{ piece.space }}</template></span>
         <ProLine
           v-if="row.key === proKey"
           class="fwum-outages__pro fwum-muted"
@@ -214,7 +217,7 @@
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import {
-  breakParts, causeText, dateTime, dayKey, duration, hourOf, listOf, marks,
+  breakParts, causeText, dateTime, dayKey, duration, hourOf, listOf, listParts, marks,
 } from './format';
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
@@ -328,14 +331,44 @@ export default defineComponent({
       if (row.type === 'gap') {
         return translate('FeinwerkUptimeMonitor_UiGap');
       }
-      const targets = row.incidents
+      const names = listOf(this.namesOf(row), this.language);
+      return row.group === 'matomo'
+        ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', names) : names;
+    },
+    /** the names of the row's addresses, each once */
+    namesOf(row: OutageRow): string[] {
+      return row.incidents
         .map((i) => ({ key: i.targetKey || '', kind: i.kind || '' }))
         .filter((t, n, all) => all.findIndex((o) => o.key === t.key) === n)
         .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
-          || a.key.localeCompare(b.key));
-      const names = listOf(targets.map((t) => this.names[t.key] || t.key), this.language);
-      return row.group === 'matomo'
-        ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', names) : names;
+          || a.key.localeCompare(b.key))
+        .map((t) => this.names[t.key] || t.key);
+    },
+    /**
+     * what() for a narrow page, in pieces that begin on a line of their own where they do not fit
+     * beside the one before (uptime.less): each address of a website with the comma after it and
+     * the "and" before it. Matomo's addresses have short names: one piece
+     */
+    pieces(row: OutageRow): { before: string; text: string; space: string }[] {
+      if (row.type === 'gap' || row.group === 'matomo') {
+        return [{ before: '', text: this.what(row), space: '' }];
+      }
+      const out: { before: string; text: string; space: string }[] = [];
+      let before = '';
+      listParts(this.namesOf(row), this.language).forEach(({ index, text }) => {
+        if (index >= 0) {
+          out.push({ before, text, space: '' });
+          before = '';
+          return;
+        }
+        // what stands between two addresses, ", " or ", and ": the comma, and the word
+        const word = text.search(/[^\s,\u3001\uff0c\u060c]/);
+        const mark = word < 0 ? text : text.slice(0, word);
+        before = word < 0 ? '' : text.slice(word);
+        out[out.length - 1].text += mark.trim();
+        out[out.length - 1].space = /\s/.test(mark) ? ' ' : '';
+      });
+      return out;
     },
     /** start and end of the outage the row's button counts as reachable, not of the whole row */
     offered(row: OutageRow): { start: string; end: string } {

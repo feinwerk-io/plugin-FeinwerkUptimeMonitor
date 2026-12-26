@@ -105,7 +105,8 @@ final class IncidentStore
      * outside is marked as open at its end (open_at_end): its checks ended, nobody saw the outage end; upsert() takes the
      * mark away with a reported end. It ends at the latest result from outside where that is older than $at: nothing is
      * known after it. So call this before the states go (StateStore::forget()). Where the state went before (an address
-     * changed while its source delivered), it ends with the time its last hour row from outside measured.
+     * changed while its source delivered), it ends with the time its last hour row from outside measured, without such an
+     * hour (they are kept 90 days) at its start.
      *
      * @param int[] $idTargets
      * @param string $at Y-m-d H:i:s UTC
@@ -122,11 +123,12 @@ final class IncidentStore
             . ' WHERE h.idtarget = i.idtarget AND h.source = i.source AND i.source = ? AND h.measured_seconds > 0 ORDER BY h.hour DESC LIMIT 1';
         Db::query(
             'UPDATE ' . self::table() . ' i LEFT JOIN ' . Schema::table(Schema::STATE) . ' s ON s.idtarget = i.idtarget AND s.source = i.source AND i.source = ?'
-            . ' SET i.ended_at = GREATEST(i.started_at, LEAST(CAST(? AS DATETIME), COALESCE(s.checked_at, (' . $lastHour . '), CAST(? AS DATETIME))))'
+            . ' SET i.ended_at = GREATEST(i.started_at, LEAST(CAST(? AS DATETIME), COALESCE(s.checked_at, (' . $lastHour . '),'
+            . ' IF(i.source = ?, i.started_at, CAST(? AS DATETIME)))))'
             . ($marked ? ', i.open_at_end = IF(i.source = ?, 1, i.open_at_end)' : '')
             . ' WHERE i.ended_at IS NULL AND i.idtarget IN (' . Sql::placeholders($idTargets) . ')'
             . ($source !== null ? ' AND i.source = ?' : ''),
-            array_merge([StateStore::EXTERNAL, $at, StateStore::EXTERNAL, $at], $marked ? [StateStore::EXTERNAL] : [], $idTargets, $source !== null ? [$source] : [])
+            array_merge([StateStore::EXTERNAL, $at, StateStore::EXTERNAL, StateStore::EXTERNAL, $at], $marked ? [StateStore::EXTERNAL] : [], $idTargets, $source !== null ? [$source] : [])
         );
     }
 

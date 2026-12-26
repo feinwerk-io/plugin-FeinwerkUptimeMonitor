@@ -3,7 +3,8 @@
    Marketplace installer, then activate), activate (one button), console (files there, plugin administration off: the
    command), manual, php, wordpress (instructions, no button).
    installerError: Matomo's reason after a failed click (raw only where Matomo marks it as HTML). Matomo's own card and
-   button classes, so light and dark follow Matomo. The status region (fwci__status) is filled by
+   button classes, so light and dark follow Matomo; its copy button on the command. The script puts the focus on the box
+   of the message; the role stands inside it, because some screen readers skip a focused alert. The status region (fwci__status) is filled by
    javascripts/connectorinstaller.js after the click, for screen readers. #}
 {% extends 'admin.twig' %}
 
@@ -16,12 +17,12 @@
         <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerIntro'|translate }}</p>
 
         {% if installerClickAgain %}
-            <div class="alert alert-info fwci__again" role="status">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerClickAgain'|translate }}</div>
+            <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerClickAgain'|translate }}</div></div>
         {% endif %}
         {% if installerError %}
-            <div class="alert alert-danger fwci__error">
+            <div class="alert alert-danger fwci__error"><div role="alert">
                 {% if installerError.html %}{{ installerError.message|raw }}{% else %}{{ installerError.message }}{% endif %}
-            </div>
+            </div></div>
         {% endif %}
 
         {% if installerState == 'install' or installerState == 'activate' %}
@@ -40,7 +41,7 @@
             <p class="fwci__note">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerPasswordNote'|translate }}</p>
         {% elseif installerState == 'console' %}
             <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerConsole'|translate }}</p>
-            <pre class="fwci__command"><code>{{ installerConsoleCommand }}</code></pre>
+            <div class="fwci__command"><pre vue-directive="CoreHome.CopyToClipboard"><code>{{ installerConsoleCommand }}</code></pre></div>
         {% elseif installerState == 'wordpress' %}
             <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerWordPress'|translate }}</p>
             {% if installerWordPressUrl %}
@@ -52,14 +53,15 @@
             <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManual'|translate }}</p>
             <ol class="fwci__steps">
                 <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep1'|translate }}
-                    <a href="{{ installerLinks.marketplace }}" target="_blank" rel="noopener">plugins.matomo.org</a>,
+                    <a href="{{ installerLinks.marketplace }}" target="_blank" rel="noopener">plugins.matomo.org</a>
+                    {{ 'General_Or'|translate }}
                     <a href="{{ installerLinks.download }}" target="_blank" rel="noopener">plugins.feinwerk.io</a></li>
                 <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep2'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</li>
                 {% if installerPluginsAdmin %}
                 <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep3'|translate }}</li>
                 {% else %}
                 <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep3Console'|translate }}
-                    <code>{{ installerConsoleCommand }}</code></li>
+                    <div class="fwci__command"><pre vue-directive="CoreHome.CopyToClipboard"><code>{{ installerConsoleCommand }}</code></pre></div></li>
                 {% endif %}
             </ol>
         {% else %}

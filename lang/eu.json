@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Instalatu Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Aktibatu Feinwerk Connector",
         "ConnectorInstallerOpen": "Ireki Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Plugin bat instalatzen den guztietan bezala, Matomok lehenik pasahitza eskatuko dizu, duela gutxi idatzi ez baduzu.",
+        "ConnectorInstallerPasswordNote": "Matomok lehenik pasahitza eskatuko dizu, duela gutxi idatzi ez baduzu.",
         "ConnectorInstallerPhp": "Feinwerk Connector pluginak PHP %s edo berriagoa behar du. Zure zerbitzariak bertsio hori duenean, hemen instalatu ahal izango duzu konektorea.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

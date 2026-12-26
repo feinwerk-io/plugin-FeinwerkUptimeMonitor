@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Feinwerk Connector eklentisini kur",
         "ConnectorInstallerMenuActivate": "Feinwerk Connector eklentisini etkinleştir",
         "ConnectorInstallerOpen": "Feinwerk Connector eklentisini aç",
-        "ConnectorInstallerPasswordNote": "Her eklenti kurulumunda olduğu gibi, yakın zamanda girmediyseniz Matomo önce parolanızı sorar.",
+        "ConnectorInstallerPasswordNote": "Yakın zamanda girmediyseniz Matomo önce parolanızı sorar.",
         "ConnectorInstallerPhp": "Feinwerk Connector için PHP %s ya da daha yeni bir sürüm gerekir. Sunucunuz bu sürümü kullanmaya başladığında eklentiyi buradan kurabilirsiniz.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

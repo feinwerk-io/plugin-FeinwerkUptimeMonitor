@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Installer Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Aktiver Feinwerk Connector",
         "ConnectorInstallerOpen": "Åbn Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Som ved enhver plugininstallation beder Matomo først om din adgangskode, hvis du ikke har indtastet den for nylig.",
+        "ConnectorInstallerPasswordNote": "Matomo beder først om din adgangskode, hvis du ikke har indtastet den for nylig.",
         "ConnectorInstallerPhp": "Feinwerk Connector kræver PHP %s eller nyere. Når din server opfylder kravet, kan du installere connectoren her.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

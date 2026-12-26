@@ -54,7 +54,7 @@
         "ConnectorInstallerMenu": "Cài Feinwerk Connector",
         "ConnectorInstallerMenuActivate": "Kích hoạt Feinwerk Connector",
         "ConnectorInstallerOpen": "Mở Feinwerk Connector",
-        "ConnectorInstallerPasswordNote": "Cũng như mỗi lần cài đặt plugin, Matomo sẽ yêu cầu bạn nhập mật khẩu trước nếu gần đây bạn chưa nhập.",
+        "ConnectorInstallerPasswordNote": "Matomo sẽ yêu cầu bạn nhập mật khẩu trước nếu gần đây bạn chưa nhập.",
         "ConnectorInstallerPhp": "Feinwerk Connector cần PHP %s trở lên. Khi máy chủ đã chạy phiên bản phù hợp, bạn có thể cài đặt trình kết nối tại đây.",
         "ConnectorInstallerSection": "Feinwerk Plugins",
         "ConnectorInstallerTitle": "Feinwerk Connector",

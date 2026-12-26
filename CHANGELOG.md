@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.23.0
+
+- The dashboard widgets "Uptime: Matomo" and "Uptime: Website" show one line per value as soon as there are two uptimes, from the
+  Matomo server and from outside, instead of up to four narrow columns side by side. In a narrow dashboard column (below about 400
+  pixels) "Uptime: Website" always does so, as "Uptime: Matomo" already did. Where the addresses have different certificates, the
+  line of the certificate that runs out first names its address. With few checks, the line of the uptime says only how many ("10
+  checks"); "about one per hour" is in its tooltip. In a wide widget the tracker's sparkline stands right after its words.
+- Administration > Feinwerk Plugins, the page that installs Feinwerk Connector: when the installation fails, the message about it has
+  the focus, so that screen readers read it out. The console command has Matomo's copy button and wraps on phones, and the
+  two downloads are named as alternatives ("or").
+- Visitors > Uptime and the dashboard widgets: after Uptime Monitor Pro was deactivated or removed, a gap at the end of an
+  earlier period is a gap in its measured share, too, no longer read as the end of the checks from outside. "from outside
+  until ..." usually names the minute then, as the list of outages does (`outsideLastAt` of `getStatus`, for 90 days).
+- Visitors > Uptime on phones: in the list of outages, each of several long addresses begins on a line of its own.
+- Visitors > Uptime and the dashboard widgets, websites in time zones with half hours, such as India: a short time measured from
+  outside, such as twenty minutes, names its whole measured share. Until now it could be half of it.
+- An outage seen from outside of whose address nothing else measured from outside is left ends at its start when the checks of
+  that address end, instead of lasting until that moment.
+
 ## 5.22.0
 
 - Administration > Diagnostic > Uptime Monitor: with Uptime Monitor Pro, "Checks and alerts" always begins with what needs

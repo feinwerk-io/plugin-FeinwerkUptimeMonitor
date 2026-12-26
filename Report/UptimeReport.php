@@ -66,6 +66,8 @@ final class UptimeReport
     private array $sources = [];
     /** the latest check from outside that status() left out because its source stopped (UTC) */
     private ?string $outsideLast = null;
+    /** @var int[] the targets status() was asked for */
+    private array $asked = [];
 
     public function __construct(private ?\Closure $now = null)
     {
@@ -93,7 +95,9 @@ final class UptimeReport
     /**
      * When one of the targets status() was asked for was last checked from outside, once those results count no longer
      * (ISO 8601 UTC). A source that ended its checks of all addresses took their states with it (endOutages()): then
-     * when its latest results came. null while they count and when neither is known. Ask after status().
+     * when its latest results came, and once the source is gone too the end of the latest hour measured from outside, as
+     * far as it was measured (where the checks from outside began in that very hour: its end, or now while it runs), as
+     * IncidentStore::closeOpen() ends an outage. null while they count and when none is known. Ask after status().
      */
     public function outsideLastAt(): ?string
     {
@@ -102,6 +106,10 @@ final class UptimeReport
         }
         $last = $this->outsideLast !== null ? (int) strtotime($this->outsideLast . ' UTC')
             : max([0, ...array_map(static fn(array $source): int => (int) strtotime((string) $source['resultsAt']), $this->sources)]);
+        if ($last <= 0) {
+            $measured = (new RollupStore())->lastMeasured($this->asked, StateStore::EXTERNAL, $this->now());
+            $last = $measured !== null ? (int) strtotime($measured . ' UTC') : 0;
+        }
 
         return $last > 0 ? self::iso($last) : null;
     }
@@ -657,6 +665,7 @@ final class UptimeReport
         $staleBySource = [StateStore::EXTERNAL => max($staleAfter, ExternalResults::STALE_AFTER)];
         $outside = $this->outsideActive();
         $this->outsideLast = null;
+        $this->asked = [];
         $settings = self::settings();
         $guard = self::guard();
         $out = [];
@@ -664,6 +673,7 @@ final class UptimeReport
             if ($target->kind === Kind::PROCESSING) {
                 continue;
             }
+            $this->asked[] = $target->id;
             $external = $states[$target->id][StateStore::EXTERNAL] ?? null;
             if (!$outside && $external !== null && $external['outcome'] !== Outcome::NOT_CHECKABLE) {
                 $this->outsideLast = max($this->outsideLast, $external['checked_at']);

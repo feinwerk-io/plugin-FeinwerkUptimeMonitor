@@ -397,6 +397,39 @@ final class RollupStore
     }
 
     /**
+     * The end of the latest hour in which any of the targets was measured (UTC, "Y-m-d H:i:s"): that hour's start and what
+     * was measured of it, as IncidentStore::closeOpen() reads it; null without such an hour (they are kept 90 days). Where
+     * the measuring began in that very hour, its end: measuredSince() counts back from there.
+     * Where that source never measured, as on most installations for results from outside, it reads few rows: the day
+     * rows name the day from which the hours are read. A day has its row once it is over and summed, so without one
+     * only the hours of yesterday and today are read.
+     *
+     * @param int[] $idTargets
+     * @param string $source local|external
+     * @param int $now unix time
+     */
+    public function lastMeasured(array $idTargets, string $source, int $now): ?string
+    {
+        if ($idTargets === []) {
+            return null;
+        }
+        $where = ' WHERE idtarget IN (' . Sql::placeholders($idTargets) . ') AND measured_seconds > 0 AND source = ? AND ';
+        $bind = array_merge(array_values($idTargets), [$source]);
+        $days = Db::fetchRow('SELECT MIN(`day`) AS `first`, MAX(`day`) AS `last` FROM ' . Schema::table(Schema::DAY) . $where . '`day` >= ?',
+            array_merge($bind, [gmdate('Y-m-d', $now - Retention::HOUR_DAYS * self::DAY)]));
+        $from = !empty($days['last']) ? substr((string) $days['last'], 0, 10) : gmdate('Y-m-d', $now - self::DAY);
+        $value = Db::fetchOne('SELECT MAX(DATE_ADD(`hour`, INTERVAL LEAST(3600, measured_seconds) SECOND)) FROM ' . Schema::table(Schema::HOUR)
+            . $where . '`hour` >= ?', array_merge($bind, [$from . ' 00:00:00']));
+        if (!$value) {
+            return null;
+        }
+        $hour = intdiv((int) strtotime($value . ' UTC') - 1, self::HOUR) * self::HOUR;
+        $began = !empty($days['first']) && $days['first'] < gmdate('Y-m-d', $hour) ? null : $this->firstMeasured($idTargets, $source);
+
+        return $began === gmdate('Y-m-d H:i:s', $hour) ? gmdate('Y-m-d H:i:s', min($hour + self::HOUR, $now)) : (string) $value;
+    }
+
+    /**
      * When the measuring of these targets began (unix time), from the start of their first hour or day (firstMeasured()):
      * the first check that measured one of them. Once the checks are deleted, and for results from outside, that hour (or
      * UTC day) less what was measured of it: a check stands for the time after it, so the time before the first is missing.
