@@ -13,17 +13,21 @@
   they disagree, one line per side, the side that sets the dot first, each named, and the
   certificate on a line of its own. An address down only from the Matomo server while the outside
   reaches it is amber. In the widgets a side that cannot check the address adds no line (the other
-  side's values, the outside's named); screen readers hear the outside's value of an agreeing line.
+  side's values, the outside's named), and once the checks from outside have stopped, the uptime
+  they measured in the period has its line where it differs, as on the page; screen readers hear
+  the outside's value of an agreeing line.
   A side line holds its values as one unit that moves under the side's name as a whole; an outside
-  without a current result adds no words, in the widgets no line; a container too large to read
-  names no side; the widgets on a past day list the lower uptime first (byUptime). An address the
-  server cannot check names its own short reason ("Not checkable: needs PHP intl"), also on a side
-  line; where the group's answer line names it for all of the group, "Not checkable" with the reason
-  in the tooltip; with results from outside where the count line names it, "Not checkable from the
-  Matomo server" in one line and "Not checkable" on a side line. A past day's address without
-  measurements says "Not measured". An address that only the outside's second address reached
-  keeps a short marker, under the outside's line where each side has one; the group's note (or the
-  widget's count line) says the rest.
+  without a current result adds no words, in the widgets no line while others have one; a container
+  too large to read names no side; the widgets on a past day list the lower uptime first (byUptime),
+  as their one figure is that side's, and once the checks from outside have stopped the server's, as
+  their two figures do.
+  An address the server cannot check names its own short reason ("Not checkable: needs PHP intl"),
+  also on a side line; where the group's answer line names it for all of the group, "Not checkable"
+  with the reason in the tooltip; with results from outside where the count line names it, "Not
+  checkable from the Matomo server" in one line and "Not checkable" on a side line. A past day's
+  address without measurements says "Not measured". An address that only the outside's second
+  address reached keeps a short marker, under the outside's line where each side has one; the
+  group's note (or the widget's count line) says the rest.
 -->
 <template>
   <ul
@@ -183,6 +187,8 @@ export default defineComponent({
     outside: { type: Boolean, default: false },
     /** a dashboard widget: a side that cannot check an address adds no line */
     widget: { type: Boolean, default: false },
+    /** the checks from outside have stopped: outside is what they measured in the period */
+    stopped: { type: Boolean, default: false },
     /** the lower uptime first where the sides differ: a widget on a past day or period */
     byUptime: { type: Boolean, default: false },
     /**
@@ -200,13 +206,14 @@ export default defineComponent({
     sideWords,
     /**
      * the row's side from outside as this list shows it: none in a widget while the outside has no
-     * current answer about the address (a green widget keeps one line)
+     * current answer about this address (a green widget keeps one line). Once its checks have
+     * stopped it has none about any: what it measured then says which address it did not reach
      */
     outsideOf(row: AddressRow): Side | null {
       if (!this.outside || !row.outside) {
         return null;
       }
-      return this.widget && !speaks(row.outside) ? null : row.outside;
+      return this.widget && !this.stopped && !speaks(row.outside) ? null : row.outside;
     },
     /** null when one line says it all, else both sides in order (sides.ts split) */
     sidesOf(row: AddressRow): Side[] | null {
@@ -214,7 +221,7 @@ export default defineComponent({
       if (!outside || this.onlyOf(row)) {
         return null;
       }
-      return split(row.server, outside, this.past, this.past || this.byUptime);
+      return split(row.server, outside, this.past, this.past || (this.byUptime && !this.stopped));
     },
     /**
      * a side line's words: the server's always; the outside's only while it has a current answer

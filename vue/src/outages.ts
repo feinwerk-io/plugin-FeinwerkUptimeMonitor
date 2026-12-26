@@ -52,6 +52,17 @@ function cutShort(i: Incident): boolean {
     && Date.parse(i.startInPeriod) + i.durationInPeriodSeconds * 1000 >= Date.parse(i.end) - 1000;
 }
 
+/** Matomo's own addresses and the website's Tag Manager containers (their file is on Matomo) */
+const MATOMO_GROUP = ['ui', 'tracker', 'js', 'container'];
+
+/** the group of an incident's address on the screens: matomo or site ('' for a gap) */
+export function groupOf(incident: Incident): string {
+  if (incident.type === 'gap') {
+    return '';
+  }
+  return MATOMO_GROUP.includes(incident.kind || '') ? 'matomo' : 'site';
+}
+
 /** the parts of the outages inside the period as merged intervals (seconds), sorted */
 function union(incidents: Incident[]): number[][] {
   const parts = incidents
@@ -78,17 +89,20 @@ function union(incidents: Incident[]): number[][] {
  * startInPeriod, durationInPeriodSeconds), and outages of several addresses that overlap or touch
  * as one outage with the length of their union. Gaps and parts of no length (an outage that only
  * touches the period) do not count; an outage of no length inside it does (inPeriod). atLeast: they
- * may have lasted longer: nobody saw the end of one of these unions (cutShort), as the list says.
+ * may have lasted longer: nobody saw the end of one of the list's rows (cutShort), which join only
+ * outages of one group: another group's outage beyond that end says nothing about it.
  */
 export function outageTotals(incidents: Incident[]):
   { count: number; seconds: number; atLeast: boolean } {
   const parts = union(incidents);
-  const ends = parts.map(([, to]) => to);
+  const outages = outagesInPeriod(incidents);
+  const ends = (group: string) => union(outages.filter((i) => groupOf(i) === group))
+    .map(([, to]) => to);
   return {
     count: parts.length,
     seconds: Math.round(parts.reduce((sum, [from, to]) => sum + to - from, 0)),
-    atLeast: outagesInPeriod(incidents).some((i) => cutShort(i)
-      && ends.includes(Date.parse(i.startInPeriod) / 1000 + i.durationInPeriodSeconds)),
+    atLeast: outages.some((i) => cutShort(i) && ends(groupOf(i))
+      .includes(Date.parse(i.startInPeriod) / 1000 + i.durationInPeriodSeconds)),
   };
 }
 
@@ -142,20 +156,17 @@ export function onlyFromOutside(incidents: Incident[]): number {
 /** the order of the addresses on the screens: Matomo's, then the website's */
 export const KIND_ORDER = ['ui', 'tracker', 'js', 'web', 'proxy', 'container'];
 
-/** Matomo's own addresses and the website's Tag Manager containers (their file is on Matomo) */
-const MATOMO_GROUP = ['ui', 'tracker', 'js', 'container'];
-
-/** the group of an incident's address on the screens: matomo or site ('' for a gap) */
-export function groupOf(incident: Incident): string {
-  if (incident.type === 'gap') {
-    return '';
-  }
-  return MATOMO_GROUP.includes(incident.kind || '') ? 'matomo' : 'site';
+/**
+ * How much of the period an address was measured (percent), 0 when it was not. The API rounds it to
+ * one decimal: a few minutes of a month read 0 there, but they have an uptime
+ */
+export function measuredShare(row: UptimeRow): number {
+  return row.uptimePercent === null ? 0 : row.coveragePercent || 0.05;
 }
 
 /** the outside measured an address in the period; group: one of that group (matomo or site) */
 export function measuredOutside(row: UptimeRow, group = ''): boolean {
-  return row.source === 'external' && row.uptimePercent !== null && row.coveragePercent > 0
+  return row.source === 'external' && measuredShare(row) > 0
     && (!group || group === (MATOMO_GROUP.includes(row.kind) ? 'matomo' : 'site'));
 }
 

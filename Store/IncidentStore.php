@@ -99,12 +99,13 @@ final class IncidentStore
 
     /**
      * Ends the open outages of targets that are no longer checked (retired, switched off, removed): their outage is
-     * over for this plugin, not ongoing for ever. With $source only that source's outages (a changed address: the server
-     * starts again, an outage from outside ends when its source reports the end). Never before an outage's start (a
-     * source whose clock is ahead of Matomo's): such an outage ends at its start. One from outside is marked as open at
-     * its end (open_at_end): its checks ended, nobody saw the outage end; upsert() takes the mark away with a reported end.
-     * It ends at the latest result from outside where that is older than $at: nothing is known after it. So call this before
-     * the states go (StateStore::forget()).
+     * over for this plugin, not ongoing for ever. With $source only that source's outages (a changed address while results
+     * from outside come in: the server starts again, an outage from outside ends when its source reports the end). Never
+     * before an outage's start (a source whose clock is ahead of Matomo's): such an outage ends at its start. One from
+     * outside is marked as open at its end (open_at_end): its checks ended, nobody saw the outage end; upsert() takes the
+     * mark away with a reported end. It ends at the latest result from outside where that is older than $at: nothing is
+     * known after it. So call this before the states go (StateStore::forget()). Where the state went before (an address
+     * changed while its source delivered), it ends with the time its last hour row from outside measured.
      *
      * @param int[] $idTargets
      * @param string $at Y-m-d H:i:s UTC
@@ -116,13 +117,16 @@ final class IncidentStore
             return;
         }
         $marked = Schema::hasOpenAtEnd();
+        // the primary key (idtarget, hour, source) leads to the one row, and only where there is no state
+        $lastHour = 'SELECT DATE_ADD(h.hour, INTERVAL LEAST(3600, h.measured_seconds) SECOND) FROM ' . Schema::table(Schema::HOUR) . ' h'
+            . ' WHERE h.idtarget = i.idtarget AND h.source = i.source AND i.source = ? AND h.measured_seconds > 0 ORDER BY h.hour DESC LIMIT 1';
         Db::query(
             'UPDATE ' . self::table() . ' i LEFT JOIN ' . Schema::table(Schema::STATE) . ' s ON s.idtarget = i.idtarget AND s.source = i.source AND i.source = ?'
-            . ' SET i.ended_at = GREATEST(i.started_at, LEAST(CAST(? AS DATETIME), COALESCE(s.checked_at, CAST(? AS DATETIME))))'
+            . ' SET i.ended_at = GREATEST(i.started_at, LEAST(CAST(? AS DATETIME), COALESCE(s.checked_at, (' . $lastHour . '), CAST(? AS DATETIME))))'
             . ($marked ? ', i.open_at_end = IF(i.source = ?, 1, i.open_at_end)' : '')
             . ' WHERE i.ended_at IS NULL AND i.idtarget IN (' . Sql::placeholders($idTargets) . ')'
             . ($source !== null ? ' AND i.source = ?' : ''),
-            array_merge([StateStore::EXTERNAL, $at, $at], $marked ? [StateStore::EXTERNAL] : [], $idTargets, $source !== null ? [$source] : [])
+            array_merge([StateStore::EXTERNAL, $at, StateStore::EXTERNAL, $at], $marked ? [StateStore::EXTERNAL] : [], $idTargets, $source !== null ? [$source] : [])
         );
     }
 
@@ -340,9 +344,9 @@ final class IncidentStore
      * has ended here (closeOpen(): switched off, retired, no longer checked by its source) is never opened again by a
      * row that still carries it open; a row with an end replaces the end set here. Accepted: an address switched off
      * and on again while its outage from outside goes on reads that outage as ended until the source reports the end,
-     * which then replaces it. Reopening rows of switched-on targets would instead let a pull that was under way while
-     * the source stopped checking an address (endOutages() after its push) open that outage for good: no later pull
-     * carries the address.
+     * which then replaces it; so does an address changed while no source delivered. Reopening rows of switched-on
+     * targets would instead let a pull that was under way while the source stopped checking an address (endOutages()
+     * after its push) open that outage for good: no later pull carries the address.
      *
      * @param array<int, array{idtarget: int, source: string, kind: string, started_at: string, ended_at: ?string, cause: ?string, detail: ?string, down_samples: int}> $rows
      */

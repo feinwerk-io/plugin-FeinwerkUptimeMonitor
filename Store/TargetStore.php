@@ -207,13 +207,30 @@ final class TargetStore
             }
         }
         $this->retireRows($retire, $now);
-        // a new address starts without the old one's state and certificate date; an outage from outside ends when its
-        // source checked the new address
-        (new StateStore())->forget($changed);
-        (new IncidentStore())->closeOpen($changed, $now, StateStore::LOCAL);
+        $this->startAnew($changed, $now);
         if ($this->fingerprint() !== $was) {
             self::changed();
         }
+    }
+
+    /**
+     * Targets whose address changed: a new address starts without the old one's states, certificate date and the server's
+     * open outage. An outage from outside goes on while a source delivers results: it ends when that source checked the
+     * new address (else the next results would open it again), or stops checking it (ExternalResults::endOutages()).
+     * Without such a source nobody would report an end, so it ends at the latest result from outside, open at its end
+     * (IncidentStore::closeOpen(), also when an earlier change took that state).
+     *
+     * @param int[] $idTargets
+     * @param string $now Y-m-d H:i:s UTC
+     */
+    private function startAnew(array $idTargets, string $now): void
+    {
+        if ($idTargets === []) {
+            return;
+        }
+        // before the states go: an outage from outside ends at the latest of them
+        (new IncidentStore())->closeOpen($idTargets, $now, ExternalResults::activeSource(time()) !== null ? StateStore::LOCAL : null);
+        (new StateStore())->forget($idTargets);
     }
 
     /**
@@ -364,11 +381,7 @@ final class TargetStore
         $was = $this->rowFingerprint($idSite, $key);
         $previous = $this->get($idSite, $key);
         if ($previous !== null && $previous->url !== $url) {
-            // a new address starts without the old one's state, certificate date and the server's open outage; an
-            // outage from outside ends when its source checked the new address (else the next results would open it
-            // again), or when the source stops checking it (ExternalResults::endOutages())
-            (new StateStore())->forget([$previous->id]);
-            (new IncidentStore())->closeOpen([$previous->id], $now, StateStore::LOCAL);
+            $this->startAnew([$previous->id], $now);
         }
         Sql::insertRows(
             self::table(),

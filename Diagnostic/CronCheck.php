@@ -54,7 +54,7 @@ class CronCheck implements Diagnostic
     {
         // a source that fails is none (ExternalResults::sources())
         return 'FeinwerkUptimeMonitor_'
-            . (ExternalResults::activeSource(time()) !== null ? 'UiCronHelpOutside' : 'UiCronHelpNoAlerts');
+            . (ExternalResults::activeSource(time()) !== null ? 'DiagnosticCronHelpOutside' : 'UiCronHelpNoAlerts');
     }
 
     /**

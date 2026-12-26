@@ -87,7 +87,8 @@
 
   // the answer: "Everything reachable", or one line per group, the worst first; actions on the right
   .fwum-answer { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 16px; padding: 4px 0 8px; }
-  .fwum-answer__text { flex: 1 1 20em; min-width: 0; }
+  // a long address breaks inside where it alone is wider than the line
+  .fwum-answer__text { flex: 1 1 20em; min-width: 0; overflow-wrap: break-word; }
   .fwum-answer__line {
     // the dot stays at the start of the first line, the texts wrap under each other's start
     position: relative; margin: 0 0 2px; padding-left: 18px; font-size: 1.15em; line-height: 1.5;
@@ -197,7 +198,7 @@
   // results checked from outside: where each strip was checked from, under the group's name and as large as it (0.9em
   // of the page), only muted
   .fwum-strips__vantage { display: block; font-size: 1em; color: var(--fwum-muted); }
-  // "until Nov 26", "(1 of 2)": on the next line as a whole where it does not fit after "from outside"
+  // "until Nov 26", "Nov 24 to 26", "(1 of 2)": on the next line as a whole where it does not fit after "from outside"
   .fwum-strips__until { display: inline-block; }
   // the page: name, strip and the group's uptime at its end, all strips in one grid: they line up hour by hour, and the
   // uptime column is as wide as its longest text, so "measured 5 % of the time" stays on one line
@@ -313,6 +314,9 @@
     }
     .fwum-legend { margin-left: 0; }
   });
+  // a very narrow dashboard column (the class is-tight, from the element's own width): the server's name, the longer one,
+  // leaves no room for its values, so both sides have theirs under the name
+  &.is-tight .fwum-targets__values--side .fwum-targets__from { flex: 1 0 100%; }
   // a dashboard column narrower than about 220 px (the class is-tiny, from the element's own width): the uptime under the
   // name, each with the whole width, so neither the name nor the figure is cut
   &.is-tiny {
@@ -746,7 +750,7 @@
   .fwum-pro a, table.dataTable td .fwum-pro a { text-decoration: underline; }
   .fwum-pro small { font-size: 0.85em; }
   .fwum-outages__pro { display: block; }
-  .fwum-note { font-size: 0.9em; color: var(--fwum-muted); margin-top: 8px; }
+  .fwum-note { font-size: 0.9em; color: var(--fwum-muted); margin-top: 8px; overflow-wrap: break-word; }
   .fwum-nc { margin-top: 8px; .fwum-note { margin: 0 0 4px; } }
   // the cron line and every line for config/config.ini.php: a code chip with Copy (CopyChip.vue, on Visitors > Uptime
   // too)

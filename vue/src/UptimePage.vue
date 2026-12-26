@@ -16,7 +16,8 @@
   side only where the sides disagree, the narrow list and the widgets too (sides.ts); an address
   down only from the Matomo server while the outside reaches it is amber, "not reachable from the
   Matomo server" (it still counts as down). The widgets have one strip and the lower uptime of both
-  sides; a dot and the answer combine both. A registered source that is not active gives admins one
+  sides, or both uptimes where the checks from outside have stopped since; a dot and the answer
+  combine both. A registered source that is not active gives admins one
   muted line with the link to its settings. The outage list answers once (outages.ts); on phones
   both names and uptimes stand above a strip and its lane; in the widgets a side that cannot check
   an address adds no line; "the Matomo server" in the answer, the note and the cells while results
@@ -36,6 +37,7 @@
     class="fwum-page"
     :class="[`fwum-page--${config.variant}`, {
       'fwum-page--in-widget': config.inWidget, 'is-narrow': narrow, 'is-tiny': tiny,
+      'is-tight': tight,
       'is-past': !!past,
     }]"
     :lang="config.language || undefined"
@@ -317,7 +319,10 @@
             >{{ figure.value }}</strong>{{ rowWords(figure).after }}<span
               v-if="figure.side"
               class="fwum-muted"
-            >{{ marks.comma }}{{ figure.side }}</span><span
+            >{{ marks.comma }}{{ sideParts(figure.side)[0] }}<span
+              v-if="sideParts(figure.side)[1]"
+              class="fwum-strips__until"
+            >{{ sideParts(figure.side)[1] }}</span></span><span
               v-if="figure.sub && figure.key !== 'cert' && subSeen(figure)"
               class="fwum-muted"
               :title="figure.subTitle || undefined"
@@ -361,11 +366,15 @@
               :class="figure.level ? `is-${figure.level}` : undefined"
               :title="figure.measured !== null ? figure.title : undefined"
             >{{ figure.value }}</dd>
-            <!-- the widgets' uptime is the lower side's; from outside, it says so -->
+            <!-- the widgets' uptime is the lower side's; from outside, it says so; both, each with
+                 its side, once the checks from outside have stopped -->
             <dd
               v-if="figure.side"
               class="fwum-figures__sub fwum-figures__side"
-            >{{ figure.side }}</dd>
+            >{{ sideParts(figure.side)[0] }}<span
+              v-if="sideParts(figure.side)[1]"
+              class="fwum-strips__until"
+            >{{ sideParts(figure.side)[1] }}</span></dd>
             <dd
               v-if="figure.sub && subSeen(figure)"
               class="fwum-figures__sub"
@@ -934,6 +943,7 @@
             :rows="widgetRows"
             :show-cert="!widgetGroup.cert"
             :outside="widgetGroup.outside"
+            :stopped="!outside"
             :by-uptime="!todaySelected"
             widget
             @edit="openPanel"
@@ -1127,10 +1137,11 @@ import {
 } from './types';
 import {
   addressTitle, ago, breakParts, calendarDay, causeText, checkCount, checkedJustNow, checksHourly,
+  daySpan,
   clockOrDate, dateTime, dayKey, duration,
   errorText, hostOf, hourOf, joined, keepBrackets, keepHyphens, keepUnits, listOf, marks,
   milliseconds, pausedText, percent, sharePercent, shiftDay, sidedStatusOf, splitAfter,
-  targetLabel, timeSpan, withNote,
+  targetLabels, timeSpan, withNote,
 } from './format';
 import { stopOf, withStop } from './stops';
 import { awaitedOutage, awaitOutage, CRON_HASH } from './links';
@@ -1145,7 +1156,9 @@ import {
   aloneDown, aside, combined, keepServer, Line, namedCause, responseLines, serverOnlyDown, Side,
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
 } from './sides';
-import { observeNarrow, ROWS_PX, TINY_PX } from './narrow';
+import {
+  observeNarrow, ROWS_PX, TIGHT_PX, TINY_PX,
+} from './narrow';
 import { ownsDashboardCard, watchDashboardCard } from './cardPlace';
 import { INTERNET_LINE } from './configLines';
 import {
@@ -1153,8 +1166,8 @@ import {
 } from './firstCheck';
 import { NO_ANSWER, SHORT_LIMIT, withinLimit } from './timeLimit';
 import {
-  groupOf, KIND_ORDER, knownUntil, measuredOutside, onlyFromOutside, OutageRow, outageRows,
-  outagesInPeriod, outageTotals,
+  groupOf, KIND_ORDER, knownUntil, measuredOutside, measuredShare, onlyFromOutside, OutageRow,
+  outageRows, outagesInPeriod, outageTotals,
 } from './outages';
 import Sparkline from './Sparkline.vue';
 import OutageList from './OutageList.vue';
@@ -1247,7 +1260,7 @@ interface Figure {
   /** an uptime figure's sub is seen, not only heard; its tooltip */
   shown?: boolean;
   title?: string;
-  /** "from outside" when the uptime is that side's (the lower one) */
+  /** the side the uptime is from, where it says so (groupUptimes), else '' */
   side: string;
   /** one more line under it, "above the limit of 1,000 ms", split around the limit (a link) */
   note?: LimitNote | null;
@@ -1258,9 +1271,9 @@ interface Figure {
 /**
  * an uptime figure: its text and the number behind it. sub: "measured 97% of the time"; with few
  * checks (counted) "24 checks, about one per hour", with the share only where it matters. shown:
- * sub is seen, else only heard; title: the tooltip, always with the share (of the whole period;
- * the others count from the first check on). missed: the share where it matters, else ''. start:
- * when the measuring began inside the period (ms), else 0
+ * sub is seen, else only heard; title: the tooltip, always with that share, and since when where
+ * the measuring began inside the period. missed: the share where it matters, else ''. start: that
+ * beginning (ms), else 0; sided: the side's name says it already ("from outside, Nov 24 to 26")
  */
 interface Uptime {
   value: string;
@@ -1275,6 +1288,7 @@ interface Uptime {
   hourly: boolean;
   checks: number;
   start: number;
+  sided: boolean;
 }
 
 interface Strip {
@@ -1428,6 +1442,8 @@ const INCIDENT_LIMIT_MAX = 1000;
 
 /** to the middle of a UTC day, just before its noon: the website's day that shows this UTC day */
 const NOON = 43199000;
+/** results from outside can come this long after their last check (ms): no sign of further ones */
+const RESULTS_LATE = 7200000;
 /** one empty list for every strip without links */
 const NO_LINKS: string[] = [];
 
@@ -1470,6 +1486,8 @@ export default defineComponent({
       narrow: false,
       /** narrower than ROWS_PX: the Matomo widget's figures as rows */
       slim: false,
+      /** narrower than TIGHT_PX: each side's values under its name (is-tight) */
+      tight: false,
       /** narrower than TINY_PX: each strip's uptime under its name (is-tiny) */
       tiny: false,
       /** what screen readers hear about a check: that it runs, then the new freshness */
@@ -1565,6 +1583,18 @@ export default defineComponent({
         period: String(parsed.period || 'day'),
         date: String(parsed.date || 'today'),
       };
+    },
+    /**
+     * The day shown, "2026-11-24" (another period: its date as Matomo has it). "today" and
+     * "yesterday" are those of the time the page loaded: left open past midnight, it keeps its day
+     */
+    shownDay(): string {
+      const { date } = this.period;
+      const back = ['today', 'yesterday'].indexOf(date);
+      return back < 0 ? date : shiftDay(
+        dayKey(new Date(this.dataAt).toISOString(), this.config.timezone || ''),
+        -back,
+      );
     },
     isPage(): boolean {
       return this.config.variant === 'page';
@@ -1987,13 +2017,11 @@ export default defineComponent({
     },
     /** "Nov 24" for a single day (yesterday too), "In this period" for longer ones */
     periodLabel(): string {
-      const { period, date } = this.period;
       const today = dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
-      const day = date === 'yesterday' ? shiftDay(today, -1) : date;
-      if (period !== 'day' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      if (this.period.period !== 'day' || !/^\d{4}-\d{2}-\d{2}$/.test(this.shownDay)) {
         return translate('FeinwerkUptimeMonitor_UiInThisPeriod');
       }
-      return calendarDay(day, this.config.language, today.slice(0, 4));
+      return calendarDay(this.shownDay, this.config.language, today.slice(0, 4));
     },
     /** each group's measured share of the period (percent), for the groups that measured any */
     measuredShares(): number[] {
@@ -2207,21 +2235,18 @@ export default defineComponent({
     },
     /** each address's name without its group ("Interface", "www.example.com") */
     names(): Record<string, string> {
-      const out: Record<string, string> = {};
-      [...(this.matomo?.targets || []), ...(this.site?.targets || [])].forEach((t) => {
-        out[t.targetKey] = targetLabel(t);
-      });
-      return out;
+      return targetLabels([...(this.matomo?.targets || []), ...(this.site?.targets || [])]);
     },
     labels(): Record<string, string> {
       const out: Record<string, string> = {};
       (this.matomo?.targets || []).forEach((t) => {
-        out[t.targetKey] = translate('FeinwerkUptimeMonitor_UiMatomoTarget', targetLabel(t));
+        out[t.targetKey] = translate('FeinwerkUptimeMonitor_UiMatomoTarget', this.names[t.targetKey]);
       });
       (this.site?.targets || []).forEach((t) => {
         // a container is listed with Matomo: named so in the outage list too
+        const name = this.names[t.targetKey];
         out[t.targetKey] = t.kind === CONTAINER
-          ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', targetLabel(t)) : targetLabel(t);
+          ? translate('FeinwerkUptimeMonitor_UiMatomoTarget', name) : name;
       });
       return out;
     },
@@ -2231,27 +2256,23 @@ export default defineComponent({
       // the page shows the uptime of each group at the end of its strip; without a strip here
       const stripped = (key: string) => this.isPage && this.strips.some((s) => s.key === key);
       const matomo = this.showMatomo && !stripped('matomo')
-        ? this.lowerUptime(this.matomoRows, [...this.matomoUptimeRows, ...this.siteUptimeRows],
-          [this.matomoTimeline, this.matomoOutsideTimeline], this.matomoOutside) : null;
-      if (matomo) {
-        out.push({
-          key: 'matomo',
-          label: translate(this.isPage ? 'FeinwerkUptimeMonitor_UiUptimeMatomo'
-            : 'FeinwerkUptimeMonitor_UiUptime'),
-          ...matomo,
-        });
-      }
+        ? this.groupUptimes(this.matomoRows, [...this.matomoUptimeRows, ...this.siteUptimeRows],
+          [this.matomoTimeline, this.matomoOutsideTimeline], this.matomoOutside) : [];
+      matomo.forEach((uptime, i) => out.push({
+        key: i ? 'matomo-outside' : 'matomo',
+        label: translate(this.isPage ? 'FeinwerkUptimeMonitor_UiUptimeMatomo'
+          : 'FeinwerkUptimeMonitor_UiUptime'),
+        ...uptime,
+      }));
       const site = this.showSite && !stripped('site')
-        ? this.lowerUptime(this.siteRows, this.siteUptimeRows,
-          [this.siteTimeline, this.siteOutsideTimeline], this.siteOutside) : null;
-      if (site) {
-        out.push({
-          key: 'site',
-          label: translate(this.isPage ? 'FeinwerkUptimeMonitor_UiUptimeWebsite'
-            : 'FeinwerkUptimeMonitor_UiUptime'),
-          ...site,
-        });
-      }
+        ? this.groupUptimes(this.siteRows, this.siteUptimeRows,
+          [this.siteTimeline, this.siteOutsideTimeline], this.siteOutside) : [];
+      site.forEach((uptime, i) => out.push({
+        key: i ? 'site-outside' : 'site',
+        label: translate(this.isPage ? 'FeinwerkUptimeMonitor_UiUptimeWebsite'
+          : 'FeinwerkUptimeMonitor_UiUptime'),
+        ...uptime,
+      }));
       if (this.isPage && this.past) {
         // a past period: the current values are in the "Now" line (nowTracker); the period's own
         // median is at the end of the tracker row, here only without that row
@@ -2295,6 +2316,12 @@ export default defineComponent({
           measured: null,
           side: '',
         });
+      }
+      // two uptimes, the tracker and a certificate beside each other in a widget: its short name
+      // stays on one line, so all four values do
+      if (!this.isPage && out.length > 3) {
+        return out.map((figure) => (figure.key === 'tracker' && figure.value
+          ? { ...figure, label: translate('FeinwerkUptimeMonitor_UiTrackerRow') } : figure));
       }
       return out;
     },
@@ -2671,10 +2698,11 @@ export default defineComponent({
     /**
      * How the uptimes of the page's strips were measured, said once under their time axis:
      * "Measured since 4:18 AM, 5 checks, about one per hour." Since when only where the measuring
-     * began inside the period shown (the first of the strips), the checks only where the Matomo
-     * server made few (measuredWords), without the strips that count for themselves (countsApart);
-     * where "Check now" made one more for one of the others, "24 to 25 checks". start, most: its
-     * start and the highest number, else 0; what is different for one strip stands at its end
+     * began inside the period shown (the first of the strips, without one whose name says it: "from
+     * outside, Dec 23 to 25"), the checks only where the Matomo server made few (measuredWords),
+     * without the strips that count for themselves (countsApart); where "Check now" made one more
+     * for one of the others, "24 to 25 checks". start, most: its start and the highest number, else
+     * 0; what is different for one strip stands at its end
      */
     basis(): { start: number; most: number; text: string } {
       const { language } = this.config;
@@ -2682,7 +2710,7 @@ export default defineComponent({
       const measured = (lane: boolean) => all.filter((s) => s.lane === lane)
         .map((s) => s.uptime).filter((u): u is Uptime => !!u);
       const server = measured(false);
-      const starts = [...server, ...measured(true)].map((u) => u.start);
+      const starts = [...server, ...measured(true)].filter((u) => !u.sided).map((u) => u.start);
       const start = starts.length && starts.every((t) => t > 0) ? Math.min(...starts) : 0;
       const highest = Math.max(0, ...server.map((u) => u.checks));
       const together = server.filter((u) => !this.countsApart(u, start, highest));
@@ -2736,12 +2764,8 @@ export default defineComponent({
     },
     /** the selected period is the single day of today, in the website's timezone */
     todaySelected(): boolean {
-      const { period, date } = this.period;
-      if (period !== 'day') {
-        return false;
-      }
-      return date === 'today'
-        || date === dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
+      return this.period.period === 'day'
+        && this.shownDay === dayKey(new Date(this.tick).toISOString(), this.config.timezone || '');
     },
     /** the quiet icons: admins of the website, not in an embed */
     showTools(): boolean {
@@ -2994,6 +3018,7 @@ export default defineComponent({
         this.narrow = narrow;
         this.slim = width < ROWS_PX;
         this.tiny = width < TINY_PX;
+        this.tight = width < TIGHT_PX;
       });
       this.cardHere = ownsDashboardCard(this.$el);
       // a widget minimised or restored, added or removed: every widget decides again, so the
@@ -3138,9 +3163,10 @@ export default defineComponent({
      * How much of a period was measured, beside its uptime: the share, seen where it matters; with
      * few checks (timeline.ts fewChecks) how many there were instead, always seen, with "about one
      * per hour" where that is sure and the share where it matters. checks 0: not known. measured:
-     * the share since the measuring began; whole: that of the period, for the tooltip
+     * the share since the measuring began; since: that beginning for the tooltip, '' where it lies
+     * before the period
      */
-    measuredWords(measured: number, whole = measured, seconds = 0, checks = 0, targets = 1):
+    measuredWords(measured: number, since = '', seconds = 0, checks = 0, targets = 1):
       Pick<Uptime, 'sub' | 'shown' | 'counted' | 'title' | 'missed' | 'hourly' | 'checks'> {
       const { language } = this.config;
       const words = (share: number) => translate('FeinwerkUptimeMonitor_UiMeasured',
@@ -3152,7 +3178,7 @@ export default defineComponent({
           sub: words(measured),
           shown: matters,
           counted: false,
-          title: words(whole),
+          title: joined(words(measured), since),
           missed,
           hourly: false,
           checks,
@@ -3164,7 +3190,7 @@ export default defineComponent({
         sub: matters ? joined(count, missed) : count,
         shown: true,
         counted: true,
-        title: joined(count, words(whole)),
+        title: joined(count, words(measured), since),
         missed,
         hourly,
         checks,
@@ -3183,10 +3209,10 @@ export default defineComponent({
     },
     /**
      * A strip that began at least an hour after the first one (on another day, where the line under
-     * the time axis names the day): it says since when itself
+     * the time axis names the day): it says since when itself, unless its name does
      */
     startsLater(uptime: Uptime, start: number): boolean {
-      return uptime.start > 0 && uptime.start - start >= 3600000
+      return !uptime.sided && uptime.start > 0 && uptime.start - start >= 3600000
         && !(start && this.startText(uptime.start) === this.startText(start));
     },
     /** it also counts its checks itself, as one that had less than half as many as another */
@@ -4204,7 +4230,7 @@ export default defineComponent({
       const blocked = sides ? blockedOf(fromOutside, instance) : '';
       const row: AddressRow = {
         key: target.targetKey,
-        label: targetLabel(target),
+        label: this.names[target.targetKey],
         outcome,
         // down only from the Matomo server while the outside reaches it: amber, still down
         tone: toneOf(serverSide, outsideSide),
@@ -4212,7 +4238,7 @@ export default defineComponent({
         // one line's words; with results from outside the first line of the cell
         text: twoSided ? responseLines(serverSide, outsideSide)[0].text : server.text,
         // the address as entered, an international name also in its ASCII form
-        title: addressTitle(target.url, targetLabel(target)),
+        title: addressTitle(target.url, this.names[target.targetKey]),
         uptime: server.uptime,
         cert: target.certificate ? this.certText(target.certificate) : '',
         certLevel: target.certificate ? target.certificate.level : '',
@@ -4320,10 +4346,9 @@ export default defineComponent({
       } else {
         text = causeText(state.error, state.httpStatus !== null ? `HTTP ${state.httpStatus}` : null);
       }
-      const measured = !!uptime && uptime.uptimePercent !== null && uptime.coveragePercent > 0;
       let dayOutcome = 'none';
-      if (measured) {
-        dayOutcome = (uptime?.uptimePercent ?? 0) >= 100 ? 'up' : 'partial';
+      if (uptime && uptime.uptimePercent !== null) {
+        dayOutcome = uptime.uptimePercent >= 100 ? 'up' : 'partial';
       }
       return {
         outcome,
@@ -4385,7 +4410,7 @@ export default defineComponent({
         return translate('FeinwerkUptimeMonitor_UiFromOutsidePart', String(outside),
           String(rows.length));
       }
-      return this.outsideName(timeline);
+      return this.outsideName(timeline, this.measurable(rows, 'external'));
     },
     /**
      * A lane's label in two parts, "from outside " and "until Nov 26" or "(1 of 2)": the second one
@@ -4396,50 +4421,100 @@ export default defineComponent({
       return splitAfter(label, label.startsWith(from) ? from : from.split(' ')[0]);
     },
     /**
-     * "from outside"; in the period in which its source stopped "from outside until 6:09 PM"
-     * (timeline: the group's strip from outside)
+     * a figure's side in two parts, "from outside " and "until 6:09 PM" or "Nov 24 to 26": the
+     * second one stays together; all of it and '' where nothing follows "from outside"
      */
-    outsideName(timeline: Timeline | null): string {
-      const until = this.outside || !timeline ? '' : this.outsideUntil(timeline);
-      return until ? translate(`FeinwerkUptimeMonitor_UiFromOutsideUntil${this.sinceKey}`, until)
-        : translate('FeinwerkUptimeMonitor_UiFromOutside');
+    sideParts(side: string): [string, string] {
+      const [lead, rest] = splitAfter(side, translate('FeinwerkUptimeMonitor_UiFromOutside'));
+      return lead ? [lead, rest] : [rest, ''];
     },
     /**
-     * Until when the outside measured, where it stopped inside the period, else ''. The strip
-     * tells: its last measured day, as the strip names it, or the end of its last measured hour.
-     * More exact inside it: the end of an outage that was open then, its day or time as the list of
-     * outages says it, or for an hour the time the API gives (the last check, or when the last
-     * results came, which can be hours after that check).
+     * "from outside"; in the period in which its source stopped "from outside until 6:09 PM", and
+     * where it began in it too "from outside, 8:10 AM to 6:09 PM", "from outside, Nov 24 to 26"
+     * (timeline: the group's strip from outside; targets: the addresses it sums)
      */
-    outsideUntil(timeline: Timeline): string {
+    outsideName(timeline: Timeline | null, targets: number): string {
+      const end = this.outsideEndOf(timeline, targets);
+      const outside = translate('FeinwerkUptimeMonitor_UiFromOutside');
+      if (!end) {
+        return outside;
+      }
+      const { language, timezone } = this.config;
+      const year = this.todayDate.slice(0, 4);
+      // within one minute both ends of a day's page read the same: only the end
+      if (!end.began || (!end.day && this.startText(end.began) === this.startText(end.at))) {
+        return translate(`FeinwerkUptimeMonitor_UiFromOutsideUntil${this.sinceKey}`, end.day
+          ? calendarDay(end.day, language, year) : this.startText(end.at));
+      }
+      return joined(outside, end.day
+        ? daySpan(dayKey(new Date(end.began).toISOString(), timezone || ''), end.day, language, year)
+        : translate('FeinwerkUptimeMonitor_UiTimeSpan', this.startText(end.began),
+          this.startText(end.at)));
+    },
+    /**
+     * Until when the outside measured, where it stopped inside the period, else null, also where
+     * its checks went on after the period: what is missing at its end is a gap then (unless an
+     * outage was open there when the checks of its address ended). The strip tells: its last
+     * measured day, as the strip names it (day; '' on a day's page, which names the time), or the
+     * end of its last measured hour. More exact inside it: the end of an outage that was open then,
+     * its day or time as the list of outages says it, or for an hour the time the API gives (the
+     * last check, or when the last results came, which can be hours after that check). at (ms): up
+     * to there its measured share counts; where only the day is known, as far into it as it was
+     * measured. began (ms): when it began to measure inside the period, else 0
+     */
+    outsideEndOf(timeline: Timeline | null, targets: number):
+      { began: number; at: number; day: string } | null {
+      if (this.outside || !timeline) {
+        return null;
+      }
       const { cells, end, grain } = timeline;
       const last = cells.map((c) => c.measuredSeconds > 0).lastIndexOf(true);
-      const stopped = last < cells.length - 1;
-      let from = Date.parse(cells[last]?.time || '');
+      const missing = last < cells.length - 1;
+      const stopped = missing && !(this.outsideEnd > Date.parse(end || '') + RESULTS_LATE);
+      // the hours are those of UTC: where the website's begin at half past, one lies in two cells
+      const from = Math.floor(Date.parse(cells[last]?.time || '') / 3600000) * 3600000;
       let to = Date.parse(cells[last + 1]?.time || end || '');
-      if (grain === 'hour') {
-        // the hours are those of UTC: where the website's begin at half past, one lies in two cells
-        from = Math.floor(from / 3600000) * 3600000;
-        to = stopped ? from + 3600000 : to;
+      if (grain === 'hour' && missing && cells[last + 1].state !== 'future') {
+        // the next cell has not measured: that hour was the last one
+        to = from + 3600000;
       }
       to = Math.min(this.tick, to);
       const inside = (time: number) => time > from && time <= to;
       // an outage that was open when the checks of its address ended; the others may have gone on
       const outage = this.knownIncidents
-        .filter((i) => stopped && i.source === 'external' && i.openAtEnd)
+        .filter((i) => missing && i.source === 'external' && i.openAtEnd)
         .map((i) => Date.parse(i.end || ''))
         .find(inside);
       const exact = outage || (inside(this.outsideEnd) ? this.outsideEnd : 0);
       // measured to the period's end; or a day's page with days only, which tell no time
       if (last < 0 || (!exact && (!stopped || (grain === 'day' && !this.sinceKey)))) {
-        return '';
+        return null;
       }
-      // days of UTC: that outage's end can be on the website's next day
-      return this.sinceKey && !outage ? calendarDay(
-        dayKey(cells[last].time, timeline.days === 'utc' ? 'UTC' : this.config.timezone || ''),
-        this.config.language,
-        this.todayDate.slice(0, 4),
-      ) : this.startText(Math.max(exact || to, Date.parse(cells[0].time)));
+      const at = Math.max(exact || to, Date.parse(cells[0].time));
+      const dayAt = (time: number, timezone: string) => dayKey(
+        new Date(time).toISOString(),
+        timezone,
+      );
+      const timezone = this.config.timezone || '';
+      let began = Date.parse(timeline.measuredSince || '') || 0;
+      if (began >= from) {
+        // it began in the hour (or day) in which it ended. The API knows of that hour only how long
+        // it was measured, and counts back from the hour's end or from now: here from the end
+        const measured = cells.reduce((sum, c) => sum + c.measuredSeconds, 0) / targets;
+        began = Math.max(from, Date.parse(cells[0].time), Math.min(began, at - 1000 * measured));
+      }
+      if (!this.sinceKey) {
+        return { began, at, day: '' };
+      }
+      const start = Date.parse(cells[last].time);
+      return {
+        began,
+        at: exact ? at : Math.min(at, start + (1000 * cells[last].measuredSeconds) / targets),
+        // days of UTC: that outage's end can be on the website's next day; that hour can be the one
+        // of the end, on the day before
+        day: outage ? dayAt(at, timezone)
+          : dayAt(Math.min(exact || Infinity, start), timeline.days === 'utc' ? 'UTC' : timezone),
+      };
     },
     /**
      * What failed, for the answer line, and where: the server's words, else the outside's; with
@@ -4497,9 +4572,12 @@ export default defineComponent({
     uptimeOrNone(uptime: string): string {
       return uptime || (this.past ? translate('FeinwerkUptimeMonitor_UiNotMeasured') : '');
     },
-    /** the outside's words only while it has a current answer */
+    /**
+     * the outside's words while its source delivers, also "Not checked" for an address it checks
+     * no longer (the narrow list, without cells, leaves them out); once it stopped no words
+     */
     hasWords(side: Side): boolean {
-      return side.key === 'server' || speaks(side);
+      return side.key === 'server' || this.outside || speaks(side);
     },
     /**
      * A sub-row's response in red for a failure, amber when only the Matomo server finds the
@@ -4676,7 +4754,9 @@ export default defineComponent({
      * seconds of the period up to now of the addresses this server can check, as the strip's
      * tooltip counts. Without the strip: the addresses' uptimes weighted by how long each was
      * measured, rounded to 3 decimals (float sums never show 99.99 % for 100 %). counted: the
-     * number of checks instead of the share where they are few (measuredWords).
+     * number of checks instead of the share where they are few (measuredWords). Once the checks
+     * from outside have stopped, their share in words is that of the time up to there, as the time
+     * after it was not missed; measured stays the share of the period.
      */
     uptimeOf(
       rows: Row[],
@@ -4687,31 +4767,38 @@ export default defineComponent({
     ): Uptime | null {
       const { language } = this.config;
       if (timeline && timeline.cells.length) {
-        const totals = stripTotals(timeline, this.dataAt, this.measurable(rows, source));
+        const targets = this.measurable(rows, source);
+        const end = source === 'external' ? this.outsideEndOf(timeline, targets) : null;
+        const known = end && end.began
+          ? { ...timeline, measuredSince: new Date(end.began).toISOString() } : timeline;
+        const totals = stripTotals(known, this.dataAt, targets);
         if (totals.uptime === null) {
           return null;
         }
+        const named = end ? stripTotals(known, end.at, targets) : totals;
+        const since = totals.start && !(end && end.began) ? this.sinceText(totals.start) : '';
         return {
           value: percent(totals.uptime, language, 2),
-          ...this.measuredWords(totals.measured, totals.whole, totals.seconds,
-            counted ? totals.checks : 0, this.measurable(rows, source)),
+          ...this.measuredWords(named.measured, since, totals.seconds,
+            counted ? totals.checks : 0, targets),
           level: '',
           measured: totals.measured,
           uptime: totals.uptime,
           start: totals.start,
+          sided: !!end && end.began > 0,
         };
       }
       const keys = rows.map((r) => r.key);
       const own = uptimeRows.filter((r) => r.source === source && keys.includes(r.targetKey));
-      const measured = own.filter((r) => r.uptimePercent !== null && r.coveragePercent > 0);
-      if (!measured.length) {
+      // an address without a measurement has no weight
+      const weight = own.reduce((sum, r) => sum + measuredShare(r), 0);
+      if (!weight) {
         return null;
       }
-      const weight = measured.reduce((sum, r) => sum + r.coveragePercent, 0);
-      const up = measured.reduce((sum, r) => sum + (r.uptimePercent ?? 0) * r.coveragePercent, 0);
+      const up = own.reduce((sum, r) => sum + (r.uptimePercent ?? 0) * measuredShare(r), 0);
       // measured as the strip counts a cell: when any of the addresses was measured (an
       // address that cannot be checked from this server adds nothing)
-      const coverage = Math.max(...own.map((r) => r.coveragePercent));
+      const coverage = Math.max(...own.map(measuredShare));
       const value = Math.round((up / weight) * 1000) / 1000;
       return {
         value: percent(value, language, 2),
@@ -4720,36 +4807,45 @@ export default defineComponent({
         measured: coverage,
         uptime: value,
         start: 0,
+        sided: false,
       };
     },
     /**
      * A group's uptime figure: the server's, or the outside's when the group has results from
-     * outside and that side is lower (or the only one), named "from outside"
+     * outside and that side is lower (or the only one), named "from outside". Where the outside
+     * measured some of the period and its checks have stopped since, both, each with its side:
+     * the lower one alone would stand for a time it did not see, and the server's alone would hide
+     * an outage only the outside saw
      */
-    lowerUptime(
+    groupUptimes(
       rows: Row[],
       uptimeRows: UptimeRow[],
       timelines: [Timeline | null, Timeline | null],
       outside: GroupOutside,
-    ): (Uptime & { side: string }) | null {
-      // the outside measured the group too, and far more often: the server's checks alone are not
-      // how often it was checked
-      const server = this.uptimeOf(rows, uptimeRows, timelines[0], 'local', !outside.strip);
+    ): (Uptime & { side: string })[] {
+      // one figure for both sides leaves out how many checks the server made: the outside measured
+      // the group too, and far more often
+      const server = this.uptimeOf(rows, uptimeRows, timelines[0], 'local',
+        !outside.strip || !this.outside);
       const other = outside.cells
         ? this.uptimeOf(rows, uptimeRows, outside.strip ? timelines[1] : null, 'external') : null;
-      if (other && (!server || other.uptime < server.uptime)) {
-        return {
-          ...this.sinceStart(other), side: this.outsideName(timelines[1]),
-        };
+      const both = !!server && !!other && !this.outside;
+      const out = [];
+      if (server && (both || !other || other.uptime >= server.uptime)) {
+        const side = both ? translate('FeinwerkUptimeMonitor_UiFromServer') : '';
+        out.push({ ...this.sinceStart(server), side });
       }
-      return server ? { ...this.sinceStart(server), side: '' } : null;
+      if (other && (both || !out.length)) {
+        out.push({ ...this.sinceStart(other), side: this.outsideName(timelines[1], this.measurable(rows, 'external')) });
+      }
+      return out;
     },
     /**
      * A figure has no line under a time axis: where the measuring began inside the period, it says
      * since when itself, so 100 % never stands for days before the first check
      */
     sinceStart(uptime: Uptime): Uptime {
-      if (!uptime.start) {
+      if (!uptime.start || uptime.sided) {
         return uptime;
       }
       const since = this.sinceText(uptime.start);
@@ -4757,7 +4853,6 @@ export default defineComponent({
         ...uptime,
         sub: uptime.shown ? joined(since, uptime.sub) : since,
         shown: true,
-        title: joined(uptime.title, since),
       };
     },
     /** a figure's second line is seen: always, an uptime's only where it matters */

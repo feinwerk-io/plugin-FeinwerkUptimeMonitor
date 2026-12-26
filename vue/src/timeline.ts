@@ -160,9 +160,9 @@ export function combineTimelines(a: Timeline, b: Timeline): Timeline {
  * measured seconds of every address of the group; one counts at most its own length).
  *
  * measured: the share since the measuring began, where that is inside the period (getTimeline
- * measuredSince): the time before the first check ever was not missed. whole: the share of the
- * whole period. checks: the checks of the cells up to now; seconds: what they measured. start: when
- * the measuring began (ms), 0 where it was measured from the period's start on.
+ * measuredSince): the time before the first check ever was not missed. checks: the checks of the
+ * cells up to now; seconds: what they measured. start: when the measuring began (ms), 0 where it
+ * was measured from the period's start on.
  *
  * @param targets the addresses that can be measured (not those this server cannot check)
  */
@@ -171,16 +171,13 @@ export function stripTotals(
   now: number,
   targets = 1,
 ): {
-  uptime: number | null; measured: number; whole: number; checks: number; seconds: number;
-  start: number;
+  uptime: number | null; measured: number; checks: number; seconds: number; start: number;
 } {
   const start = timeline.measuredSince ? new Date(timeline.measuredSince).getTime() : 0;
   const lengths = elapsedSeconds(timeline.cells, timeline.grain, now, timeline.end || '');
   const count = Math.max(1, targets);
   let up = 0;
   let measured = 0;
-  let covered = 0;
-  let elapsed = 0;
   let coveredSince = 0;
   let since = 0;
   let checks = 0;
@@ -191,8 +188,6 @@ export function stripTotals(
     up += cell.upSeconds;
     measured += cell.measuredSeconds;
     checks += cell.checks || 0;
-    covered += Math.min(cell.measuredSeconds, lengths[i] * count);
-    elapsed += lengths[i] * count;
     // the part of the cell after the start
     const after = Math.max(0, Math.min(lengths[i],
       (new Date(cell.time).getTime() - start) / 1000 + lengths[i]));
@@ -206,7 +201,6 @@ export function stripTotals(
   return {
     uptime: measured > 0 ? (100 * Math.min(up, measured)) / measured : null,
     measured: fresh ? 100 : share(coveredSince, since),
-    whole: share(covered, elapsed),
     checks,
     seconds: measured,
     start,

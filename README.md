@@ -111,9 +111,12 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
     addresses of Matomo, or of the website, at the same time are one row naming them, and on a past day or a longer
     period each row's duration is its part inside it, with the whole length when that is longer ("30 min of 1 h").
   - **What was checked from outside** stays on its days when those checks stop: their strip then says until when ("from
-    outside until 6:09 PM"), and an outage from outside that was open at that time is listed with the time known until
-    then ("at least 19 min", "from outside until 6:09 PM, still open then"). From then on the current state comes from the
-    Matomo server alone. The same holds for a single address whose checks from outside end while it is down.
+    outside until 6:09 PM", or "from outside, Dec 23 to 25" when they began in the same period), and an outage from
+    outside that was open at that time is listed with the time known until then ("at least 19 min", "from outside until
+    6:09 PM, still open then"). From then on the current state comes from the Matomo server alone. The same holds for a
+    single address whose checks from outside end while it is down. For a period that was checked from outside before
+    they stopped, the dashboard widgets show both uptimes, each with where it was measured from, and in the list of the
+    website's addresses both where they differ.
 
   Times follow the website's timezone. Admins of the website change the check targets with **Edit check targets** and
   check at once with **Check now** (once a minute). For super users it checks Matomo's own addresses too. "checked 4
@@ -131,7 +134,9 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   part"), with a link to the page that names them (`hints` of `getSitesOverview`). Websites that cannot be checked from the Matomo server are summed up in one line
   below the list; "Show" brings them back into it.
   "Checks and alerts" below the list says how often the addresses are checked and who sends alerts. Without a cron it names
-  the line to set one up; while Uptime Monitor Pro checks from outside and sends alerts, "Set up a cron" opens that line.
+  the line to set one up. With Uptime Monitor Pro it begins with what needs action, such as alerts that reach nobody, checks
+  from outside that have stopped or alerts from Feinwerk Sentinel that can come late; the checks from the Matomo server take
+  one line, the last one while nothing is wrong with them, and "Set up a cron" opens the line for it.
 
 ### How often it checks
 

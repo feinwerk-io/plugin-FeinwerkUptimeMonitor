@@ -5,9 +5,9 @@
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
   The status row about the checks from the Matomo server on the admin page: that a system cron runs
-  them (text), or how to set one up, with the line to copy. Brief: while another plugin checks from
-  outside and sends the alerts, one line says how often this server checks, and the way to a cron
-  opens under it on demand; the cron hint of Visitors > Uptime leads here and opens it (unfold).
+  them (text), or how to set one up, with the line to copy. Brief: where a plugin that checks from
+  outside is there, one line says how often this server checks, and the way to a cron opens under it
+  on demand; the cron hint of Visitors > Uptime leads here and opens it (unfold).
 -->
 <template>
   <li
@@ -23,7 +23,7 @@
       <p v-if="text">{{ text }}</p>
       <template v-else>
         <p v-if="brief">
-          {{ translate('FeinwerkUptimeMonitor_UiCronServerHourly') }}
+          {{ brief }}
           <button
             type="button"
             class="fwum-link-button"
@@ -36,7 +36,7 @@
           v-show="!brief || open"
           :id="`${uid}-cron`"
         >
-          <p>{{ brief ? translate('FeinwerkUptimeMonitor_UiCronSetUpHelp') : help }}</p>
+          <p>{{ help }}</p>
           <CopyChip
             class="fwum-cron"
             :line="line"
@@ -64,11 +64,12 @@ export default defineComponent({
     icon: { type: String, default: 'icon-info' },
     /** a system cron runs the checks, and how often; '' while none does */
     text: { type: String, default: '' },
-    /** else why and how to set one up */
+    /** else how to set one up, and why unless brief says it */
     help: { type: String, default: '' },
     /** the line for the server's cron */
     line: { type: String, default: '' },
-    brief: { type: Boolean, default: false },
+    /** how often this server checks, in one line above the folded help; '' shows the help */
+    brief: { type: String, default: '' },
     internetOff: { type: Boolean, default: false },
     /** the page's own part of the ids */
     uid: { type: String, default: 'fwum' },

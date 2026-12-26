@@ -1,5 +1,50 @@
 # Changelog
 
+## 5.22.0
+
+- Administration > Diagnostic > Uptime Monitor: with Uptime Monitor Pro, "Checks and alerts" always begins with what needs
+  action, such as alerts that reach nobody (also while Feinwerk Sentinel sends its own), checks from outside that have stopped
+  or alerts from Feinwerk Sentinel that can come late. Without a cron the help to set one up stays folded.
+- Administration > Diagnostic > Uptime Monitor: while the Matomo server checks at most hourly, the line about its checks says that
+  alerts from Feinwerk Sentinel can come late, also when a plugin that checks from outside sends alerts.
+- Administration > Diagnostic > Uptime Monitor: with a plugin that checks from outside, and while Matomo's internet features are
+  switched off, the line about the checks from the Matomo server says only that it sends none, no longer how often it checks.
+- Administration > Diagnostic > Uptime Monitor: while Matomo's internet features are switched off and only Feinwerk Sentinel sends
+  alerts, its line has no green tick any more: Sentinel hears only of outages that the Matomo server finds, which sends no checks then.
+- Administration > Diagnostic > Uptime Monitor: where it says who receives the alerts of Feinwerk Sentinel, it also names who
+  gets those about a website.
+- An outage seen from outside that was still open when the plugin that checks from outside was removed stays on Visitors > Uptime
+  and in the dashboard widgets after the address is changed.
+- Visitors > Uptime: an address that is no longer checked from outside while others are says "Not checked" in its row "From
+  outside", which had an empty cell.
+- Visitors > Uptime and the dashboard widgets: several addresses of a website that differ only after the "?" are named with that
+  part. Until now they had the same name. A long address breaks inside the line about what is down and inside the outage list.
+- Visitors > Uptime and the dashboard widgets, websites in time zones with half hours, such as India: once the checks from outside
+  have stopped, "from outside until" names the same time and day as the outage list, also in the hour after the last check and
+  shortly before midnight.
+- Visitors > Uptime and the dashboard widgets: once the checks from outside have stopped, "measured ... of the time" counts only
+  the time up to then. Until now that share fell further with every hour after the last check.
+- Visitors > Uptime and the dashboard widgets: where the checks began inside the period, the tooltip of an uptime names the same
+  measured share as the text beside it, that since the first check. Until now it named that of the whole period.
+- Visitors > Uptime and the dashboard widgets: where the checks from outside both began and ended inside the period, one phrase
+  says from when to when ("from outside, Dec 23 to 25"), instead of "from outside until Dec 25" and "since Dec 23".
+- Visitors > Uptime and the dashboard widgets: where the checks from outside began and ended within the same hour, their
+  beginning is right. Until now it could be later than their end.
+- Visitors > Uptime and the dashboard widgets: once the checks from outside have stopped while Uptime Monitor Pro is still
+  active, a gap at the end of an earlier period is a gap in its measured share, as before the stop, and no longer read as their
+  end ("from outside until Nov 27").
+- The dashboard widgets in a very narrow column: the values from the Matomo server and from outside stand alike under their
+  names. Until now only those from the server moved to a line of their own.
+- Visitors > Uptime: a page left open past midnight speaks of the day it shows ("Nov 24: 1 outage"), no longer of "Earlier today".
+- Visitors > Uptime: the line about a day's outages says "at least" whenever the list below it does, also when an outage of Matomo
+  overlaps one of the website whose end nobody saw.
+- Visitors > Uptime and the dashboard widgets: an outage seen from outside also shows where the checks from outside have
+  stopped after a very small part of the period, such as a few minutes of a month. Until now nothing from outside was shown then.
+- "Uptime: Matomo" and "Uptime: Website": after the checks from outside have stopped, the widgets show both uptimes of the
+  period, the one from the Matomo server and the one from outside, each with where it was measured from, and in the list of
+  the website's addresses too where they differ. Until now they showed only the lower one, which could be that of a few
+  minutes in the night. Where the Matomo server checks rarely, its uptime says again how many checks it rests on.
+
 ## 5.21.0
 
 - Visitors > Uptime and the dashboard widgets: the first view after an address became unreachable from outside says at once

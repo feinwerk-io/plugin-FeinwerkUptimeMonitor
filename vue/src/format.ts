@@ -372,17 +372,53 @@ export function shiftDay(day: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-/**
- * A calendar day "YYYY-MM-DD" as "Nov 24" in the page language, with the year when it is not
- * thisYear; read as UTC, so a timezone west of UTC never shows the day before.
- */
-export function calendarDay(day: string, language: string, thisYear: string): string {
+/** calendarDay() in its parts */
+function calendarParts(day: string, language: string, thisYear: string): Intl.DateTimeFormatPart[] {
   const [y, m, d] = day.split('-').map(Number);
   const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', timeZone: 'UTC' };
   if (String(y) !== thisYear) {
     options.year = 'numeric';
   }
-  return dateFormat(language, options).format(new Date(Date.UTC(y, m - 1, d)));
+  return dateFormat(language, options).formatToParts(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/**
+ * A calendar day "YYYY-MM-DD" as "Nov 24" in the page language, with the year when it is not
+ * thisYear; read as UTC, so a timezone west of UTC never shows the day before.
+ */
+export function calendarDay(day: string, language: string, thisYear: string): string {
+  return calendarParts(day, language, thisYear).map((part) => part.value).join('');
+}
+
+/**
+ * From one day to another ("YYYY-MM-DD"), a month both share said once: "24. bis 26. Nov.",
+ * "Nov 24 to 26", "Nov 28 to Dec 3"; one day alone where it is the same one.
+ */
+export function daySpan(from: string, to: string, language: string, thisYear: string): string {
+  const whole = (day: string) => calendarDay(day, language, thisYear);
+  if (from >= to) {
+    return whole(to);
+  }
+  let [start, end] = [whole(from), whole(to)];
+  if (from.slice(0, 7) === to.slice(0, 7)) {
+    const [first, last] = [from, to].map((day) => calendarParts(day, language, thisYear));
+    const at = (type: string) => last.findIndex((part) => part.type === type);
+    const text = (parts: Intl.DateTimeFormatPart[]) => parts.map((part) => part.value).join('');
+    const day = at('day');
+    if (day < at('month')) {
+      // the words between day and month go ("24 de nov."), the stop of "24." stays; one between two
+      // numbers belongs to the day where the month has one too ("26.11.", not "26.11")
+      const between = last[day + 1].value;
+      const own = between !== '.' || calendarDay(to, language, to.slice(0, 4)).endsWith('.');
+      const stop = between.startsWith('.') && own ? '.' : '';
+      start = `${first[day].value}${stop}`;
+    } else {
+      end = text(last.slice(day));
+      // a year behind the day is at the end alone, one before it at the start
+      start = at('year') > day ? text(first.slice(0, day + 1)) : start;
+    }
+  }
+  return translate('FeinwerkUptimeMonitor_UiDateSpan', start, end);
 }
 
 /** languages whose word for "this minute" says something else: "within a minute" */
@@ -526,6 +562,29 @@ export function targetLabel(
     return translate('FeinwerkUptimeMonitor_UiKind_container', target.targetKey.replace('ctr:', ''));
   }
   return translate(`FeinwerkUptimeMonitor_UiKind_${target.kind}`);
+}
+
+/**
+ * The names of a website's addresses by key. Where host and path are the same for several of them,
+ * each with what tells them apart: its part from the "?" on, else (http beside https) the scheme
+ */
+export function targetLabels(
+  targets: Array<{ kind: string; targetKey: string; url: string | null }>,
+): Record<string, string> {
+  let names = targets.map((t) => targetLabel(t));
+  const same = (name: string) => names.filter((n) => n === name).length > 1;
+  [
+    (name: string, url: string) => `${name}${(/\?[^#]*/.exec(url) || [''])[0]}`,
+    (name: string, url: string) => `${url.trim().split('://')[0].toLowerCase()}://${name}`,
+  ].forEach((longer) => {
+    names = names.map((name, i) => (targets[i].kind === 'web' && same(name)
+      ? longer(name, targets[i].url || '') : name));
+  });
+  const out: Record<string, string> = {};
+  targets.forEach((t, i) => {
+    out[t.targetKey] = names[i];
+  });
+  return out;
 }
 
 export function causeText(cause: string | null, detail: string | null): string {
@@ -679,13 +738,13 @@ export function lostText(done: false | null): string {
 
 /**
  * A text that starts with a label ("Earlier today: 2 outages, 25 min in all"): what leads to the
- * words after it (the label with its colon and spaces) and those words; without the label at the
- * start all of it is the words
+ * words after it (the label with its colon or comma and spaces) and those words; without the label
+ * at the start all of it is the words
  */
 export function splitAfter(text: string, label: string): [string, string] {
   if (!label || !text.startsWith(label)) {
     return ['', text];
   }
-  const words = text.slice(label.length).replace(/^[\s\u00a0\u202f:\uff1a]+/, '');
+  const words = text.slice(label.length).replace(/^[\s\u00a0\u202f:,\u060c\u3001\uff0c\uff1a]+/, '');
   return [text.slice(0, text.length - words.length), words];
 }

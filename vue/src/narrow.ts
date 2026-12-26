@@ -22,6 +22,12 @@ export const ROWS_PX = 400;
 export const TINY_PX = 220;
 
 /**
+ * below this width (px) a side's values stand under its name in the address list (is-tight): the
+ * server's name is the longer one, so its values alone would move there
+ */
+export const TIGHT_PX = 270;
+
+/**
  * Calls back whether the element is narrower than NARROW_PX, and its width (px), now and whenever
  * its own width changes: a screen follows its own width, not the window's (a dashboard column, a
  * phone). A dashboard reload replaces a widget's HTML without unmounting the app: the observer lets

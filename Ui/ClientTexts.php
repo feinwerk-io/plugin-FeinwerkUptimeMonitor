@@ -102,9 +102,10 @@ final class ClientTexts
         'UiAdminIntroOutside', 'UiAdminSetByHand', 'UiAdminNotCheckableHelp', 'UiAdminTransportCurlExec',
         'UiAdminTransportStreams', 'UiAlertsFromPro', 'UiAlertsFromProPaused', 'UiAlertsFromSentinel', 'UiAlertsFromTwo',
         'UiAlertsWhoGets', 'UiChecksAndAlerts', 'UiCronActive', 'UiCronActiveMinute', 'UiCronHelp', 'UiCronHelpNoAlerts',
-        'UiCronHelpOutside', 'UiCronHelpOutsideLate', 'UiCronInternetOff', 'UiCronServerHourly', 'UiCronSetUp', 'UiCronSetUpHelp', 'UiEditTargetsOf',
-        'UiHide', 'UiLastCheck', 'UiOutsideActive', 'UiOutsideActiveFirst', 'UiOutsideActiveFirstNoResults', 'UiOutsideActiveNoResults', 'UiOutsideAlerts', 'UiOutsideAlertsNobody', 'UiOutsideAlertsPaused', 'UiOwnOutage', 'UiSentinelActive',
-        'UiSentinelFacts', 'UiSentinelInactive', 'UiSentinelLink', 'UiSentinelMissing', 'UiSentinelOld',
+        'UiCronInternetOff', 'UiCronSentinelLate', 'UiCronServer', 'UiCronServerHourly', 'UiCronServerMinute', 'UiCronServerOnly',
+        'UiCronSetUp', 'UiCronSetUpHelp', 'UiCronSetUpHelpAlone', 'UiEditTargetsOf',
+        'UiHide', 'UiLastCheck', 'UiOutsideActiveFirst', 'UiOutsideActiveFirstNoResults', 'UiOutsideAlerts', 'UiOutsideAlertsNobody', 'UiOutsideAlertsPaused', 'UiOwnOutage', 'UiSentinelActive',
+        'UiSentinelFacts', 'UiSentinelFactsWebsites', 'UiSentinelInactive', 'UiSentinelLink', 'UiSentinelMissing', 'UiSentinelOld',
         'UiSentinelPluginsLink', 'UiSettings', 'UiShow', 'UiSiteName', 'UiStatus', 'UiUseSettingAgain',
         'UiUseSettingAgainFor',
     ];

@@ -28,6 +28,8 @@
   .fwum-nc .fwum-note:focus-visible { outline: 2px solid var(--fwum-focus); outline-offset: 2px; }
   // a chip under its hint, apart from the sentence that may follow it
   .fwum-checks .fwum-chip { margin: 2px 0 6px; }
-  // the line under the cron chip while nothing is sent
-  .fwum-checks .fwum-cron + p { margin-top: 6px; }
+  // under the cron chip the line while nothing is sent; else the row ends with it, with as much room as under another
+  // row's last sentence (Matomo's 1em and the 4px above)
+  .fwum-checks__cron .fwum-cron { margin-bottom: 6px; }
+  .fwum-checks__cron > div > div:last-child > .fwum-cron { margin-bottom: 17px; }
 }

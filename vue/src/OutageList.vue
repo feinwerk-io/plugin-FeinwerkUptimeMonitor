@@ -65,7 +65,10 @@
           </span>
         </span>
         <span class="fwum-outages__what"><span class="fwum-sr">{{
-          translate('FeinwerkUptimeMonitor_UiWhat') }}: </span>{{ what(row) }}</span>
+          translate('FeinwerkUptimeMonitor_UiWhat') }}: </span><template
+          v-for="(part, p) in breakParts(what(row))"
+          :key="p"
+        >{{ part }}<wbr></template></span>
         <ProLine
           v-if="row.key === proKey"
           class="fwum-outages__pro fwum-muted"
@@ -154,7 +157,10 @@
               >{{ translate('FeinwerkUptimeMonitor_UiOngoing') }}{{ marks.comma }}</span>
               <span>{{ length(row) }}</span>
             </td>
-            <td>{{ what(row) }}<ProLine
+            <td><template
+              v-for="(part, p) in breakParts(what(row))"
+              :key="p"
+            >{{ part }}<wbr></template><ProLine
               v-if="row.key === proKey"
               class="fwum-outages__pro fwum-muted"
               gap
@@ -208,7 +214,7 @@
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import {
-  causeText, dateTime, dayKey, duration, hourOf, listOf, marks,
+  breakParts, causeText, dateTime, dayKey, duration, hourOf, listOf, marks,
 } from './format';
 import { KIND_ORDER, OutageRow } from './outages';
 import { keepServer } from './sides';
@@ -316,6 +322,7 @@ export default defineComponent({
         row.atLeast && !row.atLeastInPeriod ? atLeast(whole) : whole);
       return row.atLeastInPeriod ? atLeast(text) : text;
     },
+    breakParts,
     /** "Matomo: Interface, Tracker endpoint and JavaScript tracker": the group named once */
     what(row: OutageRow): string {
       if (row.type === 'gap') {
