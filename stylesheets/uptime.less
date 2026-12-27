@@ -168,13 +168,11 @@
     dd.fwum-figures__sub {
       font-size: 0.85em; font-weight: normal; color: var(--fwum-muted); overflow-wrap: anywhere; text-wrap: balance;
     }
-    dd.fwum-figures__spark { margin-top: 2px; line-height: 0; }
     dd.is-warning { color: var(--fwum-warn); }
     dd.is-critical, dd.is-expired { color: var(--fwum-down); }
   }
-  // the widgets with two uptimes, or in a narrow column (below 400 px of their own width, vue/src/narrow.ts ROWS_PX): one
-  // row per figure: the value with its words flowing after and under it, at one left edge, and the tracker's sparkline
-  // right after its words, in a narrow column at the right end of its row
+  // the widgets: one row per figure: the value with its words flowing after and under it, at one left edge, and the
+  // tracker's sparkline right after its words, at the right end of its row where they wrap
   .fwum-figrows {
     list-style: none; margin: 2px 0 8px; padding: 0; line-height: 1.35;
     li { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 2px; }
@@ -277,7 +275,6 @@
     .fwum-strips__name { flex: none; padding-top: 0; }
     // phones: the figures in a fixed grid of two columns, not one under the other
     .fwum-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(8em, 1fr)); gap: 8px 16px; }
-    .fwum-figrows .fwum-figrows__text { flex-grow: 1; }
     // phones: name and uptime on one line above the strip
     .fwum-strips--page { display: block; }
     .fwum-strips--page .fwum-strips__row--page {
@@ -314,6 +311,10 @@
       display: inline-block; max-width: 100%; margin-left: 2px; vertical-align: baseline; white-space: normal;
     }
     .fwum-legend { margin-left: 0; }
+    // where the freshness and the quiet icons are wider than the line together ("within the last minute" in some
+    // languages), it wraps at its spaces and the icons stay together after it: one unit would cross the edge
+    .fwum-fresh { max-width: 100%; white-space: normal; }
+    .fwum-tools { display: inline-block; white-space: nowrap; }
   });
   // a very narrow dashboard column (the class is-tight, from the element's own width): the server's name, the longer one,
   // leaves no room for its values, so both sides have theirs under the name
@@ -331,9 +332,6 @@
     .fwum-strips--page .fwum-strips__row--page.fwum-strips__row--tracker { grid-template-columns: minmax(0, 1fr); }
     // what the strip's end says besides its uptime: under it, at the same left edge
     .fwum-strips--page .fwum-strips__measured { display: block; margin-left: 0; }
-    // the freshness wraps at its spaces, the quiet icons stay together after it: one unit would cross the edge
-    .fwum-fresh { max-width: 100%; white-space: normal; }
-    .fwum-tools { display: inline-block; white-space: nowrap; }
   }
   .fwum-strip { position: relative; }
   .fwum-strip__cells {
@@ -791,7 +789,6 @@
   p { margin-left: 0; }
   .fwum-answer { padding-top: 0; }
   .fwum-answer__line { font-size: 1.05em; }
-  .fwum-figures { gap: 6px 20px; margin: 4px 0 8px; dd { font-size: 1.05em; } }
   .fwum-strips { margin: 0 0 4px; }
   .fwum-strips__row { margin: 0; }
 }

@@ -125,10 +125,10 @@ by hand, copy the folder to `plugins/FeinwerkUptimeMonitor` and activate it unde
   In **Edit check targets** the button **Save and check** saves every address typed there and closes the panel. **Add** and
   Enter in a field save one address alone and keep the panel open, so you can add several in a row.
 - **Dashboard widgets:** add "Uptime: Matomo" and "Uptime: Website" from the category **Uptime**. They show the state
-  first and, when something is down, only what failed, with a link to the uptime page. In a narrow dashboard column
-  (below about 400 pixels), and wherever there are two uptimes (once checks from outside have stopped), they show one
-  row per value. The certificate is the one that runs out first; where the addresses have different ones, the row names
-  its address.
+  first, then one row per value (the uptime, for Matomo the tracker's processing time, the certificate) and, when
+  something is down, only what failed, with a link to the uptime page. The certificate is the one that runs out first;
+  where the addresses have different ones, or some have none, the row names its address. For a day or period before the
+  measurements began they say "not measured".
 - **Administration > Diagnostic > Uptime Monitor** (super users): all websites in one list (on phones one block per
   website), Matomo first, the soonest certificate in the warning or critical colour as on the uptime page, and checks
   and alerts as status rows: whether a system cron runs the checks (else the cron line to copy) and whether alerts go
@@ -440,9 +440,11 @@ the Matomo Marketplace. While it is not active, super users also find a section 
 Administration with the entry "Install Feinwerk Connector" ("Activate Feinwerk Connector" when its files are already
 there). One click installs it from the Matomo Marketplace and activates it; as with every plugin install, Matomo first
 asks for your password. Where Matomo cannot install from its Marketplace (Marketplace, internet features or plugin
-administration switched off), the page explains the manual way instead. In Matomo for WordPress the connector is
-installed as a WordPress plugin through Matomo Analytics, Marketplace. The connector needs PHP 8.1. Nothing is
-downloaded before you click. To hide the entry, add to `config/config.ini.php`:
+administration switched off), the page explains the manual way instead. It also does so when the installation fails, for
+example because a firewall blocks plugins.matomo.org: with Matomo's message and a button to try again. When it stopped
+while the files were copied, for example on a full disk, the page removes what this attempt copied. In Matomo for
+WordPress the connector is installed as a WordPress plugin through Matomo Analytics, Marketplace. The connector needs
+PHP 8.1. Nothing is downloaded before you click. To hide the entry, add to `config/config.ini.php`:
 
 ```ini
 [FeinwerkUptimeMonitor]

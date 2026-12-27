@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.24.0
+
+- The dashboard widgets "Uptime: Matomo" and "Uptime: Website" show one line per value at every width, also with one uptime. Until
+  now a wide widget had narrow columns side by side as long as there was only one uptime, and changed its form when the checks
+  from outside stopped. The tracker's sparkline stands right after its words at every width. The date or time from which a value
+  was measured ("since Nov 16") no longer breaks over two lines.
+- On a day or in a period before the measurements began, these widgets now say so ("Nov 20: not measured") instead of only
+  showing a grey strip.
+- Where only some of the addresses have a certificate, the certificate's line in these widgets names its address.
+- Administration > Feinwerk Plugins, the page that installs Feinwerk Connector: when the installation fails, for example because a
+  firewall blocks plugins.matomo.org, the page says so in your language with Matomo's message, a button "Try again" and the
+  steps to install the connector by hand. An installation that stopped halfway, for example on a full disk, no longer leaves
+  half a connector behind, whose activation could stop every page of Matomo: the page offers to install it again, also when it
+  is opened later. The steps by hand link to the plugins page and name the connection the connector needs. On phones and tablets
+  a long path in the message no longer makes the page wider than the screen, the copy button of the console command no longer
+  covers the command, and after copying the focus stays on it.
+- In a narrow dashboard column and on small phones the icons "Check now" and "Edit check targets" no longer stand out over the
+  edge in languages with long words for the time of the last check, for example Greek and Danish.
+
 ## 5.23.0
 
 - The dashboard widgets "Uptime: Matomo" and "Uptime: Website" show one line per value as soon as there are two uptimes, from the

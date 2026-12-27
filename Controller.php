@@ -73,6 +73,12 @@ class Controller extends ControllerAdmin
 
             return '';
         }
+        // "try again" after an installation that stopped halfway: install, do not activate the files it left. Every other
+        // click decides by the files, so it activates a connector that was put there by hand in the meantime
+        $install = Common::getRequestVar('install', 0, 'int') === 1;
+        if ($install) {
+            $env = ConnectorInstaller::withoutUsableFiles($env);
+        }
         $state = ConnectorInstaller::decide($env);
         if ($state !== ConnectorInstaller::INSTALL && $state !== ConnectorInstaller::ACTIVATE) {
             return $this->renderConnectorInstaller($env, null);
@@ -85,6 +91,7 @@ class Controller extends ControllerAdmin
             'action' => 'connectorInstallerRun',
             'nonce' => $nonce,
             'retry' => $retry ? 1 : 0,
+            'install' => $install ? 1 : 0,
         ]);
         if (!$verified) {
             // Matomo is sending the user to its password page (it returns only when its redirect is off)
@@ -97,8 +104,8 @@ class Controller extends ControllerAdmin
             // nothing is installed, the page comes back with a fresh button and a short note. A second failure in a row
             // has a lasting cause (proxy, trusted host, origin): then Matomo's own reason, which may hold its FAQ link.
             return $retry
-                ? $this->renderConnectorInstaller($env, ['ok' => false, 'message' => $nonceError, 'html' => true])
-                : $this->renderConnectorInstaller($env, null, true);
+                ? $this->renderConnectorInstaller($env, ['ok' => false, 'message' => $nonceError, 'html' => true], false, $install)
+                : $this->renderConnectorInstaller($env, null, true, $install);
         }
         Nonce::discardNonce(ConnectorInstaller::NONCE);
 
@@ -115,18 +122,22 @@ class Controller extends ControllerAdmin
             Url::redirectToUrl(ConnectorInstaller::CONNECTOR_URL);
         }
 
+        ConnectorInstaller::removeLeftovers($result);
         // the snapshot is from before the click: read the situation the attempt left (downloaded but not activated)
         ConnectorInstaller::forgetEnvironment();
+        $env = ConnectorInstaller::environment();
+        $install = ConnectorInstaller::leftHalfInstalled($result, $env, $install);
 
-        return $this->renderConnectorInstaller(ConnectorInstaller::environment(), $result);
+        return $this->renderConnectorInstaller($install ? ConnectorInstaller::withoutUsableFiles($env) : $env, $result, false, $install);
     }
 
     /**
      * @param array<string, bool> $env
-     * @param array{ok: bool, message: string, html: bool}|null $result
+     * @param array{ok: bool, message: string, html: bool, failed?: string}|null $result
      * @param bool $clickAgain the nonce no longer matched: a fresh button and a short note
+     * @param bool $install the next click installs, also when files are there
      */
-    private function renderConnectorInstaller(array $env, ?array $result, bool $clickAgain = false): string
+    private function renderConnectorInstaller(array $env, ?array $result, bool $clickAgain = false, bool $install = false): string
     {
         $view = new View('@FeinwerkUptimeMonitor/connectorInstaller');
         // an admin page without a website (setGeneralVariablesView() would need idSite). This controller extends
@@ -146,6 +157,7 @@ class Controller extends ControllerAdmin
         $view->installerPluginsAdmin = $env['pluginsAdmin'];
         $view->installerConsoleCommand = ConnectorInstaller::CONSOLE_COMMAND;
         $view->installerClickAgain = $clickAgain;
+        $view->installerInstallAnyway = $install;
         // <html lang> and piwik.language: setBasicVariablesView() does not set them on this page
         $view->language = ConnectorInstaller::pageLanguage();
 

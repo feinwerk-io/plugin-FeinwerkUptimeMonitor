@@ -7,9 +7,9 @@
   Visitors > Uptime (variant "page") and the dashboard widgets "Uptime: Matomo" (variant "matomo")
   and "Uptime: Website" (variant "site"). The page: one answer line for Matomo and the website with
   its freshness, a row of key figures, the hour strips, one table with the groups Matomo and This
-  website, the outages. The widgets: no inner title, the state first, compact figures, a small
-  strip, and when something is down only the failing rows with a link to the page. All data through
-  the plugin's API. While another plugin adds results checked from outside (outside),
+  website, the outages. The widgets: no inner title, the state first, one row per key figure, a
+  small strip, and when something is down only the failing rows with a link to the page. All data
+  through the plugin's API. While another plugin adds results checked from outside (outside),
   a group with any such result shows them with the server's (a group without any says so once, a
   screen without any is as without that plugin). The page has a thin lane from outside under the
   strip of each group the outside measured and one time axis; the table answers once and names the
@@ -299,16 +299,21 @@
           :href="cronUrl"
         >{{ cronHint.link }}</a>{{ cronHint.after }}</p>
 
-        <!-- the widgets with two uptimes, or in a narrow column: one row per figure: the value in
-             bold with its words flowing after and under it, all at one left edge; the tracker's
-             sparkline right after its words, in a narrow column at the right end of its row -->
+        <!-- the widgets: one row per figure: the value in bold with its words flowing after and
+             under it, all at one left edge; the tracker's sparkline right after its words, at the
+             right end of its row where they wrap -->
         <ul
-          v-if="figures.length && figureRows"
+          v-if="!isPage && (figures.length || notMeasured)"
           class="fwum-figrows"
           role="list"
         >
+          <!-- in the uptime's place: what the grey strip below means -->
           <li
-            v-for="figure in rowFigures"
+            v-if="notMeasured"
+            class="fwum-figrows__none fwum-muted"
+          >{{ notMeasured }}</li>
+          <li
+            v-for="figure in figures"
             :key="figure.key"
           >
             <span class="fwum-figrows__text">{{ rowWords(figure).before }}<strong
@@ -345,7 +350,7 @@
               v-else
             >{{ figure.note.limit }}</template>{{ figure.note.after }}</span></span>
             <Sparkline
-              v-if="rowSpark && figure.key === 'tracker'"
+              v-if="figure.key === 'tracker' && sparkValues.length > 1"
               class="fwum-figrows__spark"
               :values="sparkValues"
               :label="sparkLabel"
@@ -365,11 +370,10 @@
             <dt>{{ figure.label }}</dt>
             <!-- an uptime's measured share only where it matters, always as its tooltip -->
             <dd
-              v-if="figure.value"
               :class="figure.level ? `is-${figure.level}` : undefined"
               :title="figure.measured !== null ? figure.title : undefined"
             >{{ figure.value }}</dd>
-            <!-- the widgets' uptime is the lower side's; from outside, it says so -->
+            <!-- without its strip the uptime is the lower side's; from outside, it says so -->
             <dd
               v-if="figure.side"
               class="fwum-figures__sub fwum-figures__side"
@@ -401,18 +405,6 @@
             >{{ figure.note.limit }}</a><template
               v-else
             >{{ figure.note.limit }}</template>{{ figure.note.after }}</dd>
-            <!-- the small widgets: a low line; on the page the row under the strips shows it -->
-            <dd
-              v-if="figure.key === 'tracker' && !isPage && sparkValues.length > 1"
-              class="fwum-figures__spark"
-            >
-              <Sparkline
-                :values="sparkValues"
-                :label="sparkLabel"
-                :width="120"
-                :height="14"
-              />
-            </dd>
           </div>
         </dl>
         <p
@@ -1159,7 +1151,7 @@ import {
   sideTone, sideWords, SIDES_MARGIN_SECONDS, speaks, split, toneOf, uncounted, uptimeLines,
 } from './sides';
 import {
-  observeNarrow, ROWS_PX, TIGHT_PX, TINY_PX,
+  observeNarrow, TIGHT_PX, TINY_PX,
 } from './narrow';
 import { ownsDashboardCard, watchDashboardCard } from './cardPlace';
 import { INTERNET_LINE } from './configLines';
@@ -1492,8 +1484,6 @@ export default defineComponent({
       refocus: false,
       /** narrower than a phone: a narrow dashboard column too (is-narrow, the phone rules) */
       narrow: false,
-      /** narrower than ROWS_PX: a widget's figures as rows */
-      slim: false,
       /** narrower than TIGHT_PX: each side's values under its name (is-tight) */
       tight: false,
       /** narrower than TINY_PX: each strip's uptime under its name (is-tiny) */
@@ -2002,6 +1992,17 @@ export default defineComponent({
     unmeasured(): boolean {
       return !!this.past && this.past.outcome === 'none';
     },
+    /**
+     * A widget's state is the current one, whatever period the dashboard shows: where its strip has
+     * no measured cell in a past period, it says so in the page's words. '' else
+     */
+    notMeasured(): string {
+      const grey = this.strips.length > 0 && this.strips.every((strip) => (
+        strip.timeline.cells.every((cell) => cell.state === 'none' || cell.state === 'future')));
+      return !this.isPage && !this.todaySelected && grey
+        && !this.figures.some((figure) => figure.measured !== null)
+        ? translate('FeinwerkUptimeMonitor_UiPastNotMeasured', this.periodLabel) : '';
+    },
     /** the first measured moment of the screen's groups (API getTimeline firstMeasured) */
     firstMeasured(): string {
       const timelines = [
@@ -2312,14 +2313,15 @@ export default defineComponent({
           key: 'tracker', label: this.sparkLabel, value: '', sub: '', level: '', measured: null, side: '',
         });
       }
-      const withCert = this.groups.flatMap((g) => g.rows).filter((r) => r.certDays !== null);
+      const rows = this.groups.flatMap((g) => g.rows);
+      const withCert = rows.filter((r) => r.certDays !== null);
       if (withCert.length) {
         const soonest = withCert.reduce((a, b) => ((b.certDays ?? 0) < (a.certDays ?? 0) ? b : a));
         out.push({
           key: 'cert',
           label: translate('FeinwerkUptimeMonitor_UiCertificate'),
           value: soonest.cert,
-          ...this.certFigureSub(withCert, soonest),
+          ...this.certFigureSub(rows, withCert, soonest),
           level: soonest.certLevel,
           measured: null,
           side: '',
@@ -2521,22 +2523,6 @@ export default defineComponent({
     },
     trackerLimitText(): string {
       return milliseconds(this.trackerLimit, this.config.language);
-    },
-    /**
-     * a widget shows its figures as rows: in a column narrower than ROWS_PX, and at every width
-     * once there are two uptimes, whose words do not fit side by side
-     */
-    figureRows(): boolean {
-      return !this.isPage
-        && (this.slim || this.figures.some((figure) => figure.key.endsWith('-outside')));
-    },
-    /** the rows' order: the uptime, the tracker, the certificate */
-    rowFigures(): Figure[] {
-      return this.figures;
-    },
-    /** the tracker row has its sparkline */
-    rowSpark(): boolean {
-      return this.figures.some((f) => f.key === 'tracker') && this.sparkValues.length > 1;
     },
     sparkValues(): (number | null)[] {
       return this.series.map((p) => p.p50Ms);
@@ -3022,7 +3008,6 @@ export default defineComponent({
     if (this.$el instanceof HTMLElement) {
       this.resize = observeNarrow(this.$el, (narrow, width) => {
         this.narrow = narrow;
-        this.slim = width < ROWS_PX;
         this.tiny = width < TINY_PX;
         this.tight = width < TIGHT_PX;
       });
@@ -3212,9 +3197,10 @@ export default defineComponent({
       return this.period.period === 'day' ? keepUnits(hourOf(iso, language, timezone || ''))
         : calendarDay(dayKey(iso, timezone || ''), language, this.todayDate.slice(0, 4));
     },
-    /** "since 4:18 AM", "since Dec 20" (before a date some languages have an article) */
+    /** "since 4:18 AM", "since Dec 20", on one line (some languages: an article before a date) */
     sinceText(start: number): string {
-      return translate(`FeinwerkUptimeMonitor_UiSince${this.sinceKey}`, this.startText(start));
+      return translate(`FeinwerkUptimeMonitor_UiSince${this.sinceKey}`, this.startText(start))
+        .replace(/ /g, '\u00a0');
     },
     /**
      * A strip that began at least an hour after the first one (on another day, where the line under
@@ -4686,11 +4672,17 @@ export default defineComponent({
     /**
      * The certificate figure under its days: the host when the figure stands for all the addresses
      * and every one of them has that host (viewers get Matomo's addresses without their URLs, so no
-     * host names them all), else the address whose certificate expires first
+     * host names them all), else the address whose certificate expires first. In a widget also when
+     * an address has no certificate (http): its list may show only that one
      */
-    certFigureSub(withCert: Row[], soonest: Row): { sub: string; shared: boolean } {
+    certFigureSub(
+      rows: Row[],
+      withCert: Row[],
+      soonest: Row,
+    ): { sub: string; shared: boolean } {
       const shared = withCert.every((r) => r.certDays === soonest.certDays
-        && r.certLevel === soonest.certLevel);
+        && r.certLevel === soonest.certLevel)
+        && (this.isPage || withCert.length === rows.length);
       if (shared) {
         return { sub: withCert.every((r) => r.host === soonest.host) ? soonest.host : '', shared };
       }

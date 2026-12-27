@@ -9,13 +9,6 @@
 export const NARROW_PX = 600;
 
 /**
- * below this width (px) the widgets "Uptime: Matomo" and "Uptime: Website" show their key figures
- * as rows (a dashboard column of a third or a quarter), so their strip and addresses show without
- * scrolling
- */
-export const ROWS_PX = 400;
-
-/**
  * below this width (px) the uptime page puts each strip's uptime under its name (is-tiny): a
  * dashboard column of a quarter on a laptop leaves no room for both on one line
  */
