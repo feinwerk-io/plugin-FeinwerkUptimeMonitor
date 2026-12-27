@@ -301,7 +301,7 @@
 
         <!-- the widgets: one row per figure: the value in bold with its words flowing after and
              under it, all at one left edge; the tracker's sparkline right after its words, at the
-             right end of its row where they wrap -->
+             right end of its row where they wrap, below them in very narrow columns -->
         <ul
           v-if="!isPage && (figures.length || notMeasured)"
           class="fwum-figrows"
@@ -349,8 +349,11 @@
             >{{ figure.note.limit }}</a><template
               v-else
             >{{ figure.note.limit }}</template>{{ figure.note.after }}</span></span>
+            <!-- not beside a processing time when it would show the checks' response times (the
+                 period shown has no tracking, the last hour has) -->
             <Sparkline
-              v-if="figure.key === 'tracker' && sparkValues.length > 1"
+              v-if="figure.key === 'tracker' && sparkValues.length > 1
+                && (seriesIsProcessing || !figure.value)"
               class="fwum-figrows__spark"
               :values="sparkValues"
               :label="sparkLabel"
@@ -4605,11 +4608,7 @@ export default defineComponent({
       if (!figure.value) {
         return { before: figure.label, after: '' };
       }
-      return {
-        before: '',
-        after: ` ${figure.key === 'tracker' ? translate('FeinwerkUptimeMonitor_UiTrackerRow')
-          : figure.label}`,
-      };
+      return { before: '', after: ` ${figure.label}` };
     },
     /**
      * What a row says after its value besides the side, in pieces that may wrap. The soonest

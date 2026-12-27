@@ -326,8 +326,9 @@ began; with the cron line above, up to one hour.
   Pro: one that cannot be checked from outside, one that is switched off in Pro and one beyond the number of addresses Pro
   checks. A new address can be announced by both in its first hour, until its first result from outside.
 - A pause of the alerts in Pro holds back only Pro's alerts. For the addresses Pro does not check, Sentinel goes on
-  alerting. For planned work on a website, pause the alarms of that website in Sentinel too; its alarms about Matomo itself
-  cannot be paused.
+  alerting. For planned work on a website, pause the alarms of that website in Sentinel too; for work on Matomo itself or its
+  server, use "Pause all alarms" on the tab "Whole instance" of Sentinel's page (from Sentinel 5.9.0 on). An older Sentinel
+  cannot pause its alarms about Matomo itself.
 - An alarm that Sentinel has open for an address when Pro begins to check it stays open until the address can be reached
   again from the Matomo server and from outside. When that server can no longer check the address, the alarm ends without
   an all-clear as soon as the address is up from outside.
@@ -442,9 +443,12 @@ there). One click installs it from the Matomo Marketplace and activates it; as w
 asks for your password. Where Matomo cannot install from its Marketplace (Marketplace, internet features or plugin
 administration switched off), the page explains the manual way instead. It also does so when the installation fails, for
 example because a firewall blocks plugins.matomo.org: with Matomo's message and a button to try again. When it stopped
-while the files were copied, for example on a full disk, the page removes what this attempt copied. In Matomo for
-WordPress the connector is installed as a WordPress plugin through Matomo Analytics, Marketplace. The connector needs
-PHP 8.1. Nothing is downloaded before you click. To hide the entry, add to `config/config.ini.php`:
+while the files were copied, for example on a full disk, the page removes what this attempt copied, and after a request that
+was interrupted it offers the installation again. Where the connector's folder is a link or a git checkout, the entry reads
+"Feinwerk Connector", nothing is installed, and the page says how to update the connector there. In Matomo for WordPress the
+connector is installed as a WordPress plugin through Matomo Analytics, Marketplace. The connector needs PHP 8.1. Nothing is
+downloaded before you click.
+To hide the entry, add to `config/config.ini.php`:
 
 ```ini
 [FeinwerkUptimeMonitor]

@@ -15,8 +15,9 @@
        place and the link shows its icon only (is-narrow, feedback.less); screen readers keep the
        whole question and the word. After a vote the thanks takes the place of question and
        thumbs; after a thumb down it ends with the link to the support, which replaces the one
-       beside it and stays alone where both have no room. Its title is for what the row cuts: a
-       tooltip that opens by itself under a pointer that has just voted is in the way -->
+       beside it and stays alone where both have no room. Its title is for what the row cuts, the
+       link in it has none: a tooltip that opens by itself under a pointer that has just voted is
+       in the way -->
   <div
     v-if="feedback.enabled || feedback.supportUrl"
     ref="bar"
@@ -70,7 +71,7 @@
           :href="feedback.supportUrl"
           target="_blank"
           rel="noopener noreferrer"
-          :title="tr('SupportTitle')"
+          @click="follow"
         >{{ tr('FeedbackThanksDownLink') }}</a></template><template
           v-else
         >{{ thanks }}</template></span>
@@ -83,6 +84,7 @@
       target="_blank"
       rel="noopener noreferrer"
       :title="tr('SupportTitle')"
+      @click="follow"
     ><svg
       viewBox="0 0 24 24"
       width="14"
@@ -106,6 +108,9 @@ const THUMB_PATH = 'M3 10h4v10H3zM7 10l4-7c1.3 0 2.2 1.1 2 2.4L12.4 9H19a2 2 0 0
 
 /** a row that leaves the question less than this and cuts it shows the short one (px) */
 const ROOM = 160;
+
+/** a click this soon after a vote is the second one of a double click on the thumb (ms) */
+const DOUBLE_CLICK = 600;
 
 type Vote = 'up' | 'down';
 
@@ -147,6 +152,8 @@ export default defineComponent({
       vote: storedVote(this.topic, this.feedback.version) as '' | Vote,
       /** too little room for the text beside the word "Support": the icon alone */
       narrow: false,
+      /** when this page voted */
+      votedAt: 0,
       resize: null as ResizeObserver | null,
     };
   },
@@ -227,10 +234,17 @@ export default defineComponent({
         window.$(thumb).triggerHandler('focusout');
       });
     },
+    /** a link appears where the thumb was: the second click of a double click must not open it */
+    follow(event: MouseEvent): void {
+      if (Date.now() - this.votedAt < DOUBLE_CLICK) {
+        event.preventDefault();
+      }
+    },
     send(vote: Vote, event: MouseEvent) {
       // before the thumbs go: a closing tooltip gives the title back
       this.closeTooltips();
       this.vote = vote;
+      this.votedAt = Date.now();
       // the thumb is gone: whoever voted by keyboard goes on at the link to the support, not at the
       // top of the page. A click by keyboard counts no mouse clicks, one by a screen reader has no
       // pointer

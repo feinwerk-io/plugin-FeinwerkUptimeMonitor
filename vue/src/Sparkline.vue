@@ -10,8 +10,7 @@
     :viewBox="`0 0 ${width} ${height}`"
     :width="width"
     :height="height"
-    role="img"
-    :aria-label="label"
+    aria-hidden="true"
     preserveAspectRatio="none"
   >
     <title>{{ label }}</title>
@@ -26,7 +25,10 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 
-/** A small line of the values; null values leave a gap (nothing measured there). */
+/**
+ * A small line of the values; null values leave a gap (nothing measured there). The label is its
+ * tooltip only: the words beside it say what it shows, so screen readers would hear them twice.
+ */
 export default defineComponent({
   props: {
     values: { type: Array as PropType<(number | null)[]>, required: true },

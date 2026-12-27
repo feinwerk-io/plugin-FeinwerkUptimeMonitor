@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.25.0
+
+- The dashboard widget "Uptime: Matomo" says what the tracker's value is: "46 ms Tracker processing time, median of the last
+  hour" instead of only "Tracker". In very narrow columns the small line chart stands below the words, so that no word breaks in
+  two, and screen readers no longer hear twice what it shows. When the period shown has no tracking requests but the last hour
+  has, the chart is left out: it showed the response times of the checks beside the processing time.
+- Feedback row under Visitors > Uptime: a double click on the thumb down no longer opens the contact form.
+- Installing the Feinwerk Connector: Matomo now remembers an installation that was interrupted, for example by a time limit or a
+  full disk. The page then says so, offers the installation again, shows the steps by hand and no longer offers to activate
+  incomplete files.
+- Installing the Feinwerk Connector: the installation also works on servers whose database ends idle connections early.
+- Installing the Feinwerk Connector: while another installation is still running, the page says so and offers to try again.
+- Installing the Feinwerk Connector: when the connector's folder is a link or a git checkout, the page now says so and how to
+  update the connector there.
+
 ## 5.24.1
 
 - Administration > Feinwerk Plugins, the page that installs the Feinwerk Connector: when the download brings no file, the

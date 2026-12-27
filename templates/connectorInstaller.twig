@@ -3,10 +3,11 @@
    Marketplace installer, then activate), activate (one button), console (files there, plugin administration off: the
    command), manual, php, wordpress (instructions, no button).
    installerError: Matomo's reason after a failed click (raw only where Matomo marks it as HTML). When the installation
-   itself failed (installFailed, e.g. a firewall), the page says so and shows the way by hand below the button. Matomo's own card and
+   itself failed (installFailed, e.g. a firewall), the page says so and shows the way by hand below the button, also when an
+   earlier one was cut short (installerInterrupted). Matomo's own card and
    button classes, so light and dark follow Matomo; its copy button on the command. The script puts the focus on the box
    of the message; the role stands inside it, because some screen readers skip a focused alert. The status region (fwci__status)
-   is filled by javascripts/connectorinstaller.js after the click, for screen readers. #}
+   is filled by javascripts/connectorinstaller.js after the click and after copying the command, for screen readers. #}
 {% extends 'admin.twig' %}
 
 {# after the click the page comes from connectorInstallerRun: the entry in the menu stays marked #}
@@ -23,7 +24,7 @@
         <a href="{{ installerLinks.download }}" target="_blank" rel="noopener">plugins.feinwerk.io</a></li>
     <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep2'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</li>
     {% if installerPluginsAdmin %}
-    <li><a href="index.php?module=CorePluginsAdmin&amp;action=plugins">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep3'|translate }}</a></li>
+    <li><a href="index.php?module=CorePluginsAdmin&amp;action=plugins#FeinwerkMarketplaceConnector">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep3'|translate }}</a></li>
     {% else %}
     <li>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualStep3Console'|translate }}
         <div class="fwci__command"><pre vue-directive="CoreHome.CopyToClipboard"><code>{{ installerConsoleCommand }}</code></pre></div></li>
@@ -39,7 +40,7 @@
         {% if installerClickAgain %}
             <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerClickAgain'|translate }}</div></div>
         {% elseif installerBusy %}
-            <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerInstalling'|translate }}</div></div>
+            <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerBusy'|translate }}</div></div>
         {% endif %}
         {% if installerError %}
             <div class="alert alert-danger fwci__error"><div role="alert">
@@ -48,22 +49,24 @@
             </div></div>
         {% endif %}
 
+        {% if installerInterrupted and not installFailed and (installerState == 'install' or (installerState == 'manual' and not installerLinkedFolder)) %}
+            <div class="alert alert-warning">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerInterrupted'|translate }}</div>
+        {% endif %}
         {% if installerState == 'install' or installerState == 'activate' %}
-            {% if installerState == 'install' and not installFailed %}
-                <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerInstallText'|translate }}</p>
-            {% elseif installerState == 'activate' %}
-                <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerActivateText'|translate }}</p>
+            {% if not installerBusy and not installFailed %}
+                <p>{{ (installerState == 'install' ? 'FeinwerkUptimeMonitor_ConnectorInstallerInstallText' : 'FeinwerkUptimeMonitor_ConnectorInstallerActivateText')|translate }}</p>
             {% endif %}
             <p>
-                <a class="btn fwci-primary fwci__run" href="{{ linkTo({'module': 'FeinwerkUptimeMonitor', 'action': 'connectorInstallerRun', 'nonce': installerNonce, 'retry': installerClickAgain ? 1 : 0, 'install': installerInstallAnyway ? 1 : 0}) }}"
+                <a class="btn fwci-primary fwci__run" href="{{ linkTo({'module': 'FeinwerkUptimeMonitor', 'action': 'connectorInstallerRun', 'nonce': installerNonce, 'retry': installerClickAgain ? 1 : 0}) }}"
                    data-fwci-busy="{{ (installerState == 'install' ? 'FeinwerkUptimeMonitor_ConnectorInstallerInstalling' : 'FeinwerkUptimeMonitor_ConnectorInstallerActivating')|translate }}">
-                    {{ (installFailed ? 'FeinwerkUptimeMonitor_ConnectorInstallerButtonRetry' : (installerState == 'install' ? 'FeinwerkUptimeMonitor_ConnectorInstallerButton' : 'FeinwerkUptimeMonitor_ConnectorInstallerButtonActivate'))|translate }}
+                    {{ (installFailed or installerBusy ? 'FeinwerkUptimeMonitor_ConnectorInstallerButtonRetry' : (installerState == 'install' ? 'FeinwerkUptimeMonitor_ConnectorInstallerButton' : 'FeinwerkUptimeMonitor_ConnectorInstallerButtonActivate'))|translate }}
                 </a>
             </p>
-            <p class="fwci__status" role="status" data-fwci-status></p>
-            <p class="fwci__note">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerPasswordNote'|translate }}</p>
-            {% if installFailed %}
-                <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualAfterFailure'|translate }}</p>
+            {% if not installerError and not installerBusy %}
+                <p class="fwci__note">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerPasswordNote'|translate }}</p>
+            {% endif %}
+            {% if installFailed or (installerInterrupted and installerState == 'install') %}
+                <p class="fwci__byhand">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManualAfterFailure'|translate }}</p>
                 {{ installerSteps }}
             {% endif %}
         {% elseif installerState == 'console' %}
@@ -76,12 +79,15 @@
             {% endif %}
         {% elseif installerState == 'php' %}
             <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerPhp'|translate(installerPhpFloor) }}</p>
+        {% elseif installerState == 'manual' and installerLinkedFolder %}
+            <div class="alert alert-warning">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerLinkedFolder'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</div>
         {% elseif installerState == 'manual' %}
             <p>{{ 'FeinwerkUptimeMonitor_ConnectorInstallerManual'|translate }}</p>
             {{ installerSteps }}
         {% else %}
             <p><a class="btn fwci-primary" href="{{ installerConnectorUrl }}">{{ 'FeinwerkUptimeMonitor_ConnectorInstallerOpen'|translate }}</a></p>
         {% endif %}
+        <p class="fwci__status" role="status" data-fwci-status></p>
     </div>
 </div>
 {% endblock %}

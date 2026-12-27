@@ -172,16 +172,20 @@
     dd.is-critical, dd.is-expired { color: var(--fwum-down); }
   }
   // the widgets: one row per figure: the value with its words flowing after and under it, at one left edge, and the
-  // tracker's sparkline right after its words, at the right end of its row where they wrap
+  // tracker's sparkline right after its words, at the right end of its row where they wrap, and below them where it would leave
+  // them less than 110px or less than their longest word (the narrowest dashboard columns): one or two words per line read badly
   .fwum-figrows {
     list-style: none; margin: 2px 0 8px; padding: 0; line-height: 1.35;
-    li { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 2px; }
+    li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 5px 8px; margin: 0 0 2px; }
     .fwum-figrows__text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .fwum-figrows__text:not(:last-child) { flex: 1 1 110px; min-width: min-content; max-width: max-content; overflow-wrap: break-word; }
     .fwum-figrows__value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .fwum-figrows__value.is-warning { color: var(--fwum-warn); }
     .fwum-figrows__value.is-critical, .fwum-figrows__value.is-expired { color: var(--fwum-down); }
-    // on the row's first line, also when its words wrap
-    .fwum-figrows__spark { flex: none; margin-top: 1px; }
+    // on the row's first line, also when its words wrap. Below its words (a row narrower than 178px: their 110px, the gap of
+    // 8px and its own 60px) it gets 4px more under it, to be as far from the next row as from them; beside them nothing, or a
+    // row of one line would be higher
+    .fwum-figrows__spark { flex: none; margin-top: 1px; margin-bottom: ~"clamp(0px, (178px - 100%) * 99, 4px)"; }
   }
   .fwum-sparkline { max-width: 100%; }
   .fwum-sparkline__line { fill: none; stroke: ~"var(--theme-color-brand, #3450a3)"; stroke-width: 1.5; }

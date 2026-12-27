@@ -27,25 +27,35 @@ class Menu extends \Piwik\Plugin\Menu
 
     /**
      * Kit: "Feinwerk Plugins" > "Feinwerk Connector installieren" (or "aktivieren") for super users while the connector
-     * is not active, once across all Feinwerk plugins (ConnectorInstaller::claim()). The connector's own entries take the
+     * is not active, once across all Feinwerk plugins, for the newest page (ConnectorInstaller::claim()). The connector's own entries take the
      * same section once it is active. Never breaks the menu.
      */
     private function addConnectorInstaller(MenuAdmin $menu): void
     {
         try {
             $env = ConnectorInstaller::environment();
-            if (ConnectorInstaller::decide($env) === ConnectorInstaller::HIDDEN || !ConnectorInstaller::claim()) {
+            $state = ConnectorInstaller::decide($env);
+            if ($state === ConnectorInstaller::HIDDEN) {
                 return;
+            }
+            $older = ConnectorInstaller::claim();
+            if ($older === null) {
+                return;
+            }
+            if ($older !== '') {
+                $menu->remove($older . '_ConnectorInstallerSection');
             }
             // the icon of the connector's own section. Matomo applies a section icon only when the section itself is
             // added as an entry (as PrivacyManager does): without it the left menu shows its default arrow.
             $menu->registerMenuIcon('FeinwerkUptimeMonitor_ConnectorInstallerSection', 'icon-marketplace');
             $menu->addItem('FeinwerkUptimeMonitor_ConnectorInstallerSection', null, [], 1);
+            // for a linked folder the page offers no installation
+            $name = $state === ConnectorInstaller::MANUAL && !empty($env['checkout'])
+                ? 'FeinwerkUptimeMonitor_ConnectorInstallerTitle'
+                : 'FeinwerkUptimeMonitor_ConnectorInstallerMenu';
             $menu->addItem(
                 'FeinwerkUptimeMonitor_ConnectorInstallerSection',
-                ConnectorInstaller::usableFiles($env)
-                    ? 'FeinwerkUptimeMonitor_ConnectorInstallerMenuActivate'
-                    : 'FeinwerkUptimeMonitor_ConnectorInstallerMenu',
+                ConnectorInstaller::usableFiles($env) ? 'FeinwerkUptimeMonitor_ConnectorInstallerMenuActivate' : $name,
                 $this->urlForAction('connectorInstaller'),
                 1
             );
