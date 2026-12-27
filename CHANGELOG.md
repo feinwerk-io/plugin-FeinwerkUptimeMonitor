@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.24.1
+
+- Administration > Feinwerk Plugins, the page that installs the Feinwerk Connector: when the download brings no file, the
+  installation stops with a message, and the page shows how to install the connector by hand.
+- On the same page, two installations started at the same time, for example by two super users or a second click after loading
+  the page again, now run one after the other.
+
 ## 5.24.0
 
 - The dashboard widgets "Uptime: Matomo" and "Uptime: Website" show one line per value at every width, also with one uptime. Until
