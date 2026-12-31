@@ -26,7 +26,9 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
 
     public function registerEvents()
     {
-        return [
+        // some of Matomo's tasks load every plugin whose folder is there, also one that is left out because PHP is too old for
+        // it, and then tell it what happens: an older PHP cannot read the files that would be needed then
+        return version_compare(PHP_VERSION, '8.1.0', '<') ? [] : [
             'Db.getTablesInstalled' => 'getTablesInstalled',
             'AssetManager.getStylesheetFiles' => 'getStylesheetFiles',
             'AssetManager.getJavaScriptFiles' => 'getJavaScriptFiles',
@@ -103,10 +105,17 @@ class FeinwerkUptimeMonitor extends \Piwik\Plugin
                 $_SERVER,
                 $_GET,
                 $_POST,
-                static fn(): string => (string) file_get_contents('php://input'),
+                static function (): string {
+                    return (string) file_get_contents('php://input');
+                },
                 // the status Matomo set for this request: a refused or failed one (unknown website, bad token, a database
                 // error) is not measured
-                static fn(): int => function_exists('http_response_code') ? (int) http_response_code() : 200
+                static function (): int {
+                    return TimingSampler::statusOf(
+                        function_exists('headers_list') ? headers_list() : [],
+                        function_exists('http_response_code') ? (int) http_response_code() : 200
+                    );
+                }
             );
     }
 

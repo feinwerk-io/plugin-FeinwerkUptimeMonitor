@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.26.0
+
+- With Matomo 5, when the cron job or the server ran a PHP version older than 7.4, this plugin stopped Matomo with a syntax error:
+  a cron job archived nothing, and on such a server the login page showed an error and no visit was recorded. This plugin no
+  longer stops Matomo there: Matomo only leaves it out, and it can be uninstalled. The plugin itself still needs PHP 8.1 or
+  later, so please let the cron job use it, too.
+- Tracking requests that Matomo refuses (an unknown website, a wrong token) no longer count in the response time of the tracker. On
+  many servers they did until now, and as they are answered quickly, the time could read too low.
+
 ## 5.25.0
 
 - The dashboard widget "Uptime: Matomo" says what the tracker's value is: "46 ms Tracker processing time, median of the last

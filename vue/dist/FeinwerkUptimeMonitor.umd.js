@@ -2050,11 +2050,18 @@ function targetLabels(targets) {
   });
   return out;
 }
+/**
+ * Why an address was not reachable. The outside service names its causes itself: one that has no
+ * text here yet reads as "unknown cause", since translate() answers a missing text with a sentence
+ * for developers.
+ */
 function causeText(cause, detail) {
   if (!cause) {
     return '';
   }
-  const text = Object(external_CoreHome_["translate"])(`FeinwerkUptimeMonitor_Cause_${cause}`);
+  const key = `FeinwerkUptimeMonitor_Cause_${cause}`;
+  const own = Object(external_CoreHome_["translateOrDefault"])(key);
+  const text = own === key ? Object(external_CoreHome_["translate"])('FeinwerkUptimeMonitor_Cause_unknown') : own;
   if (cause !== 'http_status' || !detail) {
     return text;
   }

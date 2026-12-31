@@ -5,7 +5,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-import { translate } from 'CoreHome';
+import { translate, translateOrDefault } from 'CoreHome';
 
 /**
  * Numbers, durations and times in the page language (admin pages leave piwik.language unset). A
@@ -589,11 +589,18 @@ export function targetLabels(
   return out;
 }
 
+/**
+ * Why an address was not reachable. The outside service names its causes itself: one that has no
+ * text here yet reads as "unknown cause", since translate() answers a missing text with a sentence
+ * for developers.
+ */
 export function causeText(cause: string | null, detail: string | null): string {
   if (!cause) {
     return '';
   }
-  const text = translate(`FeinwerkUptimeMonitor_Cause_${cause}`);
+  const key = `FeinwerkUptimeMonitor_Cause_${cause}`;
+  const own = translateOrDefault(key);
+  const text = own === key ? translate('FeinwerkUptimeMonitor_Cause_unknown') : own;
   if (cause !== 'http_status' || !detail) {
     return text;
   }

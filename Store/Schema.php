@@ -39,9 +39,11 @@ final class Schema
         return Common::prefixTable($name);
     }
 
-    /** whether the checks table has the run interval column, asked once per request */
-    private static ?bool $runInterval = null;
-    private static ?bool $openAtEnd = null;
+    // without types of their own: Matomo 5 also uninstalls the plugin with an older PHP, and that has to be able to read this file
+    /** @var bool|null whether the checks table has the run interval column, asked once per request */
+    private static $runInterval = null;
+    /** @var bool|null */
+    private static $openAtEnd = null;
 
     /**
      * Whether the checks table has the column with each check's run interval (since 5.12.0; the update adds it). Until

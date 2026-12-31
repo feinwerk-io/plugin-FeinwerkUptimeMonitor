@@ -47,12 +47,40 @@ final class TimingSampler
     }
 
     /**
+     * The status that Matomo set for this request. Under FastCGI (PHP-FPM too) Matomo sends it as a header of its own,
+     * "Status: 400 Bad Request", which PHP's http_response_code() does not follow.
+     *
+     * @param string[] $headers headers_list()
+     * @param int $code http_response_code()
+     */
+    public static function statusOf(array $headers, int $code): int
+    {
+        foreach ($headers as $header) {
+            if (preg_match('/^Status:\s*(\d{3})\b/i', $header, $match) === 1) {
+                return (int) $match[1];
+            }
+        }
+
+        return $code;
+    }
+
+    /**
+     * Matomo 5 answers a refused request that wants no image (send_image=0, as its JavaScript tracker sends it) with 204 for a
+     * moment, just when Tracker.end comes, and sets the error again after it. A request that it accepts gets its 204 only after
+     * Tracker.end.
+     */
+    private static function isRefused(int $status): bool
+    {
+        return $status >= 400 || $status === 204;
+    }
+
+    /**
      * @param array $server $_SERVER (REQUEST_TIME_FLOAT)
      * @param array $get $_GET
      * @param array $post $_POST
      * @param \Closure(): string $rawBody reads the request body; called only on a hit
-     * @param \Closure(): int|null $status the response status Matomo set (http_response_code()); called only on a hit,
-     *                                    a request it refused or that failed (400 and up) is no measure of tracking
+     * @param \Closure(): int|null $status the response status Matomo set (statusOf()); called only on a hit,
+     *                                    a request it refused or that failed is no measure of tracking
      */
     public function onTrackerEnd(array $server, array $get, array $post, \Closure $rawBody, ?\Closure $status = null): void
     {
@@ -60,7 +88,7 @@ final class TimingSampler
             if ($this->sampleRate <= 0 || ($this->random)(1, $this->sampleRate) !== 1) {
                 return;
             }
-            if ($status !== null && $status() >= 400) {
+            if ($status !== null && self::isRefused($status())) {
                 return;
             }
             $started = (float) ($server['REQUEST_TIME_FLOAT'] ?? 0);
